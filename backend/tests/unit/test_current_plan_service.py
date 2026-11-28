@@ -156,6 +156,19 @@ class TestCurrentPlan:
         assert current is not None
         assert current.id == newest.id
 
+    @pytest.mark.parametrize("plan_count", [100, 205])
+    def test_page_boundary_and_later_page_tie_choose_larger_id(self, plan_count):
+        older = [
+            _plan(plan_id, TODAY - timedelta(days=2))
+            for plan_id in range(3, plan_count + 1)
+        ]
+        repository = _Repository([*older, _plan(1, TODAY), _plan(2, TODAY)])
+
+        current = BudgetPlanService(repository, today=lambda: TODAY).current_plan()
+
+        assert current is not None
+        assert current.id == 2
+
 
 class TestSimulationUsesTheCurrentPlan:
     """A simulation on any plan but the current one is a conflict."""
