@@ -63,8 +63,10 @@ class _Repository:
     def __init__(self, plans: list[BudgetPlan]) -> None:
         self.plans = {plan.id: plan for plan in plans}
         self.rebalanced: list = []
+        self.get_calls: list[int] = []
 
     def get(self, plan_id: int) -> BudgetPlan:
+        self.get_calls.append(plan_id)
         if plan_id not in self.plans:
             raise TransactionError(404, "Budget plan not found")
         return self.plans[plan_id]
@@ -87,6 +89,7 @@ class _Repository:
             for plan in self.plans.values()
             if not active_only or plan.status in OPEN_PLAN_STATUSES
         ]
+        items.sort(key=lambda plan: plan.id, reverse=True)
         return {
             "items": items[offset : offset + limit],
             "total": len(items),
@@ -143,6 +146,16 @@ class TestCurrentPlan:
 
         assert service.current_plan() is None
 
+    def test_latest_start_date_wins_beyond_the_first_100_open_plans(self):
+        older = [_plan(plan_id, TODAY - timedelta(days=2)) for plan_id in range(2, 102)]
+        newest = _plan(1, TODAY)
+        repository = _Repository([*older, newest])
+
+        current = BudgetPlanService(repository, today=lambda: TODAY).current_plan()
+
+        assert current is not None
+        assert current.id == newest.id
+
 
 class TestSimulationUsesTheCurrentPlan:
     """A simulation on any plan but the current one is a conflict."""
@@ -176,6 +189,20 @@ class TestSimulationUsesTheCurrentPlan:
             self._service(plans=[]).simulate(_impact(1))
 
         assert caught.value.status == 409
+
+    def test_foreign_and_nonexistent_plan_ids_have_the_same_conflict(self):
+        repository = _Repository(_owner_plans())
+        service = PurchaseImpactService(repository, today=lambda: TODAY)
+        errors = []
+
+        for plan_id in (99, 100):
+            with pytest.raises(TransactionError) as caught:
+                service.simulate(_impact(plan_id))
+            errors.append((caught.value.status, str(caught.value)))
+
+        assert errors[0] == errors[1]
+        assert errors[0][0] == 409
+        assert repository.get_calls == []
 
 
 class TestRebalanceProposalUsesTheCurrentPlan:
@@ -253,4 +280,5 @@ class TestChatToolsUseTheCurrentPlan:
 
         assert not outcome.ok
         assert "hiện hành" in outcome.error
+        assert repository.plans[1].status == "EXPIRED"
         assert repository.rebalanced == []
