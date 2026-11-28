@@ -50,17 +50,24 @@ DEFAULT_SETUP_DAYS = 30
 NO_CURRENT_PLAN_MESSAGE = "Chưa có kế hoạch hiện hành."
 NOT_CURRENT_PLAN_MESSAGE = "Kế hoạch này không phải kế hoạch hiện hành."
 
-# ponytail: an owner with more open plans than this could miss the current
-# one; page through the open plans if that ever happens.
+#: How many open plans are read per page while choosing the current plan.
 _OPEN_PLAN_PAGE = 100
 
 
 def find_current_plan(
     repository: BudgetPlanRepository, today: date
 ) -> BudgetPlan | None:
-    """Expire the owner's overdue plans, then choose the current one."""
-    page = repository.list_plans(True, _OPEN_PLAN_PAGE, 0, today)
-    return select_current_plan(page["items"], today)
+    """Expire the owner's overdue plans, then choose the current one.
+
+    Every page of open plans is read: the list is ordered by id, so the plan
+    with the latest start date can sit on any page.
+    """
+    plans: list[BudgetPlan] = []
+    while True:
+        page = repository.list_plans(True, _OPEN_PLAN_PAGE, len(plans), today)
+        plans.extend(page["items"])
+        if not page["items"] or len(plans) >= page["total"]:
+            return select_current_plan(plans, today)
 
 
 def require_current_plan(
