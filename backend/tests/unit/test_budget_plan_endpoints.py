@@ -292,3 +292,36 @@ class TestRebalanceEndpoint:
             response = client.post("/api/v1/budget-plans/1/rebalance", json=body)
         assert response.status_code == 422
         assert rpc.payloads == []
+
+
+class TestCurrentPlanEndpoint:
+    """`/current` is a fixed path, so it is never read as a plan id."""
+
+    def _client(self, today: date) -> TestClient:
+        from app.application.budget_plan import BudgetPlanService
+
+        service = BudgetPlanService(FakeBudgetPlanRepository(), today=lambda: today)
+
+        async def fake_context():
+            yield UserContext(client=None, user_id="user-1")
+
+        app.dependency_overrides[get_user_context] = fake_context
+        app.dependency_overrides[get_budget_plan_service] = lambda: service
+        return TestClient(app)
+
+    def teardown_method(self):
+        app.dependency_overrides.clear()
+
+    def test_the_current_plan_is_returned(self):
+        response = self._client(date(2026, 11, 7)).get(
+            "/api/v1/budget-plans/current"
+        )
+        assert response.status_code == 200
+        assert response.json()["plan"]["id"] == 1
+
+    def test_no_current_plan_is_null(self):
+        response = self._client(date(2026, 11, 8)).get(
+            "/api/v1/budget-plans/current"
+        )
+        assert response.status_code == 200
+        assert response.json() == {"plan": None}
