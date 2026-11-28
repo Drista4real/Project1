@@ -9,6 +9,7 @@ from postgrest.exceptions import APIError
 from supabase import Client
 
 from app.domain.budget_plan import (
+    OPEN_PLAN_STATUSES,
     BudgetPlan,
     DailyAllocation,
     EnvelopeCapacity,
@@ -17,6 +18,8 @@ from app.domain.budget_plan import (
     PlanGroup,
     RebalanceRequest,
     RebalanceResult,
+    local_today,
+    plan_end_date,
 )
 from app.domain.transactions import TransactionError
 
@@ -117,12 +120,21 @@ class SupabaseBudgetPlanRepository:
         record = result.data[0]
         return _to_plan(record, self._groups_from_allocations(plan_id))
 
-    def list_plans(self, active_only: bool, limit: int, offset: int) -> dict:
-        """List plans owned by the authenticated user."""
+    def list_plans(
+        self, active_only: bool, limit: int, offset: int, today: date | None = None
+    ) -> dict:
+        """List plans owned by the authenticated user.
+
+        Open plans past their last day are expired first, so ``active_only``
+        never returns an expired plan. ``today`` is the Vietnam day and
+        defaults to now.
+        """
+        if active_only:
+            self.expire_overdue(today or local_today())
         query = self.client.table("budget_plans").select("*", count="exact")
         query = query.eq("user_id", self.user_id)
         if active_only:
-            query = query.in_("status", ["ACTIVE", "REBALANCED"])
+            query = query.in_("status", list(OPEN_PLAN_STATUSES))
         result = (
             query.order("id", desc=True)
             .range(offset, offset + limit - 1)
@@ -135,6 +147,39 @@ class SupabaseBudgetPlanRepository:
             "limit": limit,
             "offset": offset,
         }
+
+    def expire_overdue(self, today: date) -> int:
+        """Mark the owner's open plans past their last day as ``EXPIRED``.
+
+        Returns how many plans expired. The update repeats the status filter,
+        so a plan that changed status in between is left alone.
+        """
+        result = (
+            self.client.table("budget_plans")
+            .select("id, start_date, duration_days")
+            .eq("user_id", self.user_id)
+            .in_("status", list(OPEN_PLAN_STATUSES))
+            .execute()
+        )
+        overdue = [
+            row["id"]
+            for row in result.data
+            if today
+            > plan_end_date(
+                date.fromisoformat(row["start_date"]), int(row["duration_days"])
+            )
+        ]
+        if not overdue:
+            return 0
+        (
+            self.client.table("budget_plans")
+            .update({"status": "EXPIRED"})
+            .eq("user_id", self.user_id)
+            .in_("id", overdue)
+            .in_("status", list(OPEN_PLAN_STATUSES))
+            .execute()
+        )
+        return len(overdue)
 
     def allocations(self, plan_id: int) -> list[DailyAllocation]:
         """Return the daily projection of a plan."""

@@ -71,6 +71,14 @@ class PlanResponse(BaseModel):
     plan: BudgetPlan
 
 
+class CurrentPlanResponse(BaseModel):
+    """The owner's current plan; ``null`` when no plan is current."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    plan: BudgetPlan | None
+
+
 class PlanListResponse(BaseModel):
     """A page of budget plans."""
 
@@ -155,6 +163,12 @@ def setup_defaults(
     elif abs((today - server_today).days) > 1:
         raise TransactionError(422, "Ngày hiện tại không hợp lệ.")
     return service.load(today)
+
+
+@router.get("/current", response_model=CurrentPlanResponse)
+def current_plan(service: PlanService) -> CurrentPlanResponse:
+    """Return the owner's current plan, or ``null`` when there is none."""
+    return CurrentPlanResponse(plan=service.current_plan())
 
 
 @router.get("/{plan_id}", response_model=PlanResponse)

@@ -94,6 +94,11 @@
 - **Remaining plan budget**: the spendable budget of a plan minus the confirmed
   spending recorded inside the plan window. It is read from real rows, not
   projected; a plan without a projection has no known remaining budget.
+- **Current plan**: the one plan the simulation and the chat act on. Among the
+  owner's `ACTIVE` or `REBALANCED` plans that have started and not expired, it
+  is the one with the latest `start_date`, then the larger id. A plan expires
+  after its last day, `start_date + duration_days - 1`, in Vietnam time, and
+  becomes `EXPIRED`. A plan that has not started is never current.
 
 - **Conversational canvas**: the home screen of the app. It hosts the assistant
   conversation, the quick question suggestions and the composer. It is a view of

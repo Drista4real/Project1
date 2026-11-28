@@ -63,6 +63,14 @@ class _Query:
         self.inserted.append(payload)
         return self
 
+    def in_(self, column, values):
+        self.filters.append((column, tuple(values)))
+        return self
+
+    def update(self, payload):
+        self.updated = payload
+        return self
+
     def execute(self):
         if self.error is not None:
             error = self.error
@@ -346,3 +354,65 @@ class TestIdempotentPlanCreation:
         repository.create(_plan(), [_allocation()])
 
         assert insert.inserted[0]["idempotency_key"] is None
+
+
+class TestPlanExpiry:
+    """Open plans past their last Vietnam day become ``EXPIRED``."""
+
+    def _candidates(self):
+        # Plan 1 ends on 2026-11-07, plan 2 on 2026-11-08.
+        return _Query(
+            result=_result(
+                [
+                    {"id": 1, "start_date": "2026-11-01", "duration_days": 7},
+                    {"id": 2, "start_date": "2026-11-02", "duration_days": 7},
+                ]
+            )
+        )
+
+    def test_only_the_plans_past_their_last_day_expire(self):
+        candidates = self._candidates()
+        update = _Query(result=_result([{"id": 1}]))
+        client = _Client([candidates, update])
+        repository = SupabaseBudgetPlanRepository(client, USER)
+
+        expired = repository.expire_overdue(date(2026, 11, 8))
+
+        assert expired == 1
+        assert ("user_id", USER) in candidates.filters
+        assert ("status", ("ACTIVE", "REBALANCED")) in candidates.filters
+        assert update.updated == {"status": "EXPIRED"}
+        assert ("user_id", USER) in update.filters
+        assert ("id", (1,)) in update.filters
+        # A plan that changed status meanwhile is not overwritten.
+        assert ("status", ("ACTIVE", "REBALANCED")) in update.filters
+
+    def test_a_plan_on_its_last_day_is_left_open(self):
+        client = _Client([self._candidates()])
+        repository = SupabaseBudgetPlanRepository(client, USER)
+
+        assert repository.expire_overdue(date(2026, 11, 7)) == 0
+        # No update is sent when nothing is overdue.
+        assert client.requested == ["budget_plans"]
+
+    def test_listing_open_plans_expires_the_overdue_ones_first(self):
+        candidates = self._candidates()
+        update = _Query(result=_result([{"id": 1}]))
+        listing = _Query(result=_result([_stored_plan(id=2)]))
+        client = _Client([candidates, update, listing])
+        repository = SupabaseBudgetPlanRepository(client, USER)
+
+        page = repository.list_plans(True, 30, 0, today=date(2026, 11, 8))
+
+        assert update.updated == {"status": "EXPIRED"}
+        assert [plan.id for plan in page["items"]] == [2]
+
+    def test_listing_every_plan_changes_nothing(self):
+        listing = _Query(result=_result([_stored_plan(id=1, status="EXPIRED")]))
+        client = _Client([listing])
+        repository = SupabaseBudgetPlanRepository(client, USER)
+
+        page = repository.list_plans(False, 30, 0, today=date(2026, 11, 8))
+
+        assert client.requested == ["budget_plans"]
+        assert page["items"][0].status == "EXPIRED"
