@@ -5,6 +5,7 @@ They never compute money with a language model and never trust a client
 supplied user id.
 """
 
+from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -28,8 +29,10 @@ from app.domain.budget_plan import (
     build_daily_allocations,
     compute_plan_totals,
     evaluate_purchase_impact,
+    local_today,
     next_income_date,
     propose_rebalance,
+    select_current_plan,
     spending_by_day_and_group,
     with_recorded_spending,
 )
@@ -42,6 +45,33 @@ PLAN_NOT_FUNDED_MESSAGE = (
 
 #: How far ahead fixed costs are read when no income date is known.
 DEFAULT_SETUP_DAYS = 30
+
+#: Why a plan cannot be simulated or rebalanced when it is not current.
+NO_CURRENT_PLAN_MESSAGE = "Chưa có kế hoạch hiện hành."
+NOT_CURRENT_PLAN_MESSAGE = "Kế hoạch này không phải kế hoạch hiện hành."
+
+# ponytail: an owner with more open plans than this could miss the current
+# one; page through the open plans if that ever happens.
+_OPEN_PLAN_PAGE = 100
+
+
+def find_current_plan(
+    repository: BudgetPlanRepository, today: date
+) -> BudgetPlan | None:
+    """Expire the owner's overdue plans, then choose the current one."""
+    page = repository.list_plans(True, _OPEN_PLAN_PAGE, 0, today)
+    return select_current_plan(page["items"], today)
+
+
+def require_current_plan(
+    repository: BudgetPlanRepository, plan_id: int, today: date
+) -> None:
+    """Refuse with 409 a plan id that is not the owner's current plan."""
+    current = find_current_plan(repository, today)
+    if current is None:
+        raise TransactionError(409, NO_CURRENT_PLAN_MESSAGE)
+    if current.id != plan_id:
+        raise TransactionError(409, NOT_CURRENT_PLAN_MESSAGE)
 
 
 def plan_totals(plan: BudgetPlan) -> PlanTotals:
@@ -78,10 +108,12 @@ class BudgetPlanService:
         repository: BudgetPlanRepository,
         balance_source: RemainingBalanceSource | None = None,
         spending_source: PlanSpendingSource | None = None,
+        today: Callable[[], date] = local_today,
     ) -> None:
         self.repository = repository
         self.balance_source = balance_source
         self.spending_source = spending_source
+        self.today = today
 
     def create(self, data: BudgetPlanCreateInput) -> BudgetPlan:
         """Build the allocation from validated inputs and persist it."""
@@ -140,7 +172,11 @@ class BudgetPlanService:
 
     def list_plans(self, active_only: bool, limit: int, offset: int) -> dict:
         """List plans owned by the authenticated user."""
-        return self.repository.list_plans(active_only, limit, offset)
+        return self.repository.list_plans(active_only, limit, offset, self.today())
+
+    def current_plan(self) -> BudgetPlan | None:
+        """Return the owner's current plan after expiring the overdue ones."""
+        return find_current_plan(self.repository, self.today())
 
     def allocations(self, plan_id: int) -> list[DailyAllocation]:
         """Return the daily projection of a plan with its recorded spending.
@@ -171,7 +207,12 @@ class BudgetPlanService:
         return plan.spendable_budget * remaining_days / plan.duration_days
 
     def propose(self, plan_id: int, current_day: int, purchase_amount: Decimal):
-        """Return the deterministic rebalance proposal for a purchase."""
+        """Return the deterministic rebalance proposal for a purchase.
+
+        Only the current plan is rebalanced, so a plan id the chat model
+        picked is refused unless it is the current one.
+        """
+        require_current_plan(self.repository, plan_id, self.today())
         plan = self.repository.get(plan_id)
         capacity = self.repository.envelope_capacity(plan.start_date)
         totals = plan_totals(plan)
@@ -240,12 +281,19 @@ class PurchaseImpactService:
         self,
         repository: BudgetPlanRepository,
         balance_source: RemainingBalanceSource | None = None,
+        today: Callable[[], date] = local_today,
     ) -> None:
         self.repository = repository
         self.balance_source = balance_source
+        self.today = today
 
     def simulate(self, request: PurchaseImpactRequest) -> PurchaseImpactResult:
-        """Classify the purchase; never guess when history is missing."""
+        """Classify the purchase; never guess when history is missing.
+
+        Only the current plan is simulated, so the same spending is never
+        read against several overlapping plans.
+        """
+        require_current_plan(self.repository, request.plan_id, self.today())
         plan = self.repository.get(request.plan_id)
         remaining_balance = None
         if self.balance_source is not None:
