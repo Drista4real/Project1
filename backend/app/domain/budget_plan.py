@@ -392,6 +392,48 @@ def plan_window_bounds(
     return start, max(start, min(as_of, plan_end))
 
 
+#: The statuses of a plan that is still running and may be the current plan.
+OPEN_PLAN_STATUSES: tuple[PlanStatus, ...] = ("ACTIVE", "REBALANCED")
+
+
+def local_date(moment: datetime) -> date:
+    """Return the Vietnam calendar day of a moment; a naive moment is rejected."""
+    if moment.utcoffset() is None:
+        raise ValueError("moment must carry a timezone")
+    return moment.astimezone(LOCAL_TIMEZONE).date()
+
+
+def local_today() -> date:
+    """Return today's calendar day in Vietnam."""
+    return local_date(datetime.now(UTC))
+
+
+def plan_end_date(start_date: date, duration_days: int) -> date:
+    """Return the last day of a plan; the plan is still valid on that day."""
+    return start_date + timedelta(days=duration_days - 1)
+
+
+def is_plan_expired(plan: BudgetPlan, today: date) -> bool:
+    """Whether ``today`` (a Vietnam day) is after the plan's last day."""
+    return today > plan_end_date(plan.start_date, plan.duration_days)
+
+
+def select_current_plan(plans: list[BudgetPlan], today: date) -> BudgetPlan | None:
+    """Choose the one current plan, or ``None``.
+
+    Only an open plan that has started and has not expired qualifies; the
+    latest ``start_date`` wins and the larger id breaks a tie.
+    """
+    candidates = [
+        plan
+        for plan in plans
+        if plan.status in OPEN_PLAN_STATUSES
+        and plan.start_date <= today
+        and not is_plan_expired(plan, today)
+    ]
+    return max(candidates, key=lambda plan: (plan.start_date, plan.id), default=None)
+
+
 def group_for_category(name: str | None) -> GroupKey:
     """The planning group an expense category spends from."""
     words = set(re.findall(r"\w+", (name or "").lower()))
