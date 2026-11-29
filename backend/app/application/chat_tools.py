@@ -47,13 +47,16 @@ from app.domain.chat import (
 TOOL_NAMES: tuple[str, ...] = (
     "create_budget_plan",
     "simulate_purchase_impact",
+    "propose_rebalance",
     "search_nearby_similar_places",
     "confirm_and_rebalance_budget",
     "ask_user_question",
     "sum_amounts",
 )
 
-#: Tools that write to the database. Only these need an idempotency key.
+#: Tools that write finance data. Only these need an idempotency key.
+#: propose_rebalance writes no finance data: its one proposal row is not
+#: finance data and carries a key the server generates for it.
 WRITING_TOOLS: frozenset[str] = frozenset(
     {"create_budget_plan", "confirm_and_rebalance_budget"}
 )
@@ -89,6 +92,22 @@ class SimulatePurchaseImpactArgs(BaseModel):
     price: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
     group_key: GroupKey = "lifestyle"
     category: str | None = Field(default=None, max_length=120)
+
+
+class ProposeRebalanceArgs(BaseModel):
+    """Arguments for `propose_rebalance`.
+
+    No day, allocation or figure besides the price: the server reads them.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    plan_id: int = Field(gt=0)
+    item_name: str = Field(min_length=1, max_length=200)
+    price: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
+    group_key: GroupKey = "lifestyle"
+    account_id: int | None = Field(default=None, gt=0)
+    category_id: int | None = Field(default=None, gt=0)
 
 
 class SearchNearbySimilarPlacesArgs(BaseModel):
@@ -283,7 +302,11 @@ class ToolRegistry:
         return self._handlers[name].spec.description
 
     def writes(self, name: str) -> bool:
-        """True when the tool writes to the database."""
+        """True when the tool writes finance data: plans, allocations, ledger.
+
+        A proposal row is not finance data, so ``propose_rebalance`` is not a
+        writing tool even though it inserts one.
+        """
         return self._handlers[name].spec.writes
 
     def declarations(self) -> list[dict]:
@@ -332,7 +355,8 @@ class ToolRegistry:
                 name=call.name,
                 ok=False,
                 arguments=tool_arguments(arguments),
-                error=str(error),
+                # A service error carries the sentence the user should read.
+                error=getattr(error, "message", None) or str(error),
                 error_code=getattr(error, "code", None) or "tool_failed",
             )
         return ToolOutcome(

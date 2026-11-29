@@ -13,6 +13,7 @@ from app.application.chat_tools import (
     AskUserQuestionArgs,
     ConfirmRebalanceArgs,
     CreateBudgetPlanArgs,
+    ProposeRebalanceArgs,
     SearchNearbySimilarPlacesArgs,
     SimulatePurchaseImpactArgs,
     SumAmountsArgs,
@@ -196,6 +197,15 @@ def _registry(handler_calls: list[dict]) -> ToolRegistry:
             ),
             ToolHandler(
                 spec=ToolSpec(
+                    name="propose_rebalance",
+                    description="Preview a rebalance",
+                    writes=False,
+                    input_model=ProposeRebalanceArgs,
+                ),
+                handler=impact_handler,
+            ),
+            ToolHandler(
+                spec=ToolSpec(
                     name="search_nearby_similar_places",
                     description="Find similar places",
                     writes=False,
@@ -349,12 +359,13 @@ class TestToolRegistry:
         assert not outcome.ok
         assert outcome.error_code == "unknown_tool"
 
-    def test_declarations_cover_the_six_tools(self):
+    def test_declarations_cover_every_tool(self):
         registry = _registry([])
         names = {item["name"] for item in registry.declarations()}
         assert names == {
             "create_budget_plan",
             "simulate_purchase_impact",
+            "propose_rebalance",
             "search_nearby_similar_places",
             "confirm_and_rebalance_budget",
             "ask_user_question",
