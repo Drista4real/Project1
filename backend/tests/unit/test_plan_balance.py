@@ -1,7 +1,7 @@
 """Tests for the plan balance source that reads confirmed spending."""
 
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import get_args
 
@@ -72,7 +72,9 @@ def _client(allocations: list[dict], transactions: list[dict]) -> Client:
     def handle(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         rows = allocations if path.endswith("/daily_allocations") else transactions
-        return httpx.Response(200, json=rows)
+        # Every row fits the first page; a later page is empty.
+        later_page = request.url.params.get("offset", "0") != "0"
+        return httpx.Response(200, json=[] if later_page else rows)
 
     return _mock_client(handle)
 
@@ -98,11 +100,16 @@ class UtcSessionPostgrest:
     """A PostgREST stand-in whose database session runs with TimeZone = UTC.
 
     It applies the ``user_id``, ``transaction_type`` and ``transaction_date``
-    filters of each request to its rows, and records every transaction read.
+    filters of each request to its rows, sorts by ``order``, pages with
+    ``offset`` and ``limit``, caps a response at PostgREST's default 1000
+    rows, reports the exact count when asked, and records every read.
     """
 
-    def __init__(self, transactions: list[dict]) -> None:
+    MAX_ROWS = 1000
+
+    def __init__(self, transactions: list[dict], send_count: bool = True) -> None:
         self.transactions = transactions
+        self.send_count = send_count
         self.reads: list[httpx.QueryParams] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -112,7 +119,27 @@ class UtcSessionPostgrest:
         params = request.url.params
         self.reads.append(params)
         kept = [row for row in self.transactions if self._matches(row, params)]
-        return httpx.Response(200, json=kept)
+        for term in reversed(params.get("order", "").split(",")):
+            if term:
+                column, _, direction = term.partition(".")
+                kept.sort(
+                    key=lambda row, column=column: self._sort_key(row, column),
+                    reverse=direction.startswith("desc"),
+                )
+        offset = int(params.get("offset", 0))
+        limit = min(int(params.get("limit", self.MAX_ROWS)), self.MAX_ROWS)
+        page = kept[offset : offset + limit]
+        headers = {}
+        if self.send_count and "count=exact" in request.headers.get("prefer", ""):
+            end = offset + len(page) - 1
+            headers["content-range"] = f"{offset}-{end}/{len(kept)}"
+        return httpx.Response(200, json=page, headers=headers)
+
+    @staticmethod
+    def _sort_key(row: dict, column: str):
+        if column == "transaction_date":
+            return _as_utc_session(row[column])
+        return row.get(column, 0)
 
     @staticmethod
     def _matches(row: dict, params: httpx.QueryParams) -> bool:
@@ -255,6 +282,73 @@ class TestPlanBalanceSource:
         (params,) = database.reads
         assert params.get_list("user_id") == ["eq.owner"]
         assert params.get_list("transaction_type") == ["eq.expense"]
+
+
+class TestSpendingBeyondTheRowCap:
+    """E sums every expense of the window, past PostgREST's 1000-row cap."""
+
+    @staticmethod
+    def _expenses(count: int) -> list[dict]:
+        # One 1,000 expense a minute from 2026-11-02 00:00 in Vietnam.
+        start = datetime(2026, 11, 1, 17, 0, tzinfo=UTC)
+        return [
+            {
+                **_expense((start + timedelta(minutes=index)).isoformat(), "1000.00"),
+                "id": index + 1,
+            }
+            for index in range(count)
+        ]
+
+    @pytest.mark.parametrize(
+        ("count", "pages", "remaining"),
+        [(1001, 2, "1999000.00"), (2001, 3, "999000.00")],
+    )
+    def test_every_page_of_expenses_is_read(self, count, pages, remaining):
+        database = UtcSessionPostgrest(self._expenses(count))
+
+        balance = _source(database.client()).remaining_balance(_plan(), 10)
+
+        assert balance == Decimal(remaining)
+        assert len(database.reads) == pages
+        assert [read.get("offset") for read in database.reads] == [
+            str(1000 * page) for page in range(pages)
+        ]
+
+    def test_without_a_count_the_pages_are_read_until_one_is_empty(self):
+        database = UtcSessionPostgrest(self._expenses(1001), send_count=False)
+
+        balance = _source(database.client()).remaining_balance(_plan(), 10)
+
+        assert balance == Decimal("1999000.00")
+        # Each page starts where the rows read so far end; the third is empty.
+        assert [read.get("offset") for read in database.reads] == [
+            "0",
+            "1000",
+            "1001",
+        ]
+
+    def test_the_pages_follow_a_deterministic_order(self):
+        database = UtcSessionPostgrest(self._expenses(1001))
+
+        _source(database.client()).remaining_balance(_plan(), 10)
+
+        assert {read.get("order") for read in database.reads} == {
+            "transaction_date.asc,id.asc"
+        }
+
+    def test_a_marker_on_a_later_page_is_exempted(self):
+        expenses = self._expenses(1001)
+        expenses[-1] = {
+            **expenses[-1],
+            "amount": "2500000.00",
+            "fixed_expense_plan_id": 42,
+        }
+        database = UtcSessionPostgrest(expenses)
+
+        balance = _source(database.client()).remaining_balance(_plan(), 10)
+
+        # E = 1000 x 1,000 + 2,500,000 - min(2,500,000, 3,000,000).
+        assert balance == Decimal("2000000.00")
 
 
 class TestPlanWindowInHoChiMinhTime:
@@ -403,6 +497,9 @@ class _OnePlanRepository:
 
     def get(self, plan_id: int) -> BudgetPlan:
         return self.plan
+
+    def groups_on(self, plan_id: int, day: date):
+        return self.plan.groups
 
     def list_plans(self, active_only, limit, offset, today=None) -> dict:
         return {"items": [self.plan], "total": 1}

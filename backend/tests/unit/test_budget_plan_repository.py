@@ -492,14 +492,20 @@ class TestCurrentAllocation:
         ]
 
     def _repository(
-        self, clock, days: int = 3, rebalanced_from: int = 3
+        self,
+        clock,
+        days: int = 3,
+        rebalanced_from: int = 3,
+        duration_days: int | None = None,
+        drop: tuple[tuple[int, str], ...] = (),
     ) -> SupabaseBudgetPlanRepository:
-        client = _Client(
-            [
-                _Query(result=_result([_stored_plan(duration_days=days)])),
-                _AllocationTable(self._rows(days, rebalanced_from)),
-            ]
-        )
+        rows = [
+            row
+            for row in self._rows(days, rebalanced_from)
+            if (row["day_index"], row["group_key"]) not in drop
+        ]
+        plan = _stored_plan(duration_days=duration_days or days)
+        client = _Client([_Query(result=_result([plan])), _AllocationTable(rows)])
         return SupabaseBudgetPlanRepository(client, USER, clock=clock)
 
     @staticmethod
@@ -536,9 +542,18 @@ class TestCurrentAllocation:
 
         assert self._amounts(repository.get(42))["lifestyle"] == Decimal("200000.00")
 
-    def test_a_plan_past_its_rows_reads_its_last_day(self):
+    def test_a_plan_after_its_last_day_shows_its_last_allocation(self):
+        # The plan screen and a community share keep the last split shown.
         repository = self._repository(
             lambda: datetime(2026, 11, 20, 9, 0, tzinfo=LOCAL_TIMEZONE)
+        )
+
+        assert self._amounts(repository.get(42))["lifestyle"] == Decimal("50000.00")
+
+    def test_a_day_without_rows_shows_the_allocation_still_in_effect(self):
+        repository = self._repository(
+            lambda: datetime(2026, 11, 5, 9, 0, tzinfo=LOCAL_TIMEZONE),
+            duration_days=7,
         )
 
         assert self._amounts(repository.get(42))["lifestyle"] == Decimal("50000.00")
@@ -553,3 +568,58 @@ class TestCurrentAllocation:
         )
 
         assert self._amounts(repository.get(42))["lifestyle"] == Decimal("50000.00")
+
+
+class TestGroupsOfOneDay:
+    """The engine reads one day's allocation, complete or not at all."""
+
+    @staticmethod
+    def _repository(rows: list[dict]) -> SupabaseBudgetPlanRepository:
+        return SupabaseBudgetPlanRepository(_Client([_AllocationTable(rows)]), USER)
+
+    @staticmethod
+    def _rows(day: str, groups=("food", "transport", "lifestyle")) -> list[dict]:
+        pillars = {"food": "needs", "transport": "needs", "lifestyle": "wants"}
+        return [
+            {
+                "day_index": 3,
+                "alloc_date": day,
+                "group_key": group,
+                "pillar": pillars.get(group, "unexpected"),
+                "amount": "100000.00",
+                "actual_spent": "0",
+            }
+            for group in groups
+        ]
+
+    def test_a_complete_day_gives_its_groups(self):
+        repository = self._repository(self._rows("2026-11-03"))
+
+        groups = repository.groups_on(42, date(2026, 11, 3))
+
+        assert [group.group_key for group in groups] == [
+            "food",
+            "lifestyle",
+            "transport",
+        ]
+
+    def test_another_day_does_not_stand_in(self):
+        repository = self._repository(self._rows("2026-11-03"))
+
+        assert repository.groups_on(42, date(2026, 11, 5)) == ()
+
+    def test_a_day_missing_a_group_has_no_allocation(self):
+        repository = self._repository(
+            self._rows("2026-11-03", groups=("food", "transport"))
+        )
+
+        assert repository.groups_on(42, date(2026, 11, 3)) == ()
+
+    def test_a_group_outside_the_plan_is_left_out(self):
+        repository = self._repository(
+            self._rows("2026-11-03", groups=("food", "transport", "lifestyle", "other"))
+        )
+
+        groups = repository.groups_on(42, date(2026, 11, 3))
+
+        assert "other" not in {group.group_key for group in groups}

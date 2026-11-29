@@ -12,6 +12,7 @@ from supabase import Client
 from app.domain.budget_plan import (
     GROUP_PILLARS,
     OPEN_PLAN_STATUSES,
+    PLAN_GROUPS,
     BudgetPlan,
     DailyAllocation,
     EnvelopeCapacity,
@@ -127,12 +128,7 @@ class SupabaseBudgetPlanRepository:
         if not result.data:
             raise TransactionError(404, "Budget plan not found")
         record = result.data[0]
-        return _to_plan(
-            record,
-            self._groups_from_allocations(
-                plan_id, date.fromisoformat(record["start_date"])
-            ),
-        )
+        return _to_plan(record, self._groups_from_allocations(record))
 
     def list_plans(
         self, active_only: bool, limit: int, offset: int, today: date | None = None
@@ -365,28 +361,39 @@ class SupabaseBudgetPlanRepository:
         if not result.data:
             return None
         record = result.data[0]
-        return _to_plan(
-            record,
-            self._groups_from_allocations(
-                record["id"], date.fromisoformat(record["start_date"])
-            ),
-        )
+        return _to_plan(record, self._groups_from_allocations(record))
 
-    def _groups_from_allocations(
-        self, plan_id: int, start_date: date
-    ) -> tuple[PlanGroup, ...]:
-        """The groups of the allocation in effect on today's Vietnam day.
+    def groups_on(self, plan_id: int, day: date) -> tuple[PlanGroup, ...]:
+        """The plan's groups on exactly ``day``, or none when a group lacks a row.
 
-        A rebalance rewrites the days from today on, so day 1 may still hold
-        the original amounts. Before the plan starts its first day is in
-        effect; after its rows end, its last day. Only the newest rows up to
-        that day are read, so the PostgREST row cap never cuts the day off.
+        The engine computes from this; another day never stands in for it.
         """
-        day = max(local_date(self.clock()), start_date)
         result = (
             self.client.table("daily_allocations")
             .select("*")
             .eq("plan_id", plan_id)
+            .eq("alloc_date", day.isoformat())
+            .order("group_key")
+            .execute()
+        )
+        rows = [row for row in result.data or [] if row["group_key"] in PLAN_GROUPS]
+        if {row["group_key"] for row in rows} != set(PLAN_GROUPS):
+            return ()
+        return tuple(_group(row) for row in rows)
+
+    def _groups_from_allocations(self, record: dict[str, Any]) -> tuple[PlanGroup, ...]:
+        """The groups shown for a plan: the allocation in effect today.
+
+        A rebalance rewrites the days from today on, so day 1 may still hold
+        the original amounts. Before the plan starts its first day is shown;
+        after it ends, its last day. The engine reads ``groups_on`` instead.
+        """
+        start_date = date.fromisoformat(record["start_date"])
+        day = max(local_date(self.clock()), start_date)
+        result = (
+            self.client.table("daily_allocations")
+            .select("*")
+            .eq("plan_id", record["id"])
             .lte("alloc_date", day.isoformat())
             .order("alloc_date", desc=True)
             .order("group_key")
@@ -394,18 +401,19 @@ class SupabaseBudgetPlanRepository:
             .execute()
         )
         rows = result.data or []
-        if not rows:
-            return ()
         return tuple(
-            PlanGroup(
-                group_key=row["group_key"],
-                pillar=row["pillar"],
-                daily_amount=_decimal(row["amount"]),
-                total_amount=_decimal(row["amount"]),
-            )
-            for row in rows
-            if row["alloc_date"] == rows[0]["alloc_date"]
+            _group(row) for row in rows if row["alloc_date"] == rows[0]["alloc_date"]
         )
+
+
+def _group(row: dict[str, Any]) -> PlanGroup:
+    """A plan group from one stored allocation row."""
+    return PlanGroup(
+        group_key=row["group_key"],
+        pillar=row["pillar"],
+        daily_amount=_decimal(row["amount"]),
+        total_amount=_decimal(row["amount"]),
+    )
 
 
 def _to_plan(record: dict[str, Any], groups: tuple[PlanGroup, ...]) -> BudgetPlan:

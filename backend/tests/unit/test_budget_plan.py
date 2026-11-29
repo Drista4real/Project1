@@ -315,6 +315,71 @@ class TestPurchaseImpactDetails:
         assert result.needs_rebalance is False
         assert result.risk_level == "NORMAL"
 
+    def test_one_cent_below_the_floor_over_remaining_days_is_at_risk(self):
+        # A = 2,599,999.99 over 26 days: exact capacity is below 100,000,
+        # although rounding to cents displays 100,000.00.
+        result = self._impact("100000.01", remaining="2700000")
+
+        assert result.risk_level == "BELOW_FLOOR"
+        assert result.needs_rebalance is True
+        assert result.level == "CRITICAL_DANGER"
+
+    # The floor is 50,000 here so it differs from the 100,000 allocation.
+    # Every comparison uses A = R - P against n x threshold; only the shown
+    # capacity is rounded.
+    @pytest.mark.parametrize(
+        ("remaining", "amount", "shown", "risk", "needs", "level"),
+        [
+            pytest.param(
+                "2700000",
+                "100000.01",
+                "100000.00",
+                "NORMAL",
+                True,
+                "SAFE",
+                id="a-cent-below-the-allocation",
+            ),
+            pytest.param(
+                "2700000",
+                "99999.99",
+                "100000.00",
+                "NORMAL",
+                False,
+                "WARNING_REBALANCE_NEEDED",
+                id="a-cent-above-the-allocation",
+            ),
+            pytest.param(
+                "1400000",
+                "100000.01",
+                "50000.00",
+                "BELOW_FLOOR",
+                True,
+                "CRITICAL_DANGER",
+                id="a-cent-below-the-floor",
+            ),
+            pytest.param(
+                "1400000",
+                "100000",
+                "50000.00",
+                "NORMAL",
+                True,
+                "SAFE",
+                id="exactly-the-floor",
+            ),
+        ],
+    )
+    def test_comparisons_use_the_unrounded_capacity(
+        self, remaining, amount, shown, risk, needs, level
+    ):
+        result = self._impact(
+            amount, remaining=remaining, survival_floor=Decimal("50000")
+        )
+
+        assert result.daily_capacity == Decimal(shown)
+        assert result.risk_level == risk
+        assert result.needs_rebalance is needs
+        assert result.level == level
+
     def test_a_negative_remaining_balance_is_reported_as_is(self):
         result = self._impact("100000", remaining="-6000000")
 

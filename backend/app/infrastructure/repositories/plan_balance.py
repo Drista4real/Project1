@@ -25,6 +25,9 @@ from app.domain.budget_plan import (
     plan_window_bounds,
 )
 
+#: Rows asked for per page; PostgREST returns at most 1000 by default.
+_PAGE_SIZE = 1000
+
 
 def _postgrest_moment(moment: datetime) -> str:
     """An aware moment as UTC ending in ``Z``; a ``+`` would need URL encoding."""
@@ -97,16 +100,26 @@ class SupabasePlanBalanceSource(RemainingBalanceSource):
         The bounds are sent as UTC moments, so the result does not depend on
         the TimeZone of the database session.
         """
-        result = (
-            self.client.table("transactions")
-            .select("amount, fixed_expense_plan_id")
-            .eq("user_id", self.user_id)
-            .eq("transaction_type", "expense")
-            .gte("transaction_date", _postgrest_moment(start))
-            .lt("transaction_date", _postgrest_moment(end))
-            .execute()
-        )
-        rows = result.data or []
+        rows: list[dict] = []
+        while True:
+            # PostgREST caps a response, so pages follow a fixed order until
+            # the exact count is read, or until an empty page without a count.
+            result = (
+                self.client.table("transactions")
+                .select("amount, fixed_expense_plan_id", count="exact")
+                .eq("user_id", self.user_id)
+                .eq("transaction_type", "expense")
+                .gte("transaction_date", _postgrest_moment(start))
+                .lt("transaction_date", _postgrest_moment(end))
+                .order("transaction_date")
+                .order("id")
+                .range(len(rows), len(rows) + _PAGE_SIZE - 1)
+                .execute()
+            )
+            page = result.data or []
+            rows.extend(page)
+            if not page or (result.count is not None and len(rows) >= result.count):
+                break
         total = sum((Decimal(str(row["amount"])) for row in rows), Decimal("0"))
         # A marker for another plan is ordinary spending of this one.
         marked = sum(

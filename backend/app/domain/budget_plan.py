@@ -254,7 +254,7 @@ class PurchaseImpactResult(BaseModel):
     #: D_capacity = (R - P) / n.
     daily_capacity: Decimal | None = None
     risk_level: RiskLevel | None = None
-    #: Whether a proposal would cut the current daily allocation.
+    #: Whether A = R - P is below today's daily allocation over n days.
     needs_rebalance: bool | None = None
     #: The finance revision R was read at; unknown until revisions exist.
     source_revision: int | None = None
@@ -327,6 +327,8 @@ class BudgetPlanRepository(Protocol):
     def expire_overdue(self, today: date) -> int: ...
 
     def allocations(self, plan_id: int) -> list[DailyAllocation]: ...
+
+    def groups_on(self, plan_id: int, day: date) -> tuple[PlanGroup, ...]: ...
 
     def events(self, plan_id: int) -> list[PlanEvent]: ...
 
@@ -432,6 +434,11 @@ def local_date(moment: datetime) -> date:
     return moment.astimezone(LOCAL_TIMEZONE).date()
 
 
+def current_moment() -> datetime:
+    """Now, as an aware moment; a request reads it once and passes it on."""
+    return datetime.now(UTC)
+
+
 def local_today() -> date:
     """Return today's calendar day in Vietnam."""
     return local_date(datetime.now(UTC))
@@ -440,6 +447,11 @@ def local_today() -> date:
 def plan_end_date(start_date: date, duration_days: int) -> date:
     """Return the last day of a plan; the plan is still valid on that day."""
     return start_date + timedelta(days=duration_days - 1)
+
+
+def plan_day(plan: BudgetPlan, today: date) -> int:
+    """Return the plan day of a Vietnam day; day 1 is ``start_date``."""
+    return (today - plan.start_date).days + 1
 
 
 def is_plan_expired(plan: BudgetPlan, today: date) -> bool:
@@ -827,19 +839,22 @@ def evaluate_purchase_impact(
             ),
             is_expensive=is_expensive,
         )
-    daily_after = quantize_money((remaining_balance - amount) / remaining_days)
-    if daily_after < plan.survival_floor:
+    # A = R - P is compared with n x threshold, so a cent lost to rounding
+    # never moves a verdict; only the capacity shown is rounded.
+    available = remaining_balance - amount
+    daily_after = quantize_money(available / remaining_days)
+    below_floor = available < plan.survival_floor * remaining_days
+    if below_floor:
         # Falling below the survival floor is the strongest signal, so it is
         # checked before the plain "still within the daily allowance" case.
         level: ImpactLevel = "CRITICAL_DANGER"
         reason = "Khoản mua khiến hạn mức ngày thấp hơn sàn sống tối thiểu."
-    elif daily_after <= plan.daily_allowance:
+    elif available <= plan.daily_allowance * remaining_days:
         level = "SAFE"
         reason = "Khoản mua vẫn nằm trong hạn mức ngày của kế hoạch."
     else:
         level = "WARNING_REBALANCE_NEEDED"
         reason = "Khoản mua làm kế hoạch chặt hơn, nên cân nhắc điều chỉnh."
-    # propose_rebalance cuts exactly when the capacity is below the allocation.
     allocated = sum((group.daily_amount for group in plan.groups), Decimal("0"))
     return PurchaseImpactResult(
         level=level,
@@ -852,6 +867,6 @@ def evaluate_purchase_impact(
         is_expensive=is_expensive,
         remaining_balance=remaining_balance,
         daily_capacity=daily_after,
-        risk_level="BELOW_FLOOR" if daily_after < plan.survival_floor else "NORMAL",
-        needs_rebalance=daily_after < quantize_money(allocated),
+        risk_level="BELOW_FLOOR" if below_floor else "NORMAL",
+        needs_rebalance=available < allocated * remaining_days,
     )

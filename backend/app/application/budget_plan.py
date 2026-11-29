@@ -31,6 +31,7 @@ from app.domain.budget_plan import (
     evaluate_purchase_impact,
     local_today,
     next_income_date,
+    plan_day,
     propose_rebalance,
     select_current_plan,
     spending_by_day_and_group,
@@ -227,10 +228,19 @@ class BudgetPlanService:
         is R from the balance source the simulation reads; when R is unknown
         the answer is ``INSUFFICIENT_DATA``, never an estimate.
         """
-        require_current_plan(self.repository, plan_id, self.today())
+        today = self.today()
+        require_current_plan(self.repository, plan_id, today)
         plan = self.repository.get(plan_id)
-        if current_day < 1 or current_day > plan.duration_days:
-            raise TransactionError(422, "Ngày không thuộc kế hoạch này.")
+        # The client's day is kept in the contract but never trusted.
+        current_day = plan_day(plan, today)
+        if not 1 <= current_day <= plan.duration_days:
+            raise InsufficientPlanData(422, INSUFFICIENT_DATA_MESSAGE)
+        # Today's allocation, never another day's; without it data is missing.
+        plan = plan.model_copy(
+            update={"groups": self.repository.groups_on(plan.id, today)}
+        )
+        if not plan.groups:
+            raise InsufficientPlanData(422, INSUFFICIENT_DATA_MESSAGE)
         remaining = None
         if self.balance_source is not None:
             remaining = self.balance_source.remaining_balance(plan, current_day)
@@ -315,17 +325,25 @@ class PurchaseImpactService:
         Only the current plan is simulated, so the same spending is never
         read against several overlapping plans.
         """
-        require_current_plan(self.repository, request.plan_id, self.today())
+        today = self.today()
+        require_current_plan(self.repository, request.plan_id, today)
         plan = self.repository.get(request.plan_id)
+        # The client's day is kept in the contract but never trusted.
+        current_day = plan_day(plan, today)
+        if not 1 <= current_day <= plan.duration_days:
+            raise InsufficientPlanData(422, INSUFFICIENT_DATA_MESSAGE)
+        # Today's allocation, never another day's.
+        plan = plan.model_copy(
+            update={"groups": self.repository.groups_on(plan.id, today)}
+        )
         remaining_balance = None
-        if self.balance_source is not None:
-            remaining_balance = self.balance_source.remaining_balance(
-                plan, request.current_day
-            )
+        # Without today's allocation the impact is INSUFFICIENT_DATA.
+        if self.balance_source is not None and plan.groups:
+            remaining_balance = self.balance_source.remaining_balance(plan, current_day)
         try:
             return evaluate_purchase_impact(
                 plan=plan,
-                current_day=request.current_day,
+                current_day=current_day,
                 amount=request.amount,
                 remaining_balance=remaining_balance,
             )
