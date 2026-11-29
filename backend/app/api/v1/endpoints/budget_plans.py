@@ -40,7 +40,9 @@ def get_budget_plan_service(context: UserDependency) -> BudgetPlanService:
     """Build the plan service for the authenticated owner."""
     repository = SupabaseBudgetPlanRepository(context.client, context.user_id)
     spending = SupabasePlanBalanceSource(context.client, context.user_id)
-    return BudgetPlanService(repository, spending_source=spending)
+    return BudgetPlanService(
+        repository, balance_source=spending, spending_source=spending
+    )
 
 
 def get_setup_defaults_service(context: UserDependency) -> SetupDefaultsService:

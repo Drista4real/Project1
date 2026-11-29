@@ -191,9 +191,15 @@ def _confirm_rebalance_handler(client, user_id: str):
             BudgetPlanService,
             rebalance,
         )
+        from app.infrastructure.repositories.plan_balance import (
+            SupabasePlanBalanceSource,
+        )
 
         repository = SupabaseBudgetPlanRepository(client, user_id)
-        service = BudgetPlanService(repository)
+        service = BudgetPlanService(
+            repository,
+            balance_source=SupabasePlanBalanceSource(client, user_id),
+        )
         proposal = service.propose(
             arguments.plan_id,
             arguments.current_day,

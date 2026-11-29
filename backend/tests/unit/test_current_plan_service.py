@@ -222,7 +222,11 @@ class TestRebalanceProposalUsesTheCurrentPlan:
     """The chat rebalance path proposes only for the current plan."""
 
     def test_the_current_plan_gets_a_proposal(self):
-        service = BudgetPlanService(_Repository(_owner_plans()), today=lambda: TODAY)
+        service = BudgetPlanService(
+            _Repository(_owner_plans()),
+            balance_source=_Balance(Decimal("4000000")),
+            today=lambda: TODAY,
+        )
 
         proposal = service.propose(3, 3, Decimal("100000"))
 
@@ -235,6 +239,120 @@ class TestRebalanceProposalUsesTheCurrentPlan:
             service.propose(2, 3, Decimal("100000"))
 
         assert caught.value.status == 409
+
+
+class _Balance:
+    """A remaining balance source that records which plan and day it read."""
+
+    def __init__(self, remaining: Decimal | None) -> None:
+        self.remaining = remaining
+        self.calls: list[tuple[int, int]] = []
+
+    def remaining_balance(self, plan: BudgetPlan, day_index: int) -> Decimal | None:
+        self.calls.append((plan.id, day_index))
+        return self.remaining
+
+
+class TestProposalReadsTheRecordedBalance:
+    """The proposal spreads R = B_spendable - E, not a share of the days.
+
+    Plan 3 grants 5,600,000 over 7 days and today is its day 3, so n = 5.
+    Spending on pace would leave 5,600,000 x 5 / 7 = 4,000,000.
+    """
+
+    @staticmethod
+    def _propose(balance: _Balance, plan_id: int = 3, amount: str = "100000"):
+        service = BudgetPlanService(
+            _Repository(_owner_plans()), balance_source=balance, today=lambda: TODAY
+        )
+        return service.propose(plan_id, 3, Decimal(amount))
+
+    def test_spending_less_than_the_pace_leaves_more_to_spread(self):
+        # E = 1,000,000 so R = 4,600,000; A = 3,500,000 over 5 days.
+        # The day ratio would give (4,000,000 - 1,100,000) / 5 = 580,000.
+        proposal = self._propose(_Balance(Decimal("4600000")), amount="1100000")
+
+        assert proposal.daily_allowance_after == Decimal("700000.00")
+
+    def test_spending_more_than_the_pace_leaves_less_to_spread(self):
+        # E = 2,000,000 so R = 3,600,000; A = 3,500,000 over 5 days.
+        # The day ratio would give (4,000,000 - 100,000) / 5 = 780,000.
+        proposal = self._propose(_Balance(Decimal("3600000")))
+
+        assert proposal.daily_allowance_after == Decimal("700000.00")
+
+    def test_simulation_and_proposal_read_the_same_balance(self):
+        balance = _Balance(Decimal("3600000"))
+        repository = _Repository(_owner_plans())
+        simulated = PurchaseImpactService(
+            repository, balance_source=balance, today=lambda: TODAY
+        ).simulate(
+            PurchaseImpactRequest(plan_id=3, current_day=3, amount=Decimal("100000"))
+        )
+        proposed = BudgetPlanService(
+            repository, balance_source=balance, today=lambda: TODAY
+        ).propose(3, 3, Decimal("100000"))
+
+        assert balance.calls == [(3, 3), (3, 3)]
+        assert simulated.daily_allowance_after == proposed.daily_allowance_after
+
+    def test_an_unknown_balance_is_insufficient_data(self):
+        with pytest.raises(TransactionError) as caught:
+            self._propose(_Balance(None))
+
+        assert caught.value.status == 422
+        assert caught.value.code == "INSUFFICIENT_DATA"
+
+    def test_without_a_balance_source_there_is_no_day_ratio_fallback(self):
+        service = BudgetPlanService(_Repository(_owner_plans()), today=lambda: TODAY)
+
+        with pytest.raises(TransactionError) as caught:
+            service.propose(3, 3, Decimal("100000"))
+
+        assert caught.value.code == "INSUFFICIENT_DATA"
+
+    def test_a_negative_remaining_balance_is_infeasible(self):
+        with pytest.raises(TransactionError) as caught:
+            self._propose(_Balance(Decimal("-500000")))
+
+        assert caught.value.status == 422
+        assert getattr(caught.value, "code", None) != "INSUFFICIENT_DATA"
+
+    @pytest.mark.parametrize("plan_id", [1, 2, 4])
+    def test_the_balance_is_read_only_for_the_current_plan(self, plan_id):
+        balance = _Balance(Decimal("4000000"))
+
+        with pytest.raises(TransactionError) as caught:
+            self._propose(balance, plan_id=plan_id)
+
+        assert caught.value.status == 409
+        assert balance.calls == []
+
+    @pytest.mark.parametrize("plan_id", [1, 2, 4])
+    def test_the_simulation_reads_the_balance_only_for_the_current_plan(self, plan_id):
+        balance = _Balance(Decimal("4000000"))
+        service = PurchaseImpactService(
+            _Repository(_owner_plans()), balance_source=balance, today=lambda: TODAY
+        )
+
+        with pytest.raises(TransactionError):
+            service.simulate(_impact(plan_id))
+
+        assert balance.calls == []
+
+
+def test_the_plan_endpoints_propose_from_the_shared_balance_adapter():
+    from types import SimpleNamespace
+
+    from app.api.v1.endpoints.budget_plans import get_budget_plan_service
+    from app.infrastructure.repositories.plan_balance import (
+        SupabasePlanBalanceSource,
+    )
+
+    service = get_budget_plan_service(SimpleNamespace(client=None, user_id="u"))
+
+    assert isinstance(service.balance_source, SupabasePlanBalanceSource)
+    assert service.balance_source is service.spending_source
 
 
 @pytest.fixture
@@ -294,4 +412,33 @@ class TestChatToolsUseTheCurrentPlan:
         assert not outcome.ok
         assert "hiện hành" in outcome.error
         assert repository.plans[1].status == "EXPIRED"
+        assert repository.rebalanced == []
+
+    @pytest.mark.asyncio
+    async def test_the_rebalance_tool_proposes_from_the_shared_adapter(
+        self, registry, monkeypatch
+    ):
+        import app.infrastructure.repositories.plan_balance as plan_balance
+
+        tools, repository = registry
+        balance = _Balance(None)
+        monkeypatch.setattr(
+            plan_balance, "SupabasePlanBalanceSource", lambda client, user_id: balance
+        )
+
+        outcome = await tools.run(
+            ToolCall(
+                name="confirm_and_rebalance_budget",
+                arguments={
+                    "plan_id": 3,
+                    "expected_version": 1,
+                    "current_day": 3,
+                    "purchase_amount": "100000",
+                    "idempotency_key": str(uuid4()),
+                },
+            )
+        )
+
+        assert balance.calls == [(3, 3)]
+        assert outcome.error_code == "INSUFFICIENT_DATA"
         assert repository.rebalanced == []
