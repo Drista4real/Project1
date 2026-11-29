@@ -66,9 +66,6 @@ class InsufficientPlanData(TransactionError):
 
     code = "INSUFFICIENT_DATA"
 
-    def __init__(self) -> None:
-        super().__init__(422, INSUFFICIENT_DATA_MESSAGE)
-
 
 def find_current_plan(
     repository: BudgetPlanRepository, today: date
@@ -232,11 +229,13 @@ class BudgetPlanService:
         """
         require_current_plan(self.repository, plan_id, self.today())
         plan = self.repository.get(plan_id)
+        if current_day < 1 or current_day > plan.duration_days:
+            raise TransactionError(422, "Ngày không thuộc kế hoạch này.")
         remaining = None
         if self.balance_source is not None:
             remaining = self.balance_source.remaining_balance(plan, current_day)
         if remaining is None:
-            raise InsufficientPlanData()
+            raise InsufficientPlanData(422, INSUFFICIENT_DATA_MESSAGE)
         capacity = self.repository.envelope_capacity(plan.start_date)
         totals = plan_totals(plan)
         try:

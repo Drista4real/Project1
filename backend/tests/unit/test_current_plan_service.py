@@ -311,6 +311,21 @@ class TestProposalReadsTheRecordedBalance:
 
         assert caught.value.code == "INSUFFICIENT_DATA"
 
+    @pytest.mark.parametrize("current_day", [0, 8], ids=["before", "after"])
+    def test_a_day_outside_the_plan_is_refused_before_the_balance(self, current_day):
+        # Plan 3 lasts 7 days.
+        balance = _Balance(Decimal("4000000"))
+        service = BudgetPlanService(
+            _Repository(_owner_plans()), balance_source=balance, today=lambda: TODAY
+        )
+
+        with pytest.raises(TransactionError) as caught:
+            service.propose(3, current_day, Decimal("100000"))
+
+        assert caught.value.status == 422
+        assert caught.value.message == "Ngày không thuộc kế hoạch này."
+        assert balance.calls == []
+
     def test_a_negative_remaining_balance_is_infeasible(self):
         with pytest.raises(TransactionError) as caught:
             self._propose(_Balance(Decimal("-500000")))
@@ -441,6 +456,7 @@ class TestChatToolsUseTheCurrentPlan:
 
         assert balance.calls == [(3, 3)]
         assert outcome.error_code == "INSUFFICIENT_DATA"
+        assert "Chưa đủ dữ liệu" in outcome.error
         assert repository.rebalanced == []
 
     @pytest.mark.asyncio
