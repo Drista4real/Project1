@@ -311,6 +311,100 @@ class RebalanceProposal(BaseModel):
     warnings: tuple[str, ...] = ()
 
 
+#: The rules a stored rebalance proposal was computed with (ADR 0013).
+PROPOSAL_ALGORITHM_VERSION = "rebalance-proposal-v1"
+
+#: The level of a rebalance proposal: the simulation's own verdict, or
+#: INFEASIBLE when A < 0 or an envelope limit blocks the cut. The enum of
+#: the simulation itself does not change.
+ProposalLevel = Literal[
+    "SAFE", "WARNING_REBALANCE_NEEDED", "CRITICAL_DANGER", "INFEASIBLE"
+]
+
+#: Stable choice ids of a proposal; with the proposal id they name one option.
+OPTION_APPLY = "APPLY"
+OPTION_APPLY_BELOW_FLOOR = "APPLY_BELOW_FLOOR"
+OPTION_CANCEL = "CANCEL"
+
+
+class RebalanceReview(BaseModel):
+    """One read of a plan for a purchase: the verdict and, if any, the cut.
+
+    The simulation verdict and the proposal come from the same R, so E is
+    read once for both.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    plan: BudgetPlan
+    current_day: int
+    remaining_balance: Decimal
+    purchase_amount: Decimal
+    impact: PurchaseImpactResult
+    proposal: RebalanceProposal | None = None
+    infeasible_reason: str | None = None
+
+    @property
+    def level(self) -> ProposalLevel:
+        return "INFEASIBLE" if self.proposal is None else self.impact.level
+
+    @property
+    def remaining_days(self) -> int:
+        return self.plan.duration_days - self.current_day + 1
+
+    @property
+    def available(self) -> Decimal:
+        """A = R - P, unrounded."""
+        return self.remaining_balance - self.purchase_amount
+
+    @property
+    def below_floor(self) -> bool:
+        return self.impact.risk_level == "BELOW_FLOOR"
+
+    @property
+    def floor_shortfall(self) -> Decimal:
+        """How far A falls short of the survival floor over n days."""
+        if not self.below_floor:
+            return Decimal("0")
+        return quantize_money(
+            self.plan.survival_floor * self.remaining_days - self.available
+        )
+
+
+class ProposalDraft(BaseModel):
+    """What the backend asks the database to store as a proposal."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["PURCHASE", "GOAL"] = "PURCHASE"
+    plan_id: int
+    plan_version: int
+    source_revision: int
+    local_date: date
+    amount: Decimal
+    options: list[dict]
+    digest: str
+    algorithm_version: str = PROPOSAL_ALGORITHM_VERSION
+    floor_acknowledgement_required: bool
+    idempotency_key: UUID
+    request_fingerprint: str
+    account_id: int | None = None
+    category_id: int | None = None
+    group_key: GroupKey | None = None
+    description: str | None = None
+    chat_session_id: int | None = None
+
+
+class StoredProposal(BaseModel):
+    """The proposal row the database returned."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: UUID
+    status: str
+    expires_at: datetime
+
+
 class BudgetPlanRepository(Protocol):
     """Persistence port for budget plans."""
 
@@ -335,6 +429,10 @@ class BudgetPlanRepository(Protocol):
     def envelope_capacity(self, month: date) -> dict[str, EnvelopeCapacity]: ...
 
     def rebalance(self, request: RebalanceRequest) -> RebalanceResult: ...
+
+    def finance_revision(self) -> int: ...
+
+    def create_proposal(self, draft: ProposalDraft) -> StoredProposal: ...
 
 
 class RemainingBalanceSource(Protocol):

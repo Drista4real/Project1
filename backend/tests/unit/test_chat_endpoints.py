@@ -93,6 +93,7 @@ def client(monkeypatch):
         AskUserQuestionArgs,
         ConfirmRebalanceArgs,
         CreateBudgetPlanArgs,
+        ProposeRebalanceArgs,
         SearchNearbySimilarPlacesArgs,
         SimulatePurchaseImpactArgs,
         SumAmountsArgs,
@@ -126,6 +127,15 @@ def client(monkeypatch):
                     description="Simulate a purchase",
                     writes=False,
                     input_model=SimulatePurchaseImpactArgs,
+                ),
+                handler=noop,
+            ),
+            ToolHandler(
+                spec=ToolSpec(
+                    name="propose_rebalance",
+                    description="Preview a rebalance",
+                    writes=False,
+                    input_model=ProposeRebalanceArgs,
                 ),
                 handler=noop,
             ),

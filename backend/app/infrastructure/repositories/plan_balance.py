@@ -63,12 +63,12 @@ class SupabasePlanBalanceSource(RemainingBalanceSource):
             return None
         as_of = self.clock()
         start, end = plan_window_bounds(plan.start_date, plan.duration_days, as_of)
-        spent = (
-            self._spent_between(start, end, plan, as_of)
-            if start < end
-            else Decimal("0")
-        )
-        return plan.spendable_budget - spent
+        if start >= end:
+            return plan.spendable_budget
+        # The pages of E agree with each other and with the plan read beside
+        # them through the finance revision the service reads around all of
+        # them (read_stably, ADR 0013), not here.
+        return plan.spendable_budget - self._spent_between(start, end, plan)
 
     def _has_allocations(self, plan_id: int) -> bool:
         """Report whether the plan has a daily projection to read."""
@@ -96,20 +96,20 @@ class SupabasePlanBalanceSource(RemainingBalanceSource):
         return result.data or []
 
     def _spent_between(
-        self, start: datetime, end: datetime, plan: BudgetPlan, as_of: datetime
+        self, start: datetime, end: datetime, plan: BudgetPlan
     ) -> Decimal:
         """Sum the expenses inside ``[start, end)``, less this plan's fixed ones.
 
         The bounds are sent as UTC moments, so the result does not depend on
-        the TimeZone of the database session.
+        the TimeZone of the database session. No ``created_at`` bound: it is
+        stamped by the database clock, which this host's moment cannot bound
+        (ADR 0013); the caller checks the finance revision instead.
         """
         rows: list[dict] = []
         cursor: dict | None = None
         while True:
             # PostgREST caps a response, so pages continue after the last
-            # (transaction_date, id) read, and every page sees only rows
-            # created by the request's moment: a row written later, even
-            # backdated, never enters E.
+            # (transaction_date, id) read.
             query = (
                 self.client.table("transactions")
                 .select(
@@ -120,8 +120,6 @@ class SupabasePlanBalanceSource(RemainingBalanceSource):
                 .eq("transaction_type", "expense")
                 .gte("transaction_date", _postgrest_moment(start))
                 .lt("transaction_date", _postgrest_moment(end))
-                # created_at is the database clock; as_of is this host's.
-                .lte("created_at", _postgrest_moment(as_of))
             )
             if cursor is not None:
                 moment = _postgrest_moment(

@@ -15,6 +15,7 @@ from app.application.chat_tools import (
     AskUserQuestionArgs,
     ConfirmRebalanceArgs,
     CreateBudgetPlanArgs,
+    ProposeRebalanceArgs,
     QuestionOptionArgs,
     SearchNearbySimilarPlacesArgs,
     SimulatePurchaseImpactArgs,
@@ -52,6 +53,14 @@ _CREATE_PLAN_DESCRIPTION = (
 _IMPACT_DESCRIPTION = (
     "Kiểm tra một khoản mua sắp thực hiện có còn nằm trong hạn mức ngày của "
     "kế hoạch hay không. Trả về mức cảnh báo và hạn mức còn lại."
+)
+
+_PROPOSE_DESCRIPTION = (
+    "Xem trước phương án chia lại hạn mức ngày cho một khoản mua, khi người "
+    "dùng muốn xem phương án. Chỉ đọc dữ liệu tài chính, không ghi giao dịch "
+    "hay sửa kế hoạch; chỉ lưu một bản đề xuất để người dùng xác nhận sau. "
+    "Trả về trước/sau, cảnh báo, lý do không khả thi, tiền chưa phân bổ và "
+    "các lựa chọn để người dùng bấm."
 )
 
 _PLACES_DESCRIPTION = (
@@ -188,6 +197,122 @@ def _impact_request(arguments: SimulatePurchaseImpactArgs):
         group_key=arguments.group_key,
         category=arguments.category or arguments.item_name,
     )
+
+
+def _propose_rebalance_handler(client, user_id: str):
+    """Bind the proposal tool to the shared review of the budget service.
+
+    It writes no transaction, allocation or event, only the proposal row.
+    Choosing the current plan may still mark an overdue plan ``EXPIRED``, as
+    every path that chooses it does. Every figure the assistant may quote is
+    in the result.
+    """
+
+    async def handler(arguments: ProposeRebalanceArgs) -> dict:
+        from app.application.budget_plan import BudgetPlanService
+        from app.infrastructure.repositories.plan_balance import (
+            SupabasePlanBalanceSource,
+        )
+
+        # The revision is read first. E has no created_at bound: it holds
+        # every committed expense inside its window, whatever the database
+        # stamped. A write committed before the function locks the revision
+        # row raised the revision, so the function answers PT409; a write
+        # that reaches its trigger after that lock leaves a proposal that is
+        # stale once it commits, and the confirmation must refuse it by
+        # revision (ADR 0013).
+        revision = SupabaseBudgetPlanRepository(client, user_id).finance_revision()
+        # One moment for the plan, its allocation, E and the proposal's day.
+        moment = current_moment()
+        repository = SupabaseBudgetPlanRepository(client, user_id, clock=lambda: moment)
+        service = BudgetPlanService(
+            repository,
+            balance_source=SupabasePlanBalanceSource(
+                client, user_id, clock=lambda: moment
+            ),
+            today=lambda: local_date(moment),
+        )
+        review, stored = service.create_proposal(
+            arguments.plan_id,
+            arguments.price,
+            source_revision=revision,
+            group_key=arguments.group_key,
+            description=arguments.item_name,
+            account_id=arguments.account_id,
+            category_id=arguments.category_id,
+        )
+        return proposal_payload(review, stored)
+
+    return handler
+
+
+def proposal_payload(review, stored) -> dict:
+    """Render a review and its stored proposal as the tool result.
+
+    Money travels as strings. An infeasible review has no proposal and no
+    chip to apply: the reason is the answer.
+    """
+    from app.application.budget_plan import proposal_options
+
+    plan = review.plan
+    proposal = review.proposal
+    impact = review.impact
+    feasible = proposal is not None and stored is not None
+    return {
+        "level": review.level,
+        "reason": review.infeasible_reason or impact.reason,
+        "infeasible_reason": review.infeasible_reason,
+        "plan_id": plan.id,
+        "plan_version": plan.plan_version,
+        "purchase_amount": str(review.purchase_amount),
+        "is_expensive": impact.is_expensive,
+        "large_purchase_policy": impact.large_purchase_policy,
+        "remaining_balance": str(review.remaining_balance),
+        "remaining_days": review.remaining_days,
+        "available_after_purchase": str(review.available),
+        "daily_capacity": str(impact.daily_capacity),
+        "survival_floor": str(plan.survival_floor),
+        "risk_level": impact.risk_level,
+        "floor_shortfall": str(review.floor_shortfall),
+        "floor_acknowledgement_required": review.below_floor,
+        "before": {
+            "daily_allowance": str(
+                sum((group.daily_amount for group in plan.groups), Decimal("0"))
+            ),
+            "groups": {
+                group.group_key: str(group.daily_amount) for group in plan.groups
+            },
+        },
+        "after": (
+            {
+                "daily_allowance": str(proposal.daily_allowance_after),
+                "groups": {
+                    item.group_key: str(item.daily_amount)
+                    for item in proposal.allocations
+                },
+            }
+            if proposal is not None
+            else None
+        ),
+        "unallocated_amount": (
+            str(proposal.unallocated_amount) if proposal is not None else None
+        ),
+        "warnings": list(proposal.warnings) if proposal is not None else [],
+        "proposal_id": str(stored.id) if stored is not None else None,
+        "proposal_status": stored.status if stored is not None else None,
+        "expires_at": stored.expires_at.isoformat() if stored is not None else None,
+        "chips": [
+            {
+                "proposal_id": str(stored.id),
+                "option_id": option["option_id"],
+                "action": option["action"],
+                "label": option["label"],
+            }
+            for option in proposal_options(review)
+        ]
+        if feasible
+        else [],
+    }
 
 
 def _confirm_rebalance_handler(client, user_id: str):
@@ -368,6 +493,15 @@ def build_tool_registry(
                 input_model=SimulatePurchaseImpactArgs,
             ),
             handler=_simulate_purchase_impact_handler(client, user_id),
+        ),
+        ToolHandler(
+            spec=ToolSpec(
+                name="propose_rebalance",
+                description=_PROPOSE_DESCRIPTION,
+                writes=False,
+                input_model=ProposeRebalanceArgs,
+            ),
+            handler=_propose_rebalance_handler(client, user_id),
         ),
         ToolHandler(
             spec=ToolSpec(

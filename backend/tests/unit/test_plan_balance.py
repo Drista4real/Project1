@@ -12,6 +12,7 @@ from supabase import Client, ClientOptions, create_client
 
 import app.application.budget_plan as application_layer
 from app.application.budget_plan import (
+    UNSTABLE_DATA_MESSAGE,
     BudgetPlanService,
     InsufficientPlanData,
     PurchaseImpactService,
@@ -78,6 +79,9 @@ def _client(allocations: list[dict], transactions: list[dict]) -> Client:
 
     def handle(request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if path.endswith("/finance_revisions"):
+            # No revision row yet: revision 0, the same before and after E.
+            return httpx.Response(200, json=[])
         rows = allocations if path.endswith("/daily_allocations") else transactions
         # Every row fits the first page; a later page is empty. The count is
         # reported as PostgREST does when it is asked for.
@@ -122,8 +126,10 @@ class UtcSessionPostgrest:
     It applies the ``user_id``, ``transaction_type`` and ``transaction_date``
     filters of each request to its rows, sorts by ``order``, pages with
     ``offset`` and ``limit``, caps a response at PostgREST's default 1000
-    rows, reports the exact count when asked, and records every read. Only
-    the plans in ``allocated_plans`` have daily allocation rows.
+    rows, reports the exact count when asked, and records every read of
+    ``transactions``. Only the plans in ``allocated_plans`` have daily
+    allocation rows. ``revision`` is the owner's finance revision; a write a
+    test makes while E is read raises it, as the triggers do.
     """
 
     MAX_ROWS = 1000
@@ -138,9 +144,14 @@ class UtcSessionPostgrest:
         self.send_count = send_count
         self.allocated_plans = allocated_plans
         self.reads: list[httpx.QueryParams] = []
+        self.revision = 0
+        self.revision_reads = 0
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         """Answer one request the way the database would."""
+        if request.url.path.endswith("/finance_revisions"):
+            self.revision_reads += 1
+            return httpx.Response(200, json=[{"revision": self.revision}])
         if request.url.path.endswith("/daily_allocations"):
             plan_id = request.url.params.get("plan_id", "").removeprefix("eq.")
             allocated = plan_id in {str(plan) for plan in self.allocated_plans}
@@ -181,7 +192,8 @@ class UtcSessionPostgrest:
         moment = _as_utc_session(row["transaction_date"])
         created = params.get("created_at")
         if created and "created_at" in row:
-            # A row without created_at was recorded long before the read.
+            # E sends no created_at bound (ADR 0013); one sent is applied as
+            # the database would, so bringing it back changes R visibly.
             operator, _, value = created.partition(".")
             assert operator == "lte"
             if _as_utc_session(row["created_at"]) > _as_utc_session(value):
@@ -412,57 +424,197 @@ class TestSpendingBeyondTheRowCap:
         assert balance in {Decimal("1999000.00"), Decimal("1997000.00")}
 
 
+def _revision_plans(database: "UtcSessionPostgrest", plan: BudgetPlan | None = None):
+    """A one-plan store reading its finance revision from ``database``."""
+
+    class Plans(_OnePlanRepository):
+        def finance_revision(self) -> int:
+            database.revision_reads += 1
+            return database.revision
+
+    return Plans(plan or _plan())
+
+
+def _simulate(repository, source, amount: str = "100000"):
+    """Simulate on day 10 of plan 42, the day of AS_OF."""
+    return PurchaseImpactService(
+        repository, balance_source=source, today=lambda: AS_OF.date()
+    ).simulate(
+        PurchaseImpactRequest(plan_id=42, current_day=10, amount=Decimal(amount))
+    )
+
+
 class TestOneSnapshotForEveryPage:
-    """Every page reads E as of the request's moment, AS_OF.
+    """The pages of E agree through the finance revision, not created_at.
 
     The 1001 expenses of 1,000 run one a minute from 2026-11-02 00:00 in
-    Vietnam; a backdated 2,000 expense dated after the last of them is
-    inserted while the first page is read.
+    Vietnam. A 2,000 expense backdated to row 500, before the cursor of the
+    first page, is inserted while that page is read and raises the revision
+    as the triggers do. Keyset paging alone misses it (E = 1,001,000); the
+    service reads the revision around all its inputs, sees the write and
+    reads them again, counting it once (E = 1,003,000) whatever its
+    created_at says. The adapter itself reads no revision.
     """
 
     @staticmethod
-    def _inserting(created_at: datetime) -> UtcSessionPostgrest:
+    def _inserting(
+        created_at: datetime, every_read: bool = False
+    ) -> UtcSessionPostgrest:
         expenses = TestSpendingBeyondTheRowCap._expenses(1001)
-        inserted = {
-            **_expense("2026-11-02T09:41:30+00:00", "2000.00"),
-            "id": 1002,
-            "created_at": created_at.isoformat(),
-        }
+        backdated = expenses[499]["transaction_date"]
 
         class InsertingPostgrest(UtcSessionPostgrest):
             def handle(self, request: httpx.Request) -> httpx.Response:
                 response = super().handle(request)
-                if request.url.path.endswith("/transactions") and len(self.reads) == 1:
-                    self.transactions.append(inserted)
+                first_page = "or" not in request.url.params
+                inserted = len(self.transactions) > 1001
+                if (
+                    request.url.path.endswith("/transactions")
+                    and first_page
+                    and (every_read or not inserted)
+                ):
+                    self.transactions.append(
+                        {
+                            **_expense(backdated, "2000.00"),
+                            "id": 1002 + len(self.transactions) - 1001,
+                            "created_at": created_at.isoformat(),
+                        }
+                    )
+                    self.revision += 1
                 return response
 
         return InsertingPostgrest(expenses)
 
-    def test_a_backdated_insert_after_the_snapshot_never_enters_e(self):
-        database = self._inserting(AS_OF + timedelta(minutes=1))
+    @pytest.mark.parametrize(
+        "created_at",
+        [AS_OF + timedelta(minutes=1), AS_OF - timedelta(minutes=1)],
+        ids=["created-after-the-moment", "created-before-the-moment"],
+    )
+    def test_an_insert_between_pages_is_read_again_and_counted_once(self, created_at):
+        database = self._inserting(created_at)
 
-        balance = _source(database.client()).remaining_balance(_plan(), 10)
+        result = _simulate(_revision_plans(database), _source(database.client()))
 
-        # E = 1,001 x 1,000: the row written after AS_OF is left out, though
-        # it is dated inside the window and after the first page.
-        assert balance == Decimal("1999000.00")
+        assert result.remaining_balance == Decimal("1997000.00")
+        # One read that moved, one that held: a revision before and after each.
+        assert database.revision_reads == 4
 
-    def test_a_backdated_insert_before_the_snapshot_is_counted_once(self):
-        database = self._inserting(AS_OF - timedelta(minutes=1))
+    def test_the_inputs_are_refused_when_writes_keep_landing(self):
+        database = self._inserting(AS_OF, every_read=True)
 
-        balance = _source(database.client()).remaining_balance(_plan(), 10)
+        with pytest.raises(InsufficientPlanData) as caught:
+            _simulate(_revision_plans(database), _source(database.client()))
 
-        assert balance == Decimal("1997000.00")
+        # Three reads, each overtaken by a write: the same INSUFFICIENT_DATA
+        # code, with a message that says the data is moving.
+        assert caught.value.code == "INSUFFICIENT_DATA"
+        assert caught.value.message == UNSTABLE_DATA_MESSAGE
+        assert database.revision_reads == 6
 
-    def test_every_page_is_bounded_by_the_same_moment(self):
+    def test_no_page_carries_a_created_at_bound_and_the_adapter_reads_no_revision(
+        self,
+    ):
         database = UtcSessionPostgrest(TestSpendingBeyondTheRowCap._expenses(2001))
 
         _source(database.client()).remaining_balance(_plan(), 10)
 
-        # AS_OF is 2026-11-10 12:00 in Vietnam, 05:00 UTC.
-        assert [read.get("created_at") for read in database.reads] == [
-            "lte.2026-11-10T05:00:00Z"
-        ] * 3
+        assert len(database.reads) == 3
+        assert all(read.get("created_at") is None for read in database.reads)
+        assert database.revision_reads == 0
+
+
+class TestARebalanceAmongTheReads:
+    """A rebalance commits after the plan is read and before E is.
+
+    It halves today's groups and the daily allowance, bumps the plan
+    version and records its 600,000 purchase, raising the revision once.
+    Simulation and review must answer for the state after it, exactly as
+    when nothing raced them, or refuse; never the old plan with the new E.
+    """
+
+    @staticmethod
+    def _rebalanced(plan: BudgetPlan) -> BudgetPlan:
+        return plan.model_copy(
+            update={
+                "daily_allowance": plan.daily_allowance / 2,
+                "plan_version": plan.plan_version + 1,
+                "groups": tuple(
+                    group.model_copy(
+                        update={
+                            "daily_amount": group.daily_amount / 2,
+                            "total_amount": group.total_amount / 2,
+                        }
+                    )
+                    for group in plan.groups
+                ),
+            }
+        )
+
+    def _racing(self, rebalances: int):
+        """A store whose first ``rebalances`` reads of the groups race one."""
+        database = UtcSessionPostgrest([])
+        rebalanced = self._rebalanced
+
+        class Racing(_OnePlanRepository):
+            def __init__(self) -> None:
+                super().__init__(_plan())
+                self.left = rebalances
+
+            def finance_revision(self) -> int:
+                return database.revision
+
+            def groups_on(self, plan_id: int, day: date):
+                groups = self.plan.groups
+                if self.left:
+                    # The groups were read; the rebalance commits right after.
+                    self.left -= 1
+                    self.plan = rebalanced(self.plan)
+                    database.transactions.append(
+                        {
+                            **_expense("2026-11-09T03:00:00+00:00", "600000.00"),
+                            "id": len(database.transactions) + 1,
+                            "created_at": AS_OF.isoformat(),
+                        }
+                    )
+                    database.revision += 1
+                return groups
+
+        return Racing(), database
+
+    def test_the_simulation_answers_for_the_state_after_the_rebalance(self):
+        repository, database = self._racing(rebalances=1)
+
+        result = _simulate(repository, _source(database.client()))
+
+        settled = _simulate(
+            _OnePlanRepository(repository.plan), _source(database.client())
+        )
+        assert result == settled
+        assert result.daily_allowance_now == repository.plan.daily_allowance
+        assert result.remaining_balance == Decimal("2400000.00")
+
+    def test_the_review_answers_for_the_state_after_the_rebalance(self):
+        repository, database = self._racing(rebalances=1)
+
+        def review(store):
+            return BudgetPlanService(
+                store,
+                balance_source=_source(database.client()),
+                today=lambda: AS_OF.date(),
+            ).review_rebalance(42, Decimal("100000"))
+
+        raced = review(repository)
+
+        assert raced == review(_OnePlanRepository(repository.plan))
+        assert raced.plan.plan_version == repository.plan.plan_version
+
+    def test_a_rebalance_on_every_read_is_refused(self):
+        repository, database = self._racing(rebalances=10)
+
+        with pytest.raises(InsufficientPlanData) as caught:
+            _simulate(repository, _source(database.client()))
+
+        assert caught.value.message == UNSTABLE_DATA_MESSAGE
 
 
 class TestPlanWindowInHoChiMinhTime:
@@ -617,6 +769,10 @@ class _OnePlanRepository:
 
     def list_plans(self, active_only, limit, offset, today=None) -> dict:
         return {"items": [self.plan], "total": 1}
+
+    def finance_revision(self) -> int:
+        # No write lands while a test reads, so the revision never moves.
+        return 0
 
     def envelope_capacity(self, month: date) -> dict[str, EnvelopeCapacity]:
         return {
@@ -1000,3 +1156,166 @@ class TestSavingsTargetChangedMidPlan:
         assert simulated.remaining_balance == Decimal("3000000.00")
         assert simulated.daily_capacity == Decimal("47619.05")
         assert proposed.daily_allowance_after == simulated.daily_capacity
+
+
+class _ToolPlans(_OnePlanRepository):
+    """The plan store the chat tools use, with the proposal's two calls."""
+
+    def __init__(self, plan: BudgetPlan) -> None:
+        super().__init__(plan)
+        self.drafts: list = []
+
+    def finance_revision(self) -> int:
+        return 0
+
+    def create_proposal(self, draft):
+        from uuid import UUID
+
+        from app.domain.budget_plan import StoredProposal
+
+        self.drafts.append(draft)
+        return StoredProposal(
+            id=UUID("00000000-0000-4000-8000-000000000042"),
+            status="ACTIVE",
+            expires_at=datetime(2026, 11, 5, 5, 10, tzinfo=UTC),
+        )
+
+
+class TestOneEForSimulationAndProposal:
+    """Both chat tools read one E from one ledger, whatever created_at says.
+
+    Day 5 at noon in Vietnam, n = 26, on the 3,000,000 plan. Two expenses
+    dated inside the window carry a created_at after the preview moment:
+    two minutes later, as a database clock ahead of the host's stamps it,
+    and a year later. Two are outside E by definition whatever they were
+    stamped: one dated after the preview, one the night before the plan.
+    E = 1,000,000 + 500,000, so R = 1,500,000 on both paths.
+    """
+
+    CLOCK = datetime(2026, 11, 5, 12, 0, tzinfo=LOCAL_TIMEZONE)
+
+    def _ledger(self) -> list[dict]:
+        def late(**delta) -> str:
+            return (self.CLOCK + timedelta(**delta)).isoformat()
+
+        return [
+            {
+                **_expense("2026-11-02T03:00:00+00:00", "1000000.00"),
+                "id": 1,
+                "created_at": late(minutes=2),
+            },
+            {
+                **_expense("2026-11-03T03:00:00+00:00", "500000.00"),
+                "id": 2,
+                "created_at": late(days=365),
+            },
+            # 12:30 on day 5 in Vietnam: after the preview, not yet spent.
+            {
+                **_expense("2026-11-05T05:30:00+00:00", "700000.00"),
+                "id": 3,
+                "created_at": late(minutes=2),
+            },
+            # 2026-10-31 23:30 in Vietnam: before the plan window opens.
+            {
+                **_expense("2026-10-31T16:30:00+00:00", "900000.00"),
+                "id": 4,
+                "created_at": late(minutes=2),
+            },
+        ]
+
+    async def _both(self, monkeypatch, price: str):
+        from unittest.mock import Mock
+
+        import app.api.v1.chat_tools as chat_tools
+        from app.domain.chat import ToolCall
+
+        database = UtcSessionPostgrest(self._ledger())
+        repository = _ToolPlans(_plan())
+        monkeypatch.setattr(
+            chat_tools, "SupabaseBudgetPlanRepository", lambda *a, **k: repository
+        )
+        monkeypatch.setattr(
+            chat_tools, "current_moment", lambda: self.CLOCK, raising=False
+        )
+        tools = chat_tools.build_tool_registry(
+            client=database.client(), user_id="owner", places=Mock()
+        )
+        arguments = {"plan_id": 42, "item_name": "Tai nghe", "price": price}
+        simulated = await tools.run(
+            ToolCall(
+                name="simulate_purchase_impact",
+                arguments={**arguments, "current_day": 5},
+            )
+        )
+        proposed = await tools.run(
+            ToolCall(name="propose_rebalance", arguments=arguments)
+        )
+        assert simulated.ok, simulated.error
+        assert proposed.ok, proposed.error
+        return simulated.data, proposed.data
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("price", "infeasible"),
+        [("1499999.99", False), ("1500000.00", False), ("1500000.01", True)],
+    )
+    async def test_both_tools_read_the_same_r_and_agree_on_infeasible(
+        self, monkeypatch, price, infeasible
+    ):
+        simulated, proposed = await self._both(monkeypatch, price)
+
+        assert simulated["remaining_balance"] == proposed["remaining_balance"]
+        assert simulated["risk_level"] == proposed["risk_level"]
+        assert simulated["daily_capacity"] == proposed["daily_capacity"]
+        assert Decimal(proposed["remaining_balance"]) == Decimal("1500000.00")
+        simulated_short = Decimal(simulated["remaining_balance"]) < Decimal(price)
+        assert simulated_short == (proposed["level"] == "INFEASIBLE") == infeasible
+
+
+class TestAMissingRevisionTableIsAReadable503:
+    """A database still without 202611290001 has no finance_revisions.
+
+    Both chat tools read the revision first, so the user is told that the
+    feature is not ready rather than a raw error or a generic failure.
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("tool", "arguments"),
+        [
+            (
+                "simulate_purchase_impact",
+                {"plan_id": 42, "current_day": 5, "item_name": "Tai", "price": "1"},
+            ),
+            ("propose_rebalance", {"plan_id": 42, "item_name": "Tai", "price": "1"}),
+        ],
+    )
+    async def test_both_tools_report_the_missing_table(self, tool, arguments):
+        from unittest.mock import Mock
+
+        from app.api.v1.chat_tools import build_tool_registry
+        from app.domain.chat import ToolCall
+        from app.infrastructure.repositories.budget_plans import (
+            FINANCE_REVISION_UNAVAILABLE,
+        )
+
+        def handle(request: httpx.Request) -> httpx.Response:
+            assert request.url.path.endswith("/finance_revisions"), request.url
+            return httpx.Response(
+                404,
+                json={
+                    "code": "PGRST205",
+                    "message": "Could not find the table 'public.finance_revisions'",
+                    "details": None,
+                    "hint": None,
+                },
+            )
+
+        tools = build_tool_registry(
+            client=_mock_client(handle), user_id="owner", places=Mock()
+        )
+
+        outcome = await tools.run(ToolCall(name=tool, arguments=arguments))
+
+        assert not outcome.ok
+        assert outcome.error == FINANCE_REVISION_UNAVAILABLE

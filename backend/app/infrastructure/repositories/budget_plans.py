@@ -19,8 +19,10 @@ from app.domain.budget_plan import (
     PlanAllocation,
     PlanEvent,
     PlanGroup,
+    ProposalDraft,
     RebalanceRequest,
     RebalanceResult,
+    StoredProposal,
     local_date,
     local_today,
     plan_end_date,
@@ -28,6 +30,11 @@ from app.domain.budget_plan import (
 from app.domain.transactions import TransactionError
 
 _PILLARS = ("needs", "wants", "culture", "unexpected")
+
+#: Why a simulation or proposal cannot run when the finance revision is unreadable.
+FINANCE_REVISION_UNAVAILABLE = (
+    "Hệ thống chưa sẵn sàng cho tính năng này, hãy thử lại sau."
+)
 
 
 def _decimal(value: Any) -> Decimal:
@@ -347,6 +354,62 @@ class SupabaseBudgetPlanRepository:
             transaction_id=data.get("transaction_id"),
             warnings=tuple(data.get("warnings") or ()),
         )
+
+    # -- proposals -----------------------------------------------------------
+
+    def finance_revision(self) -> int:
+        """The owner's finance revision (ADR 0013); a user without a row is at 0.
+
+        Every simulation and proposal reads it, so a failure, such as a
+        database still without 202611290001, is a 503 the user can read.
+        """
+        try:
+            result = (
+                self.client.table("finance_revisions")
+                .select("revision")
+                .eq("user_id", self.user_id)
+                .execute()
+            )
+        except APIError as error:
+            raise TransactionError(503, FINANCE_REVISION_UNAVAILABLE) from error
+        return int(result.data[0]["revision"]) if result.data else 0
+
+    def create_proposal(self, draft: ProposalDraft) -> StoredProposal:
+        """Store a proposal through the function that checks its bindings.
+
+        The function refuses a stale plan version or revision and another
+        day with PT409, so a proposal never outlives the data it was read
+        from. The owner comes from the JWT, never from the payload.
+        """
+        params = {
+            "p_kind": draft.kind,
+            "p_plan_id": draft.plan_id,
+            "p_plan_version": draft.plan_version,
+            "p_source_revision": draft.source_revision,
+            "p_local_date": draft.local_date.isoformat(),
+            "p_amount": str(draft.amount),
+            "p_options": draft.options,
+            "p_digest": draft.digest,
+            "p_algorithm_version": draft.algorithm_version,
+            "p_floor_acknowledgement_required": draft.floor_acknowledgement_required,
+            "p_idempotency_key": str(draft.idempotency_key),
+            "p_request_fingerprint": draft.request_fingerprint,
+            "p_account_id": draft.account_id,
+            "p_category_id": draft.category_id,
+            "p_group_key": draft.group_key,
+            "p_description": draft.description,
+            "p_chat_session_id": draft.chat_session_id,
+        }
+        try:
+            data = (
+                self.client.rpc("create_budget_plan_proposal", params).execute().data
+            )
+        except APIError as error:
+            raise _rpc_error(error) from error
+        if not data:
+            raise TransactionError(409, "Không lưu được đề xuất.")
+        row = data[0] if isinstance(data, list) else data
+        return StoredProposal.model_validate(row)
 
     # -- helpers -------------------------------------------------------------
 

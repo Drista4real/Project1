@@ -743,3 +743,76 @@ class TestListedPlansShowTheirGroups:
             "daily_allocations",
             "daily_allocations",
         ]
+
+
+class TestProposals:
+    """The proposal row is written only through its function, as the user."""
+
+    @staticmethod
+    def _draft():
+        from app.domain.budget_plan import ProposalDraft
+
+        return ProposalDraft(
+            plan_id=42,
+            plan_version=3,
+            source_revision=9,
+            local_date=date(2026, 11, 5),
+            amount=Decimal("100000"),
+            options=[{"option_id": "CANCEL", "action": "CANCEL"}],
+            digest="a" * 64,
+            floor_acknowledgement_required=False,
+            idempotency_key=uuid4(),
+            request_fingerprint="b" * 64,
+            group_key="lifestyle",
+        )
+
+    def test_a_user_without_a_revision_row_is_at_zero(self):
+        query = _Query(result=_result([]))
+        repository = SupabaseBudgetPlanRepository(_Client([query]), USER)
+
+        assert repository.finance_revision() == 0
+        assert ("user_id", USER) in query.filters
+
+    def test_the_stored_revision_is_read(self):
+        query = _Query(result=_result([{"revision": 12}]))
+        repository = SupabaseBudgetPlanRepository(_Client([query]), USER)
+
+        assert repository.finance_revision() == 12
+
+    def test_the_function_gets_the_bindings_but_never_an_owner(self):
+        rpc = _RpcQuery(
+            result=_result(
+                {
+                    "id": "00000000-0000-4000-8000-000000000003",
+                    "status": "ACTIVE",
+                    "expires_at": "2026-11-05T03:10:00+00:00",
+                    "user_id": USER,
+                }
+            )
+        )
+        client = _Client(rpc=rpc)
+        draft = self._draft()
+
+        stored = SupabaseBudgetPlanRepository(client, USER).create_proposal(draft)
+
+        assert str(stored.id) == "00000000-0000-4000-8000-000000000003"
+        call = client.rpc_payloads[0]
+        assert call["name"] == "create_budget_plan_proposal"
+        payload = call["payload"]
+        assert payload["p_plan_version"] == 3
+        assert payload["p_source_revision"] == 9
+        assert payload["p_local_date"] == "2026-11-05"
+        assert payload["p_amount"] == "100000"
+        assert payload["p_idempotency_key"] == str(draft.idempotency_key)
+        assert not any("user" in key for key in payload)
+
+    def test_a_stale_revision_is_a_conflict(self):
+        rpc = _RpcQuery(
+            error=APIError({"code": "PT409", "message": "Dữ liệu đã thay đổi"})
+        )
+        repository = SupabaseBudgetPlanRepository(_Client(rpc=rpc), USER)
+
+        with pytest.raises(TransactionError) as caught:
+            repository.create_proposal(self._draft())
+
+        assert caught.value.status == 409
