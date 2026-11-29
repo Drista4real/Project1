@@ -1,7 +1,8 @@
 """Tests for the plan balance source that reads confirmed spending."""
 
+import re
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import get_args
 
@@ -9,11 +10,14 @@ import httpx
 import pytest
 from supabase import Client, ClientOptions, create_client
 
+from app.application.budget_plan import BudgetPlanService, PurchaseImpactService
 from app.domain.budget_plan import (
     LOCAL_TIMEZONE,
     BudgetPlan,
+    EnvelopeCapacity,
     GroupRatios,
     ImpactLevel,
+    PurchaseImpactRequest,
     compute_plan_totals,
     evaluate_purchase_impact,
 )
@@ -69,7 +73,15 @@ def _client(allocations: list[dict], transactions: list[dict]) -> Client:
     def handle(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         rows = allocations if path.endswith("/daily_allocations") else transactions
-        return httpx.Response(200, json=rows)
+        # Every row fits the first page; a later page is empty. The count is
+        # reported as PostgREST does when it is asked for.
+        params = request.url.params
+        later_page = "or" in params or params.get("offset", "0") != "0"
+        page = [] if later_page else rows
+        headers = {}
+        if "count=exact" in request.headers.get("prefer", ""):
+            headers["content-range"] = f"0-{len(page) - 1}/{len(page)}"
+        return httpx.Response(200, json=page, headers=headers)
 
     return _mock_client(handle)
 
@@ -91,15 +103,27 @@ def _as_utc_session(value: str) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
+#: The keyset cursor the adapter sends: rows after (transaction_date, id).
+_KEYSET = re.compile(
+    r'\(transaction_date\.gt\."(?P<moment>[^"]+)",'
+    r'and\(transaction_date\.eq\."(?P=moment)",id\.gt\.(?P<id>\d+)\)\)'
+)
+
+
 class UtcSessionPostgrest:
     """A PostgREST stand-in whose database session runs with TimeZone = UTC.
 
     It applies the ``user_id``, ``transaction_type`` and ``transaction_date``
-    filters of each request to its rows, and records every transaction read.
+    filters of each request to its rows, sorts by ``order``, pages with
+    ``offset`` and ``limit``, caps a response at PostgREST's default 1000
+    rows, reports the exact count when asked, and records every read.
     """
 
-    def __init__(self, transactions: list[dict]) -> None:
+    MAX_ROWS = 1000
+
+    def __init__(self, transactions: list[dict], send_count: bool = True) -> None:
         self.transactions = transactions
+        self.send_count = send_count
         self.reads: list[httpx.QueryParams] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -109,7 +133,27 @@ class UtcSessionPostgrest:
         params = request.url.params
         self.reads.append(params)
         kept = [row for row in self.transactions if self._matches(row, params)]
-        return httpx.Response(200, json=kept)
+        for term in reversed(params.get("order", "").split(",")):
+            if term:
+                column, _, direction = term.partition(".")
+                kept.sort(
+                    key=lambda row, column=column: self._sort_key(row, column),
+                    reverse=direction.startswith("desc"),
+                )
+        offset = int(params.get("offset", 0))
+        limit = min(int(params.get("limit", self.MAX_ROWS)), self.MAX_ROWS)
+        page = kept[offset : offset + limit]
+        headers = {}
+        if self.send_count and "count=exact" in request.headers.get("prefer", ""):
+            end = offset + len(page) - 1
+            headers["content-range"] = f"{offset}-{end}/{len(kept)}"
+        return httpx.Response(200, json=page, headers=headers)
+
+    @staticmethod
+    def _sort_key(row: dict, column: str):
+        if column == "transaction_date":
+            return _as_utc_session(row[column])
+        return row.get(column, 0)
 
     @staticmethod
     def _matches(row: dict, params: httpx.QueryParams) -> bool:
@@ -120,6 +164,20 @@ class UtcSessionPostgrest:
             if wanted and row.get(column, default) != wanted.removeprefix("eq."):
                 return False
         moment = _as_utc_session(row["transaction_date"])
+        created = params.get("created_at")
+        if created and "created_at" in row:
+            # A row without created_at was recorded long before the read.
+            operator, _, value = created.partition(".")
+            assert operator == "lte"
+            if _as_utc_session(row["created_at"]) > _as_utc_session(value):
+                return False
+        cursor = params.get("or")
+        if cursor:
+            after = _KEYSET.fullmatch(cursor)
+            assert after, cursor
+            last = _as_utc_session(after["moment"])
+            if not (moment > last or (moment == last and row["id"] > int(after["id"]))):
+                return False
         for bound in params.get_list("transaction_date"):
             operator, _, value = bound.partition(".")
             limit = _as_utc_session(value)
@@ -252,6 +310,144 @@ class TestPlanBalanceSource:
         (params,) = database.reads
         assert params.get_list("user_id") == ["eq.owner"]
         assert params.get_list("transaction_type") == ["eq.expense"]
+
+
+class TestSpendingBeyondTheRowCap:
+    """E sums every expense of the window, past PostgREST's 1000-row cap."""
+
+    @staticmethod
+    def _expenses(count: int) -> list[dict]:
+        # One 1,000 expense a minute from 2026-11-02 00:00 in Vietnam.
+        start = datetime(2026, 11, 1, 17, 0, tzinfo=UTC)
+        return [
+            {
+                **_expense((start + timedelta(minutes=index)).isoformat(), "1000.00"),
+                "id": index + 1,
+            }
+            for index in range(count)
+        ]
+
+    @pytest.mark.parametrize(
+        ("count", "pages", "remaining"),
+        [(1001, 2, "1999000.00"), (2001, 3, "999000.00")],
+    )
+    def test_every_page_of_expenses_is_read(self, count, pages, remaining):
+        database = UtcSessionPostgrest(self._expenses(count))
+
+        balance = _source(database.client()).remaining_balance(_plan(), 10)
+
+        assert balance == Decimal(remaining)
+        assert len(database.reads) == pages
+        assert database.reads[0].get("or") is None
+        assert all(read.get("or") for read in database.reads[1:])
+
+    def test_without_a_count_the_pages_are_read_until_one_is_empty(self):
+        database = UtcSessionPostgrest(self._expenses(1001), send_count=False)
+
+        balance = _source(database.client()).remaining_balance(_plan(), 10)
+
+        assert balance == Decimal("1999000.00")
+        # Without a count the pages go on until one is empty: the third.
+        assert len(database.reads) == 3
+
+    def test_the_pages_follow_a_deterministic_order(self):
+        database = UtcSessionPostgrest(self._expenses(1001))
+
+        _source(database.client()).remaining_balance(_plan(), 10)
+
+        assert {read.get("order") for read in database.reads} == {
+            "transaction_date.asc,id.asc"
+        }
+
+    def test_a_marker_on_a_later_page_is_exempted(self):
+        expenses = self._expenses(1001)
+        expenses[-1] = {
+            **expenses[-1],
+            "amount": "2500000.00",
+            "fixed_expense_plan_id": 42,
+        }
+        database = UtcSessionPostgrest(expenses)
+
+        balance = _source(database.client()).remaining_balance(_plan(), 10)
+
+        # E = 1000 x 1,000 + 2,500,000 - min(2,500,000, 3,000,000).
+        assert balance == Decimal("2000000.00")
+
+    def test_backdated_insert_between_pages_has_a_coherent_balance(self):
+        expenses = self._expenses(1001)
+        inserted = {
+            **_expense(expenses[499]["transaction_date"], "2000.00"),
+            "id": 1002,
+        }
+
+        class InsertingPostgrest(UtcSessionPostgrest):
+            def handle(self, request: httpx.Request) -> httpx.Response:
+                response = super().handle(request)
+                if request.url.path.endswith("/transactions") and len(self.reads) == 1:
+                    self.transactions.append(inserted)
+                return response
+
+        database = InsertingPostgrest(expenses)
+
+        balance = _source(database.client()).remaining_balance(_plan(), 10)
+
+        # A coherent read either precedes the insertion (E = 1,001,000)
+        # or includes it once (E = 1,003,000). Offset pagination instead
+        # duplicates row 1,000 and misses the new 2,000 expense (E = 1,002,000).
+        assert balance in {Decimal("1999000.00"), Decimal("1997000.00")}
+
+
+class TestOneSnapshotForEveryPage:
+    """Every page reads E as of the request's moment, AS_OF.
+
+    The 1001 expenses of 1,000 run one a minute from 2026-11-02 00:00 in
+    Vietnam; a backdated 2,000 expense dated after the last of them is
+    inserted while the first page is read.
+    """
+
+    @staticmethod
+    def _inserting(created_at: datetime) -> UtcSessionPostgrest:
+        expenses = TestSpendingBeyondTheRowCap._expenses(1001)
+        inserted = {
+            **_expense("2026-11-02T09:41:30+00:00", "2000.00"),
+            "id": 1002,
+            "created_at": created_at.isoformat(),
+        }
+
+        class InsertingPostgrest(UtcSessionPostgrest):
+            def handle(self, request: httpx.Request) -> httpx.Response:
+                response = super().handle(request)
+                if request.url.path.endswith("/transactions") and len(self.reads) == 1:
+                    self.transactions.append(inserted)
+                return response
+
+        return InsertingPostgrest(expenses)
+
+    def test_a_backdated_insert_after_the_snapshot_never_enters_e(self):
+        database = self._inserting(AS_OF + timedelta(minutes=1))
+
+        balance = _source(database.client()).remaining_balance(_plan(), 10)
+
+        # E = 1,001 x 1,000: the row written after AS_OF is left out, though
+        # it is dated inside the window and after the first page.
+        assert balance == Decimal("1999000.00")
+
+    def test_a_backdated_insert_before_the_snapshot_is_counted_once(self):
+        database = self._inserting(AS_OF - timedelta(minutes=1))
+
+        balance = _source(database.client()).remaining_balance(_plan(), 10)
+
+        assert balance == Decimal("1997000.00")
+
+    def test_every_page_is_bounded_by_the_same_moment(self):
+        database = UtcSessionPostgrest(TestSpendingBeyondTheRowCap._expenses(2001))
+
+        _source(database.client()).remaining_balance(_plan(), 10)
+
+        # AS_OF is 2026-11-10 12:00 in Vietnam, 05:00 UTC.
+        assert [read.get("created_at") for read in database.reads] == [
+            "lte.2026-11-10T05:00:00Z"
+        ] * 3
 
 
 class TestPlanWindowInHoChiMinhTime:
@@ -390,3 +586,147 @@ def test_every_day_of_the_plan_reports_a_known_balance(day_index):
     source = _source(_client(allocations=[{"day_index": 1}], transactions=[]))
     remaining = source.remaining_balance(_plan(), day_index)
     assert remaining == Decimal("3000000.00")
+
+
+class _OnePlanRepository:
+    """A plan store holding one current plan without envelope limits."""
+
+    def __init__(self, plan: BudgetPlan) -> None:
+        self.plan = plan
+
+    def get(self, plan_id: int) -> BudgetPlan:
+        return self.plan
+
+    def groups_on(self, plan_id: int, day: date):
+        return self.plan.groups
+
+    def list_plans(self, active_only, limit, offset, today=None) -> dict:
+        return {"items": [self.plan], "total": 1}
+
+    def envelope_capacity(self, month: date) -> dict[str, EnvelopeCapacity]:
+        return {
+            pillar: EnvelopeCapacity(pillar=pillar)
+            for pillar in ("needs", "wants", "culture", "unexpected")
+        }
+
+
+class TestProposalThroughTheLedgerAdapter:
+    """The proposal reads E with the simulation's own window and exemption.
+
+    On day 5 at noon, n = 26 for the 3,000,000 plan.
+    """
+
+    @staticmethod
+    def _propose(transactions: list[dict], amount: str = "100000"):
+        clock = datetime(2026, 11, 5, 12, 0, tzinfo=LOCAL_TIMEZONE)
+        source = _source(UtcSessionPostgrest(transactions).client(), lambda: clock)
+        service = BudgetPlanService(
+            _OnePlanRepository(_plan()),
+            balance_source=source,
+            today=lambda: date(2026, 11, 5),
+        )
+        return service.propose(42, 5, Decimal(amount))
+
+    def test_marked_fixed_expenses_beyond_the_plan_still_count(self):
+        # M = 3,500,000 against fixed expenses of 3,000,000: the 500,000
+        # excess plus 100,000 of ordinary spending give E = 600,000.
+        proposal = self._propose(
+            [
+                {
+                    **_expense("2026-11-02T03:00:00+00:00", "3500000.00"),
+                    "fixed_expense_plan_id": 42,
+                },
+                _expense("2026-11-03T03:00:00+00:00", "100000.00"),
+            ]
+        )
+
+        # A = 2,400,000 - 100,000 over 26 days.
+        assert proposal.daily_allowance_after == Decimal("88461.54")
+
+    def test_half_past_eleven_the_night_before_the_plan_is_not_spending(self):
+        # 2026-10-31 23:30 and 2026-11-01 23:30 in Ho Chi Minh City.
+        proposal = self._propose(
+            [
+                _expense("2026-10-31T16:30:00+00:00", "1000000.00"),
+                _expense("2026-11-01T16:30:00+00:00", "200000.00"),
+            ],
+            amount="500000",
+        )
+
+        # E = 200,000: A = 2,300,000 over 26 days. Counting the night before
+        # would give 50,000 and the day ratio (2,600,000 - 500,000) / 26.
+        assert proposal.daily_allowance_after == Decimal("88461.54")
+
+
+class TestSavingsTargetChangedMidPlan:
+    """A new plan version with another savings target keeps its spending.
+
+    Version 1 saves 2,000,000 and grants 3,000,000. Version 2 lowers the
+    target to 1,000,000 on day 5, so it grants 4,000,000. The same id keeps
+    every expense recorded since day 1, read once against the new grant.
+    """
+
+    @staticmethod
+    def _version_2() -> BudgetPlan:
+        totals = compute_plan_totals(
+            total_income=Decimal("8000000"),
+            fixed_expenses=Decimal("3000000"),
+            savings_target=Decimal("1000000"),
+            duration_days=30,
+            group_ratios=GroupRatios(),
+        )
+        return _plan(
+            savings_target=Decimal("1000000"),
+            spendable_budget=totals.spendable_budget,
+            daily_allowance=totals.daily_allowance,
+            groups=totals.groups,
+            plan_version=2,
+        )
+
+    def _database(self) -> UtcSessionPostgrest:
+        return UtcSessionPostgrest(
+            [
+                # Day 2 and day 4, before the change.
+                _expense("2026-11-02T03:00:00+00:00", "500000.00"),
+                _expense("2026-11-04T03:00:00+00:00", "300000.00"),
+                # Day 6, after the change.
+                _expense("2026-11-06T03:00:00+00:00", "200000.00"),
+            ]
+        )
+
+    def test_the_new_grant_less_every_expense_once(self):
+        database = self._database()
+
+        remaining = _source(database.client()).remaining_balance(self._version_2(), 10)
+
+        # 4,000,000 - (500,000 + 300,000 + 200,000), not 3,000,000 - 1,000,000
+        # nor a carried 2,200,000 + 1,000,000 with the old expenses taken again.
+        assert remaining == Decimal("3000000.00")
+        assert len(database.reads) == 1
+
+    def test_the_window_still_opens_at_the_plan_start(self):
+        database = self._database()
+
+        _source(database.client()).remaining_balance(self._version_2(), 10)
+
+        assert database.reads[0].get_list("transaction_date")[0] == (
+            "gte.2026-10-31T17:00:00Z"
+        )
+
+    def test_simulation_and_proposal_both_use_the_new_grant(self):
+        plan = self._version_2()
+        today = date(2026, 11, 10)
+        source = _source(self._database().client())
+        simulated = PurchaseImpactService(
+            _OnePlanRepository(plan), balance_source=source, today=lambda: today
+        ).simulate(
+            PurchaseImpactRequest(plan_id=42, current_day=10, amount=Decimal("2000000"))
+        )
+        proposed = BudgetPlanService(
+            _OnePlanRepository(plan), balance_source=source, today=lambda: today
+        ).propose(42, 10, Decimal("2000000"))
+
+        # R = 3,000,000 and A = 1,000,000 over n = 21 days.
+        assert simulated.remaining_balance == Decimal("3000000.00")
+        assert simulated.daily_capacity == Decimal("47619.05")
+        assert proposed.daily_allowance_after == simulated.daily_capacity

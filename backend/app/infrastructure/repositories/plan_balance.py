@@ -25,6 +25,9 @@ from app.domain.budget_plan import (
     plan_window_bounds,
 )
 
+#: Rows asked for per page; PostgREST returns at most 1000 by default.
+_PAGE_SIZE = 1000
+
 
 def _postgrest_moment(moment: datetime) -> str:
     """An aware moment as UTC ending in ``Z``; a ``+`` would need URL encoding."""
@@ -58,10 +61,13 @@ class SupabasePlanBalanceSource(RemainingBalanceSource):
             return None
         if not self._has_allocations(plan.id):
             return None
-        start, end = plan_window_bounds(
-            plan.start_date, plan.duration_days, self.clock()
+        as_of = self.clock()
+        start, end = plan_window_bounds(plan.start_date, plan.duration_days, as_of)
+        spent = (
+            self._spent_between(start, end, plan, as_of)
+            if start < end
+            else Decimal("0")
         )
-        spent = self._spent_between(start, end, plan) if start < end else Decimal("0")
         return plan.spendable_budget - spent
 
     def _has_allocations(self, plan_id: int) -> bool:
@@ -90,23 +96,51 @@ class SupabasePlanBalanceSource(RemainingBalanceSource):
         return result.data or []
 
     def _spent_between(
-        self, start: datetime, end: datetime, plan: BudgetPlan
+        self, start: datetime, end: datetime, plan: BudgetPlan, as_of: datetime
     ) -> Decimal:
         """Sum the expenses inside ``[start, end)``, less this plan's fixed ones.
 
         The bounds are sent as UTC moments, so the result does not depend on
         the TimeZone of the database session.
         """
-        result = (
-            self.client.table("transactions")
-            .select("amount, fixed_expense_plan_id")
-            .eq("user_id", self.user_id)
-            .eq("transaction_type", "expense")
-            .gte("transaction_date", _postgrest_moment(start))
-            .lt("transaction_date", _postgrest_moment(end))
-            .execute()
-        )
-        rows = result.data or []
+        rows: list[dict] = []
+        cursor: dict | None = None
+        while True:
+            # PostgREST caps a response, so pages continue after the last
+            # (transaction_date, id) read, and every page sees only rows
+            # created by the request's moment: a row written later, even
+            # backdated, never enters E.
+            query = (
+                self.client.table("transactions")
+                .select(
+                    "id, amount, fixed_expense_plan_id, transaction_date",
+                    count="exact",
+                )
+                .eq("user_id", self.user_id)
+                .eq("transaction_type", "expense")
+                .gte("transaction_date", _postgrest_moment(start))
+                .lt("transaction_date", _postgrest_moment(end))
+                # created_at is the database clock; as_of is this host's.
+                .lte("created_at", _postgrest_moment(as_of))
+            )
+            if cursor is not None:
+                moment = _postgrest_moment(
+                    datetime.fromisoformat(str(cursor["transaction_date"]))
+                )
+                query = query.or_(
+                    f'transaction_date.gt."{moment}",'
+                    f'and(transaction_date.eq."{moment}",id.gt.{cursor["id"]})'
+                )
+            result = (
+                query.order("transaction_date").order("id").limit(_PAGE_SIZE).execute()
+            )
+            page = result.data or []
+            rows.extend(page)
+            # The count covers the rows after the cursor, so a page holding
+            # all of them is the last; without a count, an empty page is.
+            if not page or (result.count is not None and len(page) >= result.count):
+                break
+            cursor = page[-1]
         total = sum((Decimal(str(row["amount"])) for row in rows), Decimal("0"))
         # A marker for another plan is ordinary spending of this one.
         marked = sum(

@@ -25,6 +25,8 @@ from app.domain.budget_plan import (
     PurchaseImpactResult,
     RebalanceResult,
     SetupDefaults,
+    current_moment,
+    local_date,
 )
 from app.domain.transactions import TransactionError
 from app.infrastructure.repositories.budget_plans import SupabaseBudgetPlanRepository
@@ -37,10 +39,24 @@ router = APIRouter(prefix="/api/v1/budget-plans", tags=["Budget plans"])
 
 
 def get_budget_plan_service(context: UserDependency) -> BudgetPlanService:
-    """Build the plan service for the authenticated owner."""
-    repository = SupabaseBudgetPlanRepository(context.client, context.user_id)
-    spending = SupabasePlanBalanceSource(context.client, context.user_id)
-    return BudgetPlanService(repository, spending_source=spending)
+    """Build the plan service for the authenticated owner.
+
+    The request's moment is read once, so the plan, its allocation and E are
+    all read for the same Vietnam day.
+    """
+    moment = current_moment()
+    repository = SupabaseBudgetPlanRepository(
+        context.client, context.user_id, clock=lambda: moment
+    )
+    spending = SupabasePlanBalanceSource(
+        context.client, context.user_id, clock=lambda: moment
+    )
+    return BudgetPlanService(
+        repository,
+        balance_source=spending,
+        spending_source=spending,
+        today=lambda: local_date(moment),
+    )
 
 
 def get_setup_defaults_service(context: UserDependency) -> SetupDefaultsService:
@@ -52,9 +68,15 @@ def get_setup_defaults_service(context: UserDependency) -> SetupDefaultsService:
 
 def get_purchase_impact_service(context: UserDependency) -> PurchaseImpactService:
     """Build the purchase impact service for the authenticated owner."""
+    moment = current_moment()
     return PurchaseImpactService(
-        SupabaseBudgetPlanRepository(context.client, context.user_id),
-        balance_source=SupabasePlanBalanceSource(context.client, context.user_id),
+        SupabaseBudgetPlanRepository(
+            context.client, context.user_id, clock=lambda: moment
+        ),
+        balance_source=SupabasePlanBalanceSource(
+            context.client, context.user_id, clock=lambda: moment
+        ),
+        today=lambda: local_date(moment),
     )
 
 

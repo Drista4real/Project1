@@ -134,3 +134,26 @@ functions, because the migrating role cannot change them. A function that
 `supabase_admin` creates there is executable by `anon` until a migration
 revokes it, and `security_definer_privileges_test.sql` reports any such
 SECURITY DEFINER function.
+
+Amendment on 2026-11-29: the rebalance proposal spread
+`B_spendable × n / duration_days`, which matches the simulation's
+`R = B_spendable − E` only when the user spent exactly on pace. It now reads
+R from the same balance adapter as the simulation, after the current plan
+check of ADR 0012, and answers `INSUFFICIENT_DATA` when R is unknown instead
+of falling back to the day ratio. The plan's groups are the allocation of
+today's Vietnam day, since a rebalance never rewrites day 1. The proposal
+returns the money it leaves unallocated as its own field. The simulation adds
+a large purchase label under policy `large-purchase-v1`
+(`P ≥ 10% × B_spendable` or `P ≥ 3 × daily_allowance`, equality is large),
+which the tool trace records and which never changes the impact level, plus
+the floor risk, whether a proposal would cut today's allocation, R,
+`D_capacity` and a `source_revision` that stays null until finance revisions
+exist. The `rebalance_plan` function still reads day 1 as its "before" state
+and `CURRENT_DATE` of the database session; changing that needs a migration.
+The plan spending E is read in keyset pages on `(transaction_date, id)`, each
+bounded by `created_at` at the request's moment, so an expense recorded later,
+even backdated, never enters E; an expense edited or deleted while the pages
+are read can still be seen in either state, until a finance revision counter
+closes that gap. `created_at` is stamped by the database clock and the bound
+by the API host's clock, so an expense saved moments before a request can be
+left out if the host clock runs behind the database's.

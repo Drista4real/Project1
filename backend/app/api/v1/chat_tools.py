@@ -28,6 +28,8 @@ from app.domain.budget_plan import (
     BudgetPlanCreateInput,
     GroupRatios,
     PlanAllocation,
+    current_moment,
+    local_date,
 )
 from app.domain.chat import PlacesSearch
 from app.domain.transactions import TransactionError
@@ -157,10 +159,15 @@ def _simulate_purchase_impact_handler(client, user_id: str):
             SupabasePlanBalanceSource,
         )
 
-        repository = SupabaseBudgetPlanRepository(client, user_id)
+        # One moment for the plan, its allocation and E.
+        moment = current_moment()
+        repository = SupabaseBudgetPlanRepository(client, user_id, clock=lambda: moment)
         service = PurchaseImpactService(
             repository,
-            balance_source=SupabasePlanBalanceSource(client, user_id),
+            balance_source=SupabasePlanBalanceSource(
+                client, user_id, clock=lambda: moment
+            ),
+            today=lambda: local_date(moment),
         )
         result = service.simulate(
             _impact_request(arguments)
@@ -191,9 +198,20 @@ def _confirm_rebalance_handler(client, user_id: str):
             BudgetPlanService,
             rebalance,
         )
+        from app.infrastructure.repositories.plan_balance import (
+            SupabasePlanBalanceSource,
+        )
 
-        repository = SupabaseBudgetPlanRepository(client, user_id)
-        service = BudgetPlanService(repository)
+        # One moment for the plan, its allocation and E.
+        moment = current_moment()
+        repository = SupabaseBudgetPlanRepository(client, user_id, clock=lambda: moment)
+        service = BudgetPlanService(
+            repository,
+            balance_source=SupabasePlanBalanceSource(
+                client, user_id, clock=lambda: moment
+            ),
+            today=lambda: local_date(moment),
+        )
         proposal = service.propose(
             arguments.plan_id,
             arguments.current_day,
