@@ -339,6 +339,49 @@ class TestProposeRebalance:
         assert proposal.daily_allowance_after == expected.quantize(Decimal("0.01"))
 
 
+
+class TestUnallocatedMoney:
+    """Money left after the purchase that no group is given is reported apart.
+
+    The plan grants 100,000 a day (food 60,000, transport 15,000, lifestyle
+    25,000). A capacity above that is not handed out to the groups.
+    """
+
+    @staticmethod
+    def _propose(remaining: str, amount: str, current_day: int = 5):
+        return propose_rebalance(
+            totals=_totals(),
+            duration_days=30,
+            current_day=current_day,
+            purchase_amount=Decimal(amount),
+            remaining_budget=Decimal(remaining),
+            capacity={},
+        )
+
+    def test_capacity_above_the_allocation_is_unallocated(self):
+        # Spent only 100,000 by day 5: A = 2,800,000 over 26 days is 107,692.31
+        # a day, while the groups keep their 100,000.
+        proposal = self._propose("2900000", "100000")
+
+        assert proposal.daily_allowance_after == Decimal("100000.00")
+        assert proposal.unallocated_amount == Decimal("200000.00")
+
+    def test_a_cut_to_an_exact_capacity_leaves_nothing_unallocated(self):
+        # A = 2,100,000 over 28 days is exactly 75,000 a day.
+        proposal = self._propose("2900000", "800000", current_day=3)
+
+        assert proposal.daily_allowance_after == Decimal("75000.00")
+        assert proposal.unallocated_amount == Decimal("0.00")
+
+    def test_the_rounding_remainder_of_a_cut_is_reported_as_is(self):
+        # A = 2,200,000 over 28 days rounds to 78,571.43 a day, which hands
+        # out 2,200,000.04: four cents more than A.
+        proposal = self._propose("2600000", "400000", current_day=3)
+
+        assert proposal.daily_allowance_after == Decimal("78571.43")
+        assert proposal.unallocated_amount == Decimal("-0.04")
+
+
 def _rebalance_payload(**overrides) -> dict:
     """A valid rebalance body as the client sends it."""
     payload = {

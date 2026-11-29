@@ -283,6 +283,10 @@ class RebalanceProposal(BaseModel):
     daily_allowance_before: Decimal
     daily_allowance_after: Decimal
     remaining_days: int
+    #: A = R - P less what the groups are given over the remaining days. A
+    #: capacity above the allocation is not handed out; a cut can leave a
+    #: rounding remainder of a few cents, below zero as well.
+    unallocated_amount: Decimal
     warnings: tuple[str, ...] = ()
 
 
@@ -758,11 +762,13 @@ def propose_rebalance(
         )
         for group in totals.groups
     )
+    daily_after = quantize_money(sum(proposed.values(), Decimal("0")))
     return RebalanceProposal(
         allocations=allocations,
         daily_allowance_before=quantize_money(current_total),
-        daily_allowance_after=quantize_money(sum(proposed.values(), Decimal("0"))),
+        daily_allowance_after=daily_after,
         remaining_days=remaining_days,
+        unallocated_amount=quantize_money(available - daily_after * remaining_days),
         warnings=tuple(warnings),
     )
 
