@@ -233,6 +233,104 @@ class TestPurchaseImpact:
             )
 
 
+class TestPurchaseImpactDetails:
+    """The simulation reports the large purchase label, the floor risk and R.
+
+    The plan grants B_spendable = 3,000,000 over 30 days; on day 5, n = 26.
+    """
+
+    @staticmethod
+    def _impact(amount: str, remaining: str | None = "2600000", **plan):
+        return evaluate_purchase_impact(
+            plan=_plan(**plan),
+            current_day=5,
+            amount=Decimal(amount),
+            remaining_balance=Decimal(remaining) if remaining is not None else None,
+        )
+
+    @pytest.mark.parametrize(
+        ("amount", "daily_allowance", "expensive"),
+        [
+            # 3 x D_current = 150,000 is below 10% x B_spendable = 300,000.
+            pytest.param("150000", "50000", True, id="equal-to-3x-daily"),
+            pytest.param("149999.99", "50000", False, id="just-below-3x-daily"),
+            # 10% x B_spendable = 300,000 is below 3 x D_current = 600,000.
+            pytest.param("300000", "200000", True, id="equal-to-10pct-budget"),
+            pytest.param("299999.99", "200000", False, id="just-below-10pct-budget"),
+        ],
+    )
+    def test_a_purchase_is_expensive_from_either_threshold_inclusive(
+        self, amount, daily_allowance, expensive
+    ):
+        result = self._impact(amount, daily_allowance=Decimal(daily_allowance))
+
+        assert result.is_expensive is expensive
+
+    def test_the_large_purchase_policy_is_versioned(self):
+        assert self._impact("100000").large_purchase_policy == "large-purchase-v1"
+
+    def test_the_label_is_known_without_a_balance(self):
+        result = self._impact("1500000", remaining=None)
+
+        assert result.level == "INSUFFICIENT_DATA"
+        assert result.is_expensive is True
+        assert result.remaining_balance is None
+        assert result.daily_capacity is None
+        assert result.risk_level is None
+        assert result.needs_rebalance is None
+        assert result.remaining_days == 26
+
+    def test_the_worked_example_reports_r_n_and_capacity(self):
+        result = self._impact("1500000")
+
+        assert result.remaining_balance == Decimal("2600000")
+        assert result.remaining_days == 26
+        assert result.daily_capacity == Decimal("42307.69")
+        assert result.is_expensive is True
+        assert result.risk_level == "BELOW_FLOOR"
+        assert result.needs_rebalance is True
+        assert result.level == "CRITICAL_DANGER"
+
+    def test_spending_less_than_the_pace_needs_no_rebalance(self):
+        # E = 100,000 by day 5: A = 2,800,000 is 107,692.31 a day.
+        result = self._impact("100000", remaining="2900000")
+
+        assert result.daily_capacity == Decimal("107692.31")
+        assert result.needs_rebalance is False
+        assert result.risk_level == "NORMAL"
+
+    def test_spending_more_than_the_pace_falls_below_the_floor(self):
+        # E = 1,000,000 by day 5: A = 1,900,000 is 73,076.92 a day.
+        result = self._impact("100000", remaining="2000000")
+
+        assert result.daily_capacity == Decimal("73076.92")
+        assert result.needs_rebalance is True
+        assert result.risk_level == "BELOW_FLOOR"
+
+    def test_a_capacity_equal_to_the_allocation_and_floor_is_normal(self):
+        # A = 2,600,000 over 26 days is exactly the 100,000 of the groups.
+        result = self._impact("100000", remaining="2700000")
+
+        assert result.daily_capacity == Decimal("100000.00")
+        assert result.needs_rebalance is False
+        assert result.risk_level == "NORMAL"
+
+    def test_a_negative_remaining_balance_is_reported_as_is(self):
+        result = self._impact("100000", remaining="-6000000")
+
+        assert result.remaining_balance == Decimal("-6000000")
+        assert result.daily_capacity == Decimal("-234615.38")
+        assert result.risk_level == "BELOW_FLOOR"
+        assert result.needs_rebalance is True
+        assert result.level == "CRITICAL_DANGER"
+
+    def test_the_source_revision_is_unknown_until_revisions_exist(self):
+        result = self._impact("100000")
+
+        assert result.source_revision is None
+        assert "source_revision" in result.model_dump()
+
+
 class TestProposeRebalance:
     """Deterministic rebalance proposals."""
 
@@ -337,7 +435,6 @@ class TestProposeRebalance:
         assert proposal.remaining_days == 28
         expected = (Decimal("2600000") - Decimal("400000")) / 28
         assert proposal.daily_allowance_after == expected.quantize(Decimal("0.01"))
-
 
 
 class TestUnallocatedMoney:

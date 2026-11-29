@@ -35,7 +35,15 @@ ImpactLevel = Literal[
     "INSUFFICIENT_DATA",
 ]
 
+#: Where the capacity after a purchase stands against the survival floor.
+RiskLevel = Literal["NORMAL", "BELOW_FLOOR"]
+
 CONFIG_VERSION = "budget-engine-v1"
+
+#: The large purchase policy: P >= 10% x B_spendable or P >= 3 x D_current.
+LARGE_PURCHASE_POLICY = "large-purchase-v1"
+LARGE_PURCHASE_BUDGET_SHARE = Decimal("0.10")
+LARGE_PURCHASE_DAILY_MULTIPLE = 3
 
 #: Default share of the spendable budget per planning group.
 DEFAULT_GROUP_RATIOS: dict[str, int] = {
@@ -235,8 +243,21 @@ class PurchaseImpactResult(BaseModel):
     daily_allowance_now: Decimal
     daily_allowance_after: Decimal | None = None
     survival_floor: Decimal
+    #: n, the plan days left including the day of the purchase.
     remaining_days: int
     reason: str
+    #: A label inviting a review; it never decides whether the user may buy.
+    is_expensive: bool
+    large_purchase_policy: str = LARGE_PURCHASE_POLICY
+    #: R = B_spendable - E before the purchase, never clamped to zero.
+    remaining_balance: Decimal | None = None
+    #: D_capacity = (R - P) / n.
+    daily_capacity: Decimal | None = None
+    risk_level: RiskLevel | None = None
+    #: Whether a proposal would cut the current daily allocation.
+    needs_rebalance: bool | None = None
+    #: The finance revision R was read at; unknown until revisions exist.
+    source_revision: int | None = None
 
 
 class RebalanceRequest(BaseModel):
@@ -773,6 +794,14 @@ def propose_rebalance(
     )
 
 
+def is_expensive_purchase(amount: Decimal, plan: BudgetPlan) -> bool:
+    """Apply the large purchase policy; a price on a threshold is large."""
+    return (
+        amount >= LARGE_PURCHASE_BUDGET_SHARE * plan.spendable_budget
+        or amount >= LARGE_PURCHASE_DAILY_MULTIPLE * plan.daily_allowance
+    )
+
+
 def evaluate_purchase_impact(
     *,
     plan: BudgetPlan,
@@ -784,6 +813,7 @@ def evaluate_purchase_impact(
     remaining_days = plan.duration_days - current_day + 1
     if remaining_days < 1:
         raise ValueError("current_day must fall inside the plan")
+    is_expensive = is_expensive_purchase(amount, plan)
     if remaining_balance is None:
         return PurchaseImpactResult(
             level="INSUFFICIENT_DATA",
@@ -795,6 +825,7 @@ def evaluate_purchase_impact(
             reason=(
                 "Chưa đủ lịch sử số dư để dự báo, chưa thể kết luận khoản mua này."
             ),
+            is_expensive=is_expensive,
         )
     daily_after = quantize_money((remaining_balance - amount) / remaining_days)
     if daily_after < plan.survival_floor:
@@ -808,6 +839,8 @@ def evaluate_purchase_impact(
     else:
         level = "WARNING_REBALANCE_NEEDED"
         reason = "Khoản mua làm kế hoạch chặt hơn, nên cân nhắc điều chỉnh."
+    # propose_rebalance cuts exactly when the capacity is below the allocation.
+    allocated = sum((group.daily_amount for group in plan.groups), Decimal("0"))
     return PurchaseImpactResult(
         level=level,
         plan_id=plan.id,
@@ -816,4 +849,9 @@ def evaluate_purchase_impact(
         survival_floor=plan.survival_floor,
         remaining_days=remaining_days,
         reason=reason,
+        is_expensive=is_expensive,
+        remaining_balance=remaining_balance,
+        daily_capacity=daily_after,
+        risk_level="BELOW_FLOOR" if daily_after < plan.survival_floor else "NORMAL",
+        needs_rebalance=daily_after < quantize_money(allocated),
     )

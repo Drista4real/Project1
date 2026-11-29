@@ -9,11 +9,14 @@ import httpx
 import pytest
 from supabase import Client, ClientOptions, create_client
 
+from app.application.budget_plan import BudgetPlanService, PurchaseImpactService
 from app.domain.budget_plan import (
     LOCAL_TIMEZONE,
     BudgetPlan,
+    EnvelopeCapacity,
     GroupRatios,
     ImpactLevel,
+    PurchaseImpactRequest,
     compute_plan_totals,
     evaluate_purchase_impact,
 )
@@ -390,3 +393,144 @@ def test_every_day_of_the_plan_reports_a_known_balance(day_index):
     source = _source(_client(allocations=[{"day_index": 1}], transactions=[]))
     remaining = source.remaining_balance(_plan(), day_index)
     assert remaining == Decimal("3000000.00")
+
+
+class _OnePlanRepository:
+    """A plan store holding one current plan without envelope limits."""
+
+    def __init__(self, plan: BudgetPlan) -> None:
+        self.plan = plan
+
+    def get(self, plan_id: int) -> BudgetPlan:
+        return self.plan
+
+    def list_plans(self, active_only, limit, offset, today=None) -> dict:
+        return {"items": [self.plan], "total": 1}
+
+    def envelope_capacity(self, month: date) -> dict[str, EnvelopeCapacity]:
+        return {
+            pillar: EnvelopeCapacity(pillar=pillar)
+            for pillar in ("needs", "wants", "culture", "unexpected")
+        }
+
+
+class TestProposalThroughTheLedgerAdapter:
+    """The proposal reads E with the simulation's own window and exemption.
+
+    On day 5 at noon, n = 26 for the 3,000,000 plan.
+    """
+
+    @staticmethod
+    def _propose(transactions: list[dict], amount: str = "100000"):
+        clock = datetime(2026, 11, 5, 12, 0, tzinfo=LOCAL_TIMEZONE)
+        source = _source(UtcSessionPostgrest(transactions).client(), lambda: clock)
+        service = BudgetPlanService(
+            _OnePlanRepository(_plan()),
+            balance_source=source,
+            today=lambda: date(2026, 11, 5),
+        )
+        return service.propose(42, 5, Decimal(amount))
+
+    def test_marked_fixed_expenses_beyond_the_plan_still_count(self):
+        # M = 3,500,000 against fixed expenses of 3,000,000: the 500,000
+        # excess plus 100,000 of ordinary spending give E = 600,000.
+        proposal = self._propose(
+            [
+                {
+                    **_expense("2026-11-02T03:00:00+00:00", "3500000.00"),
+                    "fixed_expense_plan_id": 42,
+                },
+                _expense("2026-11-03T03:00:00+00:00", "100000.00"),
+            ]
+        )
+
+        # A = 2,400,000 - 100,000 over 26 days.
+        assert proposal.daily_allowance_after == Decimal("88461.54")
+
+    def test_half_past_eleven_the_night_before_the_plan_is_not_spending(self):
+        # 2026-10-31 23:30 and 2026-11-01 23:30 in Ho Chi Minh City.
+        proposal = self._propose(
+            [
+                _expense("2026-10-31T16:30:00+00:00", "1000000.00"),
+                _expense("2026-11-01T16:30:00+00:00", "200000.00"),
+            ],
+            amount="500000",
+        )
+
+        # E = 200,000: A = 2,300,000 over 26 days. Counting the night before
+        # would give 50,000 and the day ratio (2,600,000 - 500,000) / 26.
+        assert proposal.daily_allowance_after == Decimal("88461.54")
+
+
+class TestSavingsTargetChangedMidPlan:
+    """A new plan version with another savings target keeps its spending.
+
+    Version 1 saves 2,000,000 and grants 3,000,000. Version 2 lowers the
+    target to 1,000,000 on day 5, so it grants 4,000,000. The same id keeps
+    every expense recorded since day 1, read once against the new grant.
+    """
+
+    @staticmethod
+    def _version_2() -> BudgetPlan:
+        totals = compute_plan_totals(
+            total_income=Decimal("8000000"),
+            fixed_expenses=Decimal("3000000"),
+            savings_target=Decimal("1000000"),
+            duration_days=30,
+            group_ratios=GroupRatios(),
+        )
+        return _plan(
+            savings_target=Decimal("1000000"),
+            spendable_budget=totals.spendable_budget,
+            daily_allowance=totals.daily_allowance,
+            groups=totals.groups,
+            plan_version=2,
+        )
+
+    def _database(self) -> UtcSessionPostgrest:
+        return UtcSessionPostgrest(
+            [
+                # Day 2 and day 4, before the change.
+                _expense("2026-11-02T03:00:00+00:00", "500000.00"),
+                _expense("2026-11-04T03:00:00+00:00", "300000.00"),
+                # Day 6, after the change.
+                _expense("2026-11-06T03:00:00+00:00", "200000.00"),
+            ]
+        )
+
+    def test_the_new_grant_less_every_expense_once(self):
+        database = self._database()
+
+        remaining = _source(database.client()).remaining_balance(self._version_2(), 10)
+
+        # 4,000,000 - (500,000 + 300,000 + 200,000), not 3,000,000 - 1,000,000
+        # nor a carried 2,200,000 + 1,000,000 with the old expenses taken again.
+        assert remaining == Decimal("3000000.00")
+        assert len(database.reads) == 1
+
+    def test_the_window_still_opens_at_the_plan_start(self):
+        database = self._database()
+
+        _source(database.client()).remaining_balance(self._version_2(), 10)
+
+        assert database.reads[0].get_list("transaction_date")[0] == (
+            "gte.2026-10-31T17:00:00Z"
+        )
+
+    def test_simulation_and_proposal_both_use_the_new_grant(self):
+        plan = self._version_2()
+        today = date(2026, 11, 10)
+        source = _source(self._database().client())
+        simulated = PurchaseImpactService(
+            _OnePlanRepository(plan), balance_source=source, today=lambda: today
+        ).simulate(
+            PurchaseImpactRequest(plan_id=42, current_day=10, amount=Decimal("2000000"))
+        )
+        proposed = BudgetPlanService(
+            _OnePlanRepository(plan), balance_source=source, today=lambda: today
+        ).propose(42, 10, Decimal("2000000"))
+
+        # R = 3,000,000 and A = 1,000,000 over n = 21 days.
+        assert simulated.remaining_balance == Decimal("3000000.00")
+        assert simulated.daily_capacity == Decimal("47619.05")
+        assert proposed.daily_allowance_after == simulated.daily_capacity

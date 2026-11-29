@@ -442,3 +442,40 @@ class TestChatToolsUseTheCurrentPlan:
         assert balance.calls == [(3, 3)]
         assert outcome.error_code == "INSUFFICIENT_DATA"
         assert repository.rebalanced == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("price", "expensive"),
+        # Plan 3: 10% of B_spendable 5,600,000 is 560,000, below 3 x 800,000.
+        [("560000", True), ("559999.99", False)],
+    )
+    async def test_the_simulation_trace_records_the_large_purchase_label(
+        self, registry, monkeypatch, price, expensive
+    ):
+        import app.infrastructure.repositories.plan_balance as plan_balance
+        from app.application.chat import _outcome_payload
+
+        tools, _ = registry
+        balance = _Balance(Decimal("4000000"))
+        monkeypatch.setattr(
+            plan_balance, "SupabasePlanBalanceSource", lambda client, user_id: balance
+        )
+
+        outcome = await tools.run(
+            ToolCall(
+                name="simulate_purchase_impact",
+                arguments={
+                    "plan_id": 3,
+                    "current_day": 3,
+                    "item_name": "Tai nghe",
+                    "price": price,
+                },
+            )
+        )
+
+        trace = _outcome_payload(outcome)
+        assert trace["large_purchase_policy"] == "large-purchase-v1"
+        assert trace["is_expensive"] is expensive
+        assert trace["remaining_balance"] == "4000000"
+        assert trace["remaining_days"] == 5
+        assert trace["source_revision"] is None
