@@ -12,7 +12,7 @@ client uses, so the assertions describe the queries the repository really
 issues.
 """
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from unittest.mock import Mock
 from uuid import uuid4
@@ -21,6 +21,7 @@ import pytest
 from postgrest.exceptions import APIError
 
 from app.domain.budget_plan import (
+    LOCAL_TIMEZONE,
     BudgetPlan,
     DailyAllocation,
     PlanAllocation,
@@ -416,3 +417,77 @@ class TestPlanExpiry:
 
         assert client.requested == ["budget_plans"]
         assert page["items"][0].status == "EXPIRED"
+
+
+class TestCurrentAllocation:
+    """A plan's groups are the allocation of today's Vietnam day, not day 1.
+
+    A rebalance rewrites the days from today on, so the first day still holds
+    the amounts the plan started with.
+    """
+
+    @staticmethod
+    def _row(day: int, group_key: str, pillar: str, amount: str) -> dict:
+        return {
+            "day_index": day,
+            "alloc_date": f"2026-11-0{day}",
+            "group_key": group_key,
+            "pillar": pillar,
+            "amount": amount,
+            "actual_spent": "0",
+        }
+
+    def _repository(self, clock) -> SupabaseBudgetPlanRepository:
+        # Day 3 onwards was rebalanced; days 1 and 2 keep the original amounts.
+        rows = [
+            self._row(day, group, pillar, amount)
+            for day in (1, 2, 3)
+            for group, pillar, amount in (
+                ("food", "needs", "480000.00" if day < 3 else "450000.00"),
+                ("lifestyle", "wants", "200000.00" if day < 3 else "50000.00"),
+            )
+        ]
+        client = _Client(
+            [_Query(result=_result([_stored_plan()])), _Query(result=_result(rows))]
+        )
+        return SupabaseBudgetPlanRepository(client, USER, clock=clock)
+
+    @staticmethod
+    def _amounts(plan: BudgetPlan) -> dict[str, Decimal]:
+        return {group.group_key: group.daily_amount for group in plan.groups}
+
+    def test_the_groups_are_the_allocation_of_today(self):
+        repository = self._repository(
+            lambda: datetime(2026, 11, 3, 9, 0, tzinfo=LOCAL_TIMEZONE)
+        )
+
+        assert self._amounts(repository.get(42)) == {
+            "food": Decimal("450000.00"),
+            "lifestyle": Decimal("50000.00"),
+        }
+
+    def test_half_past_eleven_in_vietnam_is_still_the_previous_day(self):
+        # 2026-11-02 23:30 in Ho Chi Minh City, already 2026-11-02 16:30 UTC.
+        repository = self._repository(lambda: datetime(2026, 11, 2, 16, 30, tzinfo=UTC))
+
+        assert self._amounts(repository.get(42))["lifestyle"] == Decimal("200000.00")
+
+    def test_half_past_midnight_in_vietnam_is_the_next_day(self):
+        # 2026-11-03 00:30 in Ho Chi Minh City is still 2026-11-02 in UTC.
+        repository = self._repository(lambda: datetime(2026, 11, 2, 17, 30, tzinfo=UTC))
+
+        assert self._amounts(repository.get(42))["lifestyle"] == Decimal("50000.00")
+
+    def test_a_plan_that_has_not_started_reads_its_first_day(self):
+        repository = self._repository(
+            lambda: datetime(2026, 10, 30, 9, 0, tzinfo=LOCAL_TIMEZONE)
+        )
+
+        assert self._amounts(repository.get(42))["lifestyle"] == Decimal("200000.00")
+
+    def test_a_plan_past_its_rows_reads_its_last_day(self):
+        repository = self._repository(
+            lambda: datetime(2026, 11, 20, 9, 0, tzinfo=LOCAL_TIMEZONE)
+        )
+
+        assert self._amounts(repository.get(42))["lifestyle"] == Decimal("50000.00")

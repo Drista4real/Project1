@@ -1,6 +1,7 @@
 """Supabase persistence for budget plans and the rebalance RPC."""
 
-from datetime import date
+from collections.abc import Callable
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -18,6 +19,7 @@ from app.domain.budget_plan import (
     PlanGroup,
     RebalanceRequest,
     RebalanceResult,
+    local_date,
     local_today,
     plan_end_date,
 )
@@ -40,9 +42,15 @@ def _month_start(value: date) -> date:
 class SupabaseBudgetPlanRepository:
     """All budget plan reads and writes stay scoped to the owner."""
 
-    def __init__(self, client: Client, user_id: str) -> None:
+    def __init__(
+        self,
+        client: Client,
+        user_id: str,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
         self.client = client
         self.user_id = user_id
+        self.clock = clock or (lambda: datetime.now(UTC))
 
     # -- plans ---------------------------------------------------------------
 
@@ -354,18 +362,28 @@ class SupabaseBudgetPlanRepository:
         return _to_plan(record, self._groups_from_allocations(record["id"]))
 
     def _groups_from_allocations(self, plan_id: int) -> tuple[PlanGroup, ...]:
+        """The groups of the allocation in effect on today's Vietnam day.
+
+        A rebalance rewrites the days from today on, so day 1 may still hold
+        the original amounts. Before the plan starts its first day is in
+        effect; after its rows end, its last day.
+        """
         allocations = self.allocations(plan_id)
-        seen: dict[str, PlanGroup] = {}
-        for item in allocations:
-            if item.group_key in seen:
-                continue
-            seen[item.group_key] = PlanGroup(
+        if not allocations:
+            return ()
+        today = local_date(self.clock())
+        days = sorted({item.alloc_date for item in allocations})
+        day = max((d for d in days if d <= today), default=days[0])
+        return tuple(
+            PlanGroup(
                 group_key=item.group_key,
                 pillar=item.pillar,
                 daily_amount=item.amount,
                 total_amount=item.amount,
             )
-        return tuple(seen.values())
+            for item in allocations
+            if item.alloc_date == day
+        )
 
 
 def _to_plan(record: dict[str, Any], groups: tuple[PlanGroup, ...]) -> BudgetPlan:
