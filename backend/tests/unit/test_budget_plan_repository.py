@@ -12,7 +12,7 @@ client uses, so the assertions describe the queries the repository really
 issues.
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import Mock
 from uuid import uuid4
@@ -66,6 +66,13 @@ class _Query:
 
     def in_(self, column, values):
         self.filters.append((column, tuple(values)))
+        return self
+
+    def lte(self, column, value):
+        self.filters.append((column, "lte", value))
+        return self
+
+    def limit(self, count):
         return self
 
     def update(self, payload):
@@ -419,6 +426,44 @@ class TestPlanExpiry:
         assert page["items"][0].status == "EXPIRED"
 
 
+class _AllocationTable:
+    """``daily_allocations`` as PostgREST serves it: filtered, sorted and
+    capped at its default 1000 rows per response."""
+
+    MAX_ROWS = 1000
+
+    def __init__(self, rows: list[dict]) -> None:
+        self.rows = rows
+        self.filters: list = []
+        self.orders: list[tuple[str, bool]] = []
+        self.row_limit = self.MAX_ROWS
+
+    def select(self, columns="*", **kwargs):
+        return self
+
+    def eq(self, column, value):
+        self.filters.append(lambda row: row.get(column, value) == value)
+        return self
+
+    def lte(self, column, value):
+        self.filters.append(lambda row: row[column] <= value)
+        return self
+
+    def order(self, column, desc=False):
+        self.orders.append((column, desc))
+        return self
+
+    def limit(self, count):
+        self.row_limit = min(count, self.MAX_ROWS)
+        return self
+
+    def execute(self):
+        rows = [row for row in self.rows if all(keep(row) for keep in self.filters)]
+        for column, desc in reversed(self.orders):
+            rows.sort(key=lambda row: row[column], reverse=desc)
+        return _result(rows[: self.row_limit])
+
+
 class TestCurrentAllocation:
     """A plan's groups are the allocation of today's Vietnam day, not day 1.
 
@@ -427,28 +472,33 @@ class TestCurrentAllocation:
     """
 
     @staticmethod
-    def _row(day: int, group_key: str, pillar: str, amount: str) -> dict:
-        return {
-            "day_index": day,
-            "alloc_date": f"2026-11-0{day}",
-            "group_key": group_key,
-            "pillar": pillar,
-            "amount": amount,
-            "actual_spent": "0",
-        }
-
-    def _repository(self, clock) -> SupabaseBudgetPlanRepository:
-        # Day 3 onwards was rebalanced; days 1 and 2 keep the original amounts.
-        rows = [
-            self._row(day, group, pillar, amount)
-            for day in (1, 2, 3)
-            for group, pillar, amount in (
-                ("food", "needs", "480000.00" if day < 3 else "450000.00"),
-                ("lifestyle", "wants", "200000.00" if day < 3 else "50000.00"),
+    def _rows(days: int, rebalanced_from: int) -> list[dict]:
+        start = date(2026, 11, 1)
+        return [
+            {
+                "day_index": day,
+                "alloc_date": (start + timedelta(days=day - 1)).isoformat(),
+                "group_key": group,
+                "pillar": pillar,
+                "amount": amount if day < rebalanced_from else cut,
+                "actual_spent": "0",
+            }
+            for day in range(1, days + 1)
+            for group, pillar, amount, cut in (
+                ("food", "needs", "480000.00", "450000.00"),
+                ("transport", "needs", "120000.00", "120000.00"),
+                ("lifestyle", "wants", "200000.00", "50000.00"),
             )
         ]
+
+    def _repository(
+        self, clock, days: int = 3, rebalanced_from: int = 3
+    ) -> SupabaseBudgetPlanRepository:
         client = _Client(
-            [_Query(result=_result([_stored_plan()])), _Query(result=_result(rows))]
+            [
+                _Query(result=_result([_stored_plan(duration_days=days)])),
+                _AllocationTable(self._rows(days, rebalanced_from)),
+            ]
         )
         return SupabaseBudgetPlanRepository(client, USER, clock=clock)
 
@@ -463,6 +513,7 @@ class TestCurrentAllocation:
 
         assert self._amounts(repository.get(42)) == {
             "food": Decimal("450000.00"),
+            "transport": Decimal("120000.00"),
             "lifestyle": Decimal("50000.00"),
         }
 
@@ -488,6 +539,17 @@ class TestCurrentAllocation:
     def test_a_plan_past_its_rows_reads_its_last_day(self):
         repository = self._repository(
             lambda: datetime(2026, 11, 20, 9, 0, tzinfo=LOCAL_TIMEZONE)
+        )
+
+        assert self._amounts(repository.get(42))["lifestyle"] == Decimal("50000.00")
+
+    def test_a_year_long_plan_beyond_the_row_cap_reads_today(self):
+        # 365 days x 3 groups is 1095 rows. Day 340 is 2027-10-06; the plan
+        # was rebalanced from that day on and today is day 350.
+        repository = self._repository(
+            lambda: datetime(2027, 10, 16, 9, 0, tzinfo=LOCAL_TIMEZONE),
+            days=365,
+            rebalanced_from=340,
         )
 
         assert self._amounts(repository.get(42))["lifestyle"] == Decimal("50000.00")

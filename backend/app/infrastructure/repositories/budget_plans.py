@@ -10,6 +10,7 @@ from postgrest.exceptions import APIError
 from supabase import Client
 
 from app.domain.budget_plan import (
+    GROUP_PILLARS,
     OPEN_PLAN_STATUSES,
     BudgetPlan,
     DailyAllocation,
@@ -126,7 +127,12 @@ class SupabaseBudgetPlanRepository:
         if not result.data:
             raise TransactionError(404, "Budget plan not found")
         record = result.data[0]
-        return _to_plan(record, self._groups_from_allocations(plan_id))
+        return _to_plan(
+            record,
+            self._groups_from_allocations(
+                plan_id, date.fromisoformat(record["start_date"])
+            ),
+        )
 
     def list_plans(
         self, active_only: bool, limit: int, offset: int, today: date | None = None
@@ -359,30 +365,46 @@ class SupabaseBudgetPlanRepository:
         if not result.data:
             return None
         record = result.data[0]
-        return _to_plan(record, self._groups_from_allocations(record["id"]))
+        return _to_plan(
+            record,
+            self._groups_from_allocations(
+                record["id"], date.fromisoformat(record["start_date"])
+            ),
+        )
 
-    def _groups_from_allocations(self, plan_id: int) -> tuple[PlanGroup, ...]:
+    def _groups_from_allocations(
+        self, plan_id: int, start_date: date
+    ) -> tuple[PlanGroup, ...]:
         """The groups of the allocation in effect on today's Vietnam day.
 
         A rebalance rewrites the days from today on, so day 1 may still hold
         the original amounts. Before the plan starts its first day is in
-        effect; after its rows end, its last day.
+        effect; after its rows end, its last day. Only the newest rows up to
+        that day are read, so the PostgREST row cap never cuts the day off.
         """
-        allocations = self.allocations(plan_id)
-        if not allocations:
+        day = max(local_date(self.clock()), start_date)
+        result = (
+            self.client.table("daily_allocations")
+            .select("*")
+            .eq("plan_id", plan_id)
+            .lte("alloc_date", day.isoformat())
+            .order("alloc_date", desc=True)
+            .order("group_key")
+            .limit(len(GROUP_PILLARS))
+            .execute()
+        )
+        rows = result.data or []
+        if not rows:
             return ()
-        today = local_date(self.clock())
-        days = sorted({item.alloc_date for item in allocations})
-        day = max((d for d in days if d <= today), default=days[0])
         return tuple(
             PlanGroup(
-                group_key=item.group_key,
-                pillar=item.pillar,
-                daily_amount=item.amount,
-                total_amount=item.amount,
+                group_key=row["group_key"],
+                pillar=row["pillar"],
+                daily_amount=_decimal(row["amount"]),
+                total_amount=_decimal(row["amount"]),
             )
-            for item in allocations
-            if item.alloc_date == day
+            for row in rows
+            if row["alloc_date"] == rows[0]["alloc_date"]
         )
 
 
