@@ -10,7 +10,12 @@ import httpx
 import pytest
 from supabase import Client, ClientOptions, create_client
 
-from app.application.budget_plan import BudgetPlanService, PurchaseImpactService
+import app.application.budget_plan as application_layer
+from app.application.budget_plan import (
+    BudgetPlanService,
+    InsufficientPlanData,
+    PurchaseImpactService,
+)
 from app.domain.budget_plan import (
     LOCAL_TIMEZONE,
     BudgetPlan,
@@ -21,6 +26,7 @@ from app.domain.budget_plan import (
     compute_plan_totals,
     evaluate_purchase_impact,
 )
+from app.domain.transactions import TransactionError
 from app.infrastructure.repositories.plan_balance import SupabasePlanBalanceSource
 
 #: A preview moment inside the plan (day 10), so no test reads the real clock.
@@ -116,20 +122,29 @@ class UtcSessionPostgrest:
     It applies the ``user_id``, ``transaction_type`` and ``transaction_date``
     filters of each request to its rows, sorts by ``order``, pages with
     ``offset`` and ``limit``, caps a response at PostgREST's default 1000
-    rows, reports the exact count when asked, and records every read.
+    rows, reports the exact count when asked, and records every read. Only
+    the plans in ``allocated_plans`` have daily allocation rows.
     """
 
     MAX_ROWS = 1000
 
-    def __init__(self, transactions: list[dict], send_count: bool = True) -> None:
+    def __init__(
+        self,
+        transactions: list[dict],
+        send_count: bool = True,
+        allocated_plans: tuple[int, ...] = (42,),
+    ) -> None:
         self.transactions = transactions
         self.send_count = send_count
+        self.allocated_plans = allocated_plans
         self.reads: list[httpx.QueryParams] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         """Answer one request the way the database would."""
         if request.url.path.endswith("/daily_allocations"):
-            return httpx.Response(200, json=[{"day_index": 1}])
+            plan_id = request.url.params.get("plan_id", "").removeprefix("eq.")
+            allocated = plan_id in {str(plan) for plan in self.allocated_plans}
+            return httpx.Response(200, json=[{"day_index": 1}] if allocated else [])
         params = request.url.params
         self.reads.append(params)
         kept = [row for row in self.transactions if self._matches(row, params)]
@@ -656,6 +671,261 @@ class TestProposalThroughTheLedgerAdapter:
         # E = 200,000: A = 2,300,000 over 26 days. Counting the night before
         # would give 50,000 and the day ratio (2,600,000 - 500,000) / 26.
         assert proposal.daily_allowance_after == Decimal("88461.54")
+
+
+class _OpenPlans(_OnePlanRepository):
+    """An owner's open plans; the services choose the current one."""
+
+    def __init__(self, plans: list[BudgetPlan]) -> None:
+        self.plans = {plan.id: plan for plan in plans}
+
+    def get(self, plan_id: int) -> BudgetPlan:
+        return self.plans[plan_id]
+
+    def groups_on(self, plan_id: int, day: date):
+        return self.plans[plan_id].groups
+
+    def list_plans(self, active_only, limit, offset, today=None) -> dict:
+        return {"items": list(self.plans.values()), "total": len(self.plans)}
+
+
+class TestSimulationAndProposalReadOneLedgerE:
+    """Both paths read the same E from the ledger on day 5 at noon (n = 26).
+
+    Spending on pace, 400,000 over four days, leaves the day ratio's
+    3,000,000 x 26 / 30 = 2,600,000; the ledger decides R otherwise.
+    """
+
+    TODAY = date(2026, 11, 5)
+    CLOCK = datetime(2026, 11, 5, 12, 0, tzinfo=LOCAL_TIMEZONE)
+    PRICE = Decimal("100000")
+
+    def _both(self, source: SupabasePlanBalanceSource | None, repository=None):
+        """Simulate and propose the same purchase on plan 42 from one source."""
+        repository = repository or _OnePlanRepository(_plan())
+        simulated = PurchaseImpactService(
+            repository, balance_source=source, today=lambda: self.TODAY
+        ).simulate(PurchaseImpactRequest(plan_id=42, current_day=5, amount=self.PRICE))
+        proposed = BudgetPlanService(
+            repository, balance_source=source, today=lambda: self.TODAY
+        ).propose(42, 5, self.PRICE)
+        return simulated, proposed
+
+    def _run(self, transactions: list[dict]):
+        """Both paths against one ledger stand-in, previewed at CLOCK."""
+        source = _source(UtcSessionPostgrest(transactions).client(), lambda: self.CLOCK)
+        return self._both(source)
+
+    def _spread_r(self, proposed) -> Decimal:
+        """R as the proposal spreads it: A = R - P over n days plus the rest."""
+        spread = (
+            proposed.daily_allowance_after * proposed.remaining_days
+            + proposed.unallocated_amount
+        )
+        return spread + self.PRICE
+
+    @pytest.mark.parametrize(
+        ("transactions", "remaining", "daily_after", "unallocated"),
+        [
+            # E = 100,000: R = 3,000,000 - 100,000 = 2,900,000, A = 2,800,000.
+            # A covers today's 100,000 x 26 = 2,600,000: no cut, and
+            # 2,800,000 - 2,600,000 = 200,000 is left unallocated.
+            pytest.param(
+                [_expense("2026-11-02T03:00:00+00:00", "100000.00")],
+                "2900000.00",
+                "100000.00",
+                "200000.00",
+                id="below-pace",
+            ),
+            # E = 600,000 + 400,000: R = 3,000,000 - 1,000,000 = 2,000,000 and
+            # A = 1,900,000: 1,900,000 / 26 = 73,076.923... gives 73,076.92,
+            # and 1,900,000 - 73,076.92 x 26 = 0.08 is left.
+            pytest.param(
+                [
+                    _expense("2026-11-02T03:00:00+00:00", "600000.00"),
+                    _expense("2026-11-04T03:00:00+00:00", "400000.00"),
+                ],
+                "2000000.00",
+                "73076.92",
+                "0.08",
+                id="above-pace",
+            ),
+        ],
+    )
+    def test_spending_off_pace_is_read_from_the_ledger(
+        self, transactions, remaining, daily_after, unallocated
+    ):
+        simulated, proposed = self._run(transactions)
+
+        assert simulated.remaining_balance == Decimal(remaining)
+        assert proposed.daily_allowance_after == Decimal(daily_after)
+        assert proposed.unallocated_amount == Decimal(unallocated)
+        assert self._spread_r(proposed) == simulated.remaining_balance
+
+    @pytest.mark.parametrize(
+        ("marked", "remaining", "daily_after", "unallocated"),
+        [
+            # M < F: the whole 2,500,000 is exempted, E = 400,000. A = 2,500,000:
+            # 2,500,000 / 26 = 96,153.846... gives 96,153.85, and
+            # 2,500,000 - 96,153.85 x 26 = -0.10.
+            pytest.param(
+                "2500000.00", "2600000.00", "96153.85", "-0.10", id="below-fixed"
+            ),
+            # M = F: exactly the plan's 3,000,000 is exempted, E = 400,000.
+            pytest.param(
+                "3000000.00", "2600000.00", "96153.85", "-0.10", id="equal-to-fixed"
+            ),
+            # M > F: the 500,000 excess stays in E = 900,000. A = 2,000,000:
+            # 2,000,000 / 26 = 76,923.076... gives 76,923.08, and
+            # 2,000,000 - 76,923.08 x 26 = -0.08.
+            pytest.param(
+                "3500000.00", "2100000.00", "76923.08", "-0.08", id="above-fixed"
+            ),
+        ],
+    )
+    def test_marked_fixed_expenses_are_exempted_up_to_the_plan(
+        self, marked, remaining, daily_after, unallocated
+    ):
+        simulated, proposed = self._run(
+            [
+                _expense("2026-11-02T03:00:00+00:00", "400000.00"),
+                {
+                    **_expense("2026-11-03T03:00:00+00:00", marked),
+                    "fixed_expense_plan_id": 42,
+                },
+            ]
+        )
+
+        assert simulated.remaining_balance == Decimal(remaining)
+        assert proposed.daily_allowance_after == Decimal(daily_after)
+        assert proposed.unallocated_amount == Decimal(unallocated)
+        assert self._spread_r(proposed) == simulated.remaining_balance
+
+    def test_overlapping_plans_deduct_an_expense_only_from_the_current_plan(self):
+        """B19: an expense in the overlap is taken off the current plan once.
+
+        Plan 41 opened on 2026-10-25 and still runs; plan 42 opened on
+        2026-11-01, so plan 42 is current. Both read one ledger stand-in.
+        """
+        older = _plan(id=41, start_date=date(2026, 10, 25))
+        repository = _OpenPlans([older, _plan()])
+        database = UtcSessionPostgrest(
+            [
+                # 2026-10-27 in Vietnam: inside plan 41 only.
+                _expense("2026-10-27T03:00:00+00:00", "700000.00"),
+                # 2026-11-02 in Vietnam: inside both plans.
+                _expense("2026-11-02T03:00:00+00:00", "400000.00"),
+                # A fixed expense of plan 41 is ordinary spending of plan 42.
+                {
+                    **_expense("2026-11-03T03:00:00+00:00", "300000.00"),
+                    "fixed_expense_plan_id": 41,
+                },
+            ],
+            # Plan 41 has no allocation rows: asking for its id gives no R.
+            allocated_plans=(42,),
+        )
+        source = _source(database.client(), lambda: self.CLOCK)
+
+        simulated, proposed = self._both(source, repository)
+
+        # E = 400,000 + 300,000, read once: R = 2,300,000 on both paths.
+        assert simulated.remaining_balance == Decimal("2300000.00")
+        assert self._spread_r(proposed) == Decimal("2300000.00")
+        # Each path summed only plan 42's window, from 2026-11-01 in Vietnam.
+        assert [read.get_list("transaction_date")[0] for read in database.reads] == [
+            "gte.2026-10-31T17:00:00Z"
+        ] * 2
+
+        # Plan 41 is refused before its E is read, so no expense is taken twice.
+        with pytest.raises(TransactionError) as simulated_older:
+            PurchaseImpactService(
+                repository, balance_source=source, today=lambda: self.TODAY
+            ).simulate(
+                PurchaseImpactRequest(plan_id=41, current_day=12, amount=self.PRICE)
+            )
+        with pytest.raises(TransactionError) as proposed_older:
+            BudgetPlanService(
+                repository, balance_source=source, today=lambda: self.TODAY
+            ).propose(41, 12, self.PRICE)
+        assert simulated_older.value.status == proposed_older.value.status == 409
+        assert len(database.reads) == 2
+
+    @pytest.mark.parametrize(
+        "ledger", [True, False], ids=["no-allocations", "no-source"]
+    )
+    def test_an_unknown_e_is_insufficient_data_on_both_paths(self, ledger):
+        class NoAllocations(UtcSessionPostgrest):
+            def handle(self, request: httpx.Request) -> httpx.Response:
+                if request.url.path.endswith("/daily_allocations"):
+                    return httpx.Response(200, json=[])
+                return super().handle(request)
+
+        database = NoAllocations([_expense("2026-11-02T03:00:00+00:00", "400000.00")])
+        source = _source(database.client()) if ledger else None
+        repository = _OnePlanRepository(_plan())
+
+        simulated = PurchaseImpactService(
+            repository, balance_source=source, today=lambda: self.TODAY
+        ).simulate(PurchaseImpactRequest(plan_id=42, current_day=5, amount=self.PRICE))
+        with pytest.raises(InsufficientPlanData) as proposed:
+            BudgetPlanService(
+                repository, balance_source=source, today=lambda: self.TODAY
+            ).propose(42, 5, self.PRICE)
+
+        # No day-ratio R stands in: nothing is computed from a guess.
+        assert simulated.level == "INSUFFICIENT_DATA"
+        assert simulated.remaining_balance is None
+        assert simulated.daily_capacity is None
+        assert simulated.daily_allowance_after is None
+        assert proposed.value.code == "INSUFFICIENT_DATA"
+        assert proposed.value.status == 422
+        # Without allocation rows the ledger is never summed.
+        assert database.reads == []
+
+    def test_a_negative_r_is_kept_and_currently_not_infeasible(self, monkeypatch):
+        """Lock the current answer to R < 0; INFEASIBLE is not implemented yet.
+
+        README §6 asks for INFEASIBLE when R < 0. Until the proposal adds it,
+        the simulation keeps R negative and says CRITICAL_DANGER, and the
+        proposal hands the negative R to the engine, which refuses with a
+        plain 422 that carries no impact code.
+        """
+        # E = 3,500,000 unmarked, so R = 3,000,000 - 3,500,000 = -500,000.
+        database = UtcSessionPostgrest(
+            [_expense("2026-11-02T03:00:00+00:00", "3500000.00")]
+        )
+        source = _source(database.client(), lambda: self.CLOCK)
+        repository = _OnePlanRepository(_plan())
+        # A clamped R of 0 is refused the same way, so record what the engine
+        # is given.
+        handed: list[Decimal] = []
+        engine = application_layer.propose_rebalance
+
+        def recording_engine(**inputs):
+            handed.append(inputs["remaining_budget"])
+            return engine(**inputs)
+
+        monkeypatch.setattr(application_layer, "propose_rebalance", recording_engine)
+
+        simulated = PurchaseImpactService(
+            repository, balance_source=source, today=lambda: self.TODAY
+        ).simulate(PurchaseImpactRequest(plan_id=42, current_day=5, amount=self.PRICE))
+        with pytest.raises(TransactionError) as proposed:
+            BudgetPlanService(
+                repository, balance_source=source, today=lambda: self.TODAY
+            ).propose(42, 5, self.PRICE)
+
+        assert simulated.remaining_balance == Decimal("-500000.00")
+        assert simulated.daily_capacity == Decimal("-23076.92")
+        assert simulated.level == "CRITICAL_DANGER"
+        assert handed == [Decimal("-500000.00")]
+        assert proposed.value.status == 422
+        assert getattr(proposed.value, "code", None) is None
+        assert proposed.value.message == (
+            "Purchase exceeds the remaining budget of the plan"
+        )
+        # Both paths summed the ledger once each.
+        assert len(database.reads) == 2
 
 
 class TestSavingsTargetChangedMidPlan:
