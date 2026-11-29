@@ -696,6 +696,17 @@ def _group_floors(
     return group_floors
 
 
+def allocation_must_shrink(
+    available: Decimal, daily_allocation: Decimal, remaining_days: int
+) -> bool:
+    """Whether A = R - P cannot carry today's daily allocation for n days.
+
+    The simulation and the proposal both decide a cut with this rule, on the
+    unrounded A; rounding only shapes the amounts shown and written.
+    """
+    return available < daily_allocation * remaining_days
+
+
 def propose_rebalance(
     *,
     totals: PlanTotals,
@@ -721,7 +732,14 @@ def propose_rebalance(
     available = remaining_budget - purchase_amount
     if available < 0:
         raise RebalanceInfeasible("Purchase exceeds the remaining budget of the plan")
-    target_daily = quantize_money(available / remaining_days)
+    if allocation_must_shrink(available, current_total, remaining_days):
+        # A cut the rule asks for removes at least a cent, even where A / n
+        # rounds back up to today's allocation.
+        target_daily = min(
+            quantize_money(available / remaining_days), current_total - _CENTS
+        )
+    else:
+        target_daily = current_total
 
     floors = _pillar_floors(capacity, duration_days)
     group_floors = _group_floors(current, floors)
@@ -868,5 +886,5 @@ def evaluate_purchase_impact(
         remaining_balance=remaining_balance,
         daily_capacity=daily_after,
         risk_level="BELOW_FLOOR" if below_floor else "NORMAL",
-        needs_rebalance=available < allocated * remaining_days,
+        needs_rebalance=allocation_must_shrink(available, allocated, remaining_days),
     )

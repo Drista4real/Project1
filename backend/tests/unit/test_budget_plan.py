@@ -543,6 +543,108 @@ class TestUnallocatedMoney:
         assert proposal.daily_allowance_after == Decimal("78571.43")
         assert proposal.unallocated_amount == Decimal("-0.04")
 
+    def test_one_cent_shortfall_agrees_with_the_proposed_cut(self):
+        # A = 2,599,999.99 over 26 days, one cent short of today's allocation.
+        # The simulation uses exact A; the proposal rounds its target to
+        # 100,000.00 and currently leaves the groups unchanged.
+        remaining = Decimal("2700000")
+        price = Decimal("100000.01")
+        impact = evaluate_purchase_impact(
+            plan=_plan(survival_floor=Decimal("50000")),
+            current_day=5,
+            amount=price,
+            remaining_balance=remaining,
+        )
+        proposal = propose_rebalance(
+            totals=_totals(floor="50000"),
+            duration_days=30,
+            current_day=5,
+            purchase_amount=price,
+            remaining_budget=remaining,
+            capacity={},
+        )
+
+        assert impact.needs_rebalance is (
+            proposal.daily_allowance_after < proposal.daily_allowance_before
+        )
+
+
+class TestOneDecisionForSimulationAndProposal:
+    """Simulation and proposal decide a cut from the same unrounded A = R - P.
+
+    Today's allocation is 100,000 a day (food 60,000, transport 15,000,
+    lifestyle 25,000) and n = 26 on day 5 of the 30-day plan.
+    """
+
+    @staticmethod
+    def _both(remaining: str, price: str):
+        impact = evaluate_purchase_impact(
+            plan=_plan(survival_floor=Decimal("50000")),
+            current_day=5,
+            amount=Decimal(price),
+            remaining_balance=Decimal(remaining),
+        )
+        proposal = propose_rebalance(
+            totals=_totals(floor="50000"),
+            duration_days=30,
+            current_day=5,
+            purchase_amount=Decimal(price),
+            remaining_budget=Decimal(remaining),
+            capacity={},
+        )
+        return impact, proposal
+
+    @pytest.mark.parametrize(
+        ("remaining", "price", "cut"),
+        [
+            # A = 2,599,999.99: one cent short of 26 x 100,000.
+            pytest.param("2700000", "100000.01", True, id="one-cent-short"),
+            # A = 2,600,000.00: exactly the allocation.
+            pytest.param("2700000", "100000", False, id="exactly-the-allocation"),
+            # A = 2,600,000.01: one cent over.
+            pytest.param("2700000", "99999.99", False, id="one-cent-over"),
+            # A = 1,300,000: a deep cut.
+            pytest.param("2700000", "1400000", True, id="deep-cut"),
+        ],
+    )
+    def test_both_paths_make_the_same_decision(self, remaining, price, cut):
+        impact, proposal = self._both(remaining, price)
+
+        assert impact.needs_rebalance is cut
+        assert (proposal.daily_allowance_after < proposal.daily_allowance_before) is cut
+
+    def test_a_one_cent_shortfall_cuts_a_cent_and_reports_the_rest(self):
+        impact, proposal = self._both("2700000", "100000.01")
+
+        # The written allocation drops to 99,999.99 a day: 26 days hand out
+        # 2,599,999.74 of A = 2,599,999.99.
+        assert proposal.daily_allowance_after == Decimal("99999.99")
+        assert proposal.unallocated_amount == Decimal("0.25")
+        # The simulation still shows the capacity rounded for display.
+        assert impact.daily_capacity == Decimal("100000.00")
+
+    def test_a_one_cent_shortfall_is_infeasible_at_every_category_floor(self):
+        # Today's 100,000 is exactly funded by needs 75,000 and wants 25,000;
+        # the shared decision asks for a cut, but no group can give up a cent.
+        capacity = {
+            "needs": EnvelopeCapacity(
+                pillar="needs", category_limit_total=Decimal("2250000")
+            ),
+            "wants": EnvelopeCapacity(
+                pillar="wants", category_limit_total=Decimal("750000")
+            ),
+        }
+
+        with pytest.raises(RebalanceInfeasible):
+            propose_rebalance(
+                totals=_totals(floor="50000"),
+                duration_days=30,
+                current_day=5,
+                purchase_amount=Decimal("100000.01"),
+                remaining_budget=Decimal("2700000"),
+                capacity=capacity,
+            )
+
 
 def _rebalance_payload(**overrides) -> dict:
     """A valid rebalance body as the client sends it."""

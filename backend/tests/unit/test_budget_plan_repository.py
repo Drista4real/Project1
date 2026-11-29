@@ -12,6 +12,7 @@ client uses, so the assertions describe the queries the repository really
 issues.
 """
 
+import re
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import Mock
@@ -407,7 +408,11 @@ class TestPlanExpiry:
         candidates = self._candidates()
         update = _Query(result=_result([{"id": 1}]))
         listing = _Query(result=_result([_stored_plan(id=2)]))
-        client = _Client([candidates, update, listing])
+        # The batched read of the groups, then get()'s read for a plan
+        # without rows on its day.
+        client = _Client(
+            [candidates, update, listing, _AllocationTable([]), _AllocationTable([])]
+        )
         repository = SupabaseBudgetPlanRepository(client, USER)
 
         page = repository.list_plans(True, 30, 0, today=date(2026, 11, 8))
@@ -417,12 +422,18 @@ class TestPlanExpiry:
 
     def test_listing_every_plan_changes_nothing(self):
         listing = _Query(result=_result([_stored_plan(id=1, status="EXPIRED")]))
-        client = _Client([listing])
+        client = _Client([listing, _AllocationTable([]), _AllocationTable([])])
         repository = SupabaseBudgetPlanRepository(client, USER)
 
         page = repository.list_plans(False, 30, 0, today=date(2026, 11, 8))
 
-        assert client.requested == ["budget_plans"]
+        # Only reads: the plans, then their groups; nothing is updated.
+        assert client.requested == [
+            "budget_plans",
+            "daily_allocations",
+            "daily_allocations",
+        ]
+        assert not hasattr(listing, "updated")
         assert page["items"][0].status == "EXPIRED"
 
 
@@ -455,6 +466,19 @@ class _AllocationTable:
 
     def limit(self, count):
         self.row_limit = min(count, self.MAX_ROWS)
+        return self
+
+    def or_(self, filters):
+        pairs = {
+            (int(plan_id), day)
+            for plan_id, day in re.findall(
+                r"and\(plan_id\.eq\.(\d+),alloc_date\.eq\.([\d-]+)\)", filters
+            )
+        }
+        assert pairs, filters
+        self.filters.append(
+            lambda row: (row.get("plan_id"), row["alloc_date"]) in pairs
+        )
         return self
 
     def execute(self):
@@ -623,3 +647,99 @@ class TestGroupsOfOneDay:
         groups = repository.groups_on(42, date(2026, 11, 3))
 
         assert "other" not in {group.group_key for group in groups}
+
+
+class TestListedPlansShowTheirGroups:
+    """A listed plan shows the groups get() shows for the same plan.
+
+    Today is 2026-11-03. Plan 42 runs from 2026-11-01 for 7 days and was
+    rebalanced from day 3; plan 43 ran from 2026-10-01 for 7 days; plan 44
+    has no allocation rows at all.
+    """
+
+    TODAY = datetime(2026, 11, 3, 9, 0, tzinfo=LOCAL_TIMEZONE)
+
+    @staticmethod
+    def _rows() -> list[dict]:
+        rows = []
+        for plan_id, start, rebalanced_from in (
+            (42, date(2026, 11, 1), 3),
+            (43, date(2026, 10, 1), 8),
+        ):
+            for day in range(1, 8):
+                for group, pillar, amount, cut in (
+                    ("food", "needs", "480000.00", "450000.00"),
+                    ("transport", "needs", "120000.00", "120000.00"),
+                    ("lifestyle", "wants", "200000.00", "50000.00"),
+                ):
+                    rows.append(
+                        {
+                            "plan_id": plan_id,
+                            "day_index": day,
+                            "alloc_date": (start + timedelta(days=day - 1)).isoformat(),
+                            "group_key": group,
+                            "pillar": pillar,
+                            "amount": amount if day < rebalanced_from else cut,
+                            "actual_spent": "0",
+                        }
+                    )
+        return rows
+
+    @staticmethod
+    def _records() -> list[dict]:
+        return [
+            _stored_plan(id=44, start_date="2026-11-02"),
+            _stored_plan(id=43, start_date="2026-10-01", status="EXPIRED"),
+            _stored_plan(id=42),
+        ]
+
+    def _listed(self, extra_tables: int = 1) -> tuple[dict, _Client]:
+        tables = [_AllocationTable(self._rows()) for _ in range(1 + extra_tables)]
+        client = _Client([_Query(result=_result(self._records())), *tables])
+        repository = SupabaseBudgetPlanRepository(
+            client, USER, clock=lambda: self.TODAY
+        )
+        page = repository.list_plans(False, 30, 0)
+        return {plan.id: plan.groups for plan in page["items"]}, client
+
+    def _detail(self, plan_id: int):
+        record = next(row for row in self._records() if row["id"] == plan_id)
+        client = _Client(
+            [_Query(result=_result([record])), _AllocationTable(self._rows())]
+        )
+        repository = SupabaseBudgetPlanRepository(
+            client, USER, clock=lambda: self.TODAY
+        )
+        return repository.get(plan_id).groups
+
+    @pytest.mark.parametrize(
+        "plan_id", [42, 43, 44], ids=["current", "expired", "empty"]
+    )
+    def test_the_list_and_the_detail_show_the_same_groups(self, plan_id):
+        listed, _ = self._listed()
+
+        assert listed[plan_id] == self._detail(plan_id)
+
+    def test_the_current_plan_shows_today_s_rebalanced_groups(self):
+        listed, _ = self._listed()
+
+        assert {group.group_key: group.daily_amount for group in listed[42]} == {
+            "food": Decimal("450000.00"),
+            "lifestyle": Decimal("50000.00"),
+            "transport": Decimal("120000.00"),
+        }
+
+    def test_the_expired_plan_shows_its_last_day(self):
+        listed, _ = self._listed()
+
+        assert len(listed[43]) == 3
+
+    def test_plans_with_rows_share_one_read(self):
+        # Only plan 44, which has no rows on its day, needs a read of its own.
+        _, client = self._listed()
+
+        assert client.requested == [
+            "budget_plans",
+            "daily_allocations",
+            "daily_allocations",
+        ]

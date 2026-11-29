@@ -150,3 +150,10 @@ the floor risk, whether a proposal would cut today's allocation, R,
 `D_capacity` and a `source_revision` that stays null until finance revisions
 exist. The `rebalance_plan` function still reads day 1 as its "before" state
 and `CURRENT_DATE` of the database session; changing that needs a migration.
+The plan spending E is read in keyset pages on `(transaction_date, id)`, each
+bounded by `created_at` at the request's moment, so an expense recorded later,
+even backdated, never enters E; an expense edited or deleted while the pages
+are read can still be seen in either state, until a finance revision counter
+closes that gap. `created_at` is stamped by the database clock and the bound
+by the API host's clock, so an expense saved moments before a request can be
+left out if the host clock runs behind the database's.

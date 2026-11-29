@@ -150,7 +150,8 @@ class SupabaseBudgetPlanRepository:
             .range(offset, offset + limit - 1)
             .execute()
         )
-        items = [_to_plan(record, ()) for record in result.data]
+        groups = self._shown_groups(result.data)
+        items = [_to_plan(record, groups[record["id"]]) for record in result.data]
         return {
             "items": items,
             "total": result.count or 0,
@@ -380,6 +381,51 @@ class SupabaseBudgetPlanRepository:
         if {row["group_key"] for row in rows} != set(PLAN_GROUPS):
             return ()
         return tuple(_group(row) for row in rows)
+
+    def _shown_groups(
+        self, records: list[dict[str, Any]]
+    ) -> dict[int, tuple[PlanGroup, ...]]:
+        """The groups ``get()`` shows, for a page of plans in one read.
+
+        Each plan's day is the one ``get()`` lands on when the plan has rows
+        for every day: its start before it starts, today while it runs, its
+        last day after it ends. A page holds at most 100 plans of a few rows
+        each, well under the PostgREST row cap. A plan without rows on that
+        day falls back to ``get()``'s own read, so both always agree.
+        """
+        if not records:
+            return {}
+        today = local_date(self.clock())
+        days: dict[int, str] = {}
+        for record in records:
+            start = date.fromisoformat(record["start_date"])
+            end = plan_end_date(start, int(record["duration_days"]))
+            days[record["id"]] = min(max(today, start), end).isoformat()
+        result = (
+            self.client.table("daily_allocations")
+            .select("*")
+            .or_(
+                ",".join(
+                    f"and(plan_id.eq.{plan_id},alloc_date.eq.{day})"
+                    for plan_id, day in days.items()
+                )
+            )
+            .order("plan_id")
+            .order("group_key")
+            .execute()
+        )
+        found: dict[int, list[PlanGroup]] = {}
+        for row in result.data or []:
+            if days.get(row["plan_id"]) == row["alloc_date"]:
+                found.setdefault(row["plan_id"], []).append(_group(row))
+        return {
+            record["id"]: (
+                tuple(found[record["id"]])
+                if record["id"] in found
+                else self._groups_from_allocations(record)
+            )
+            for record in records
+        }
 
     def _groups_from_allocations(self, record: dict[str, Any]) -> tuple[PlanGroup, ...]:
         """The groups shown for a plan: the allocation in effect today.

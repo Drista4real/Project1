@@ -1,5 +1,6 @@
 """Tests for the plan balance source that reads confirmed spending."""
 
+import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -72,9 +73,15 @@ def _client(allocations: list[dict], transactions: list[dict]) -> Client:
     def handle(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         rows = allocations if path.endswith("/daily_allocations") else transactions
-        # Every row fits the first page; a later page is empty.
-        later_page = request.url.params.get("offset", "0") != "0"
-        return httpx.Response(200, json=[] if later_page else rows)
+        # Every row fits the first page; a later page is empty. The count is
+        # reported as PostgREST does when it is asked for.
+        params = request.url.params
+        later_page = "or" in params or params.get("offset", "0") != "0"
+        page = [] if later_page else rows
+        headers = {}
+        if "count=exact" in request.headers.get("prefer", ""):
+            headers["content-range"] = f"0-{len(page) - 1}/{len(page)}"
+        return httpx.Response(200, json=page, headers=headers)
 
     return _mock_client(handle)
 
@@ -94,6 +101,13 @@ def _as_utc_session(value: str) -> datetime:
     """
     moment = datetime.fromisoformat(value)
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+#: The keyset cursor the adapter sends: rows after (transaction_date, id).
+_KEYSET = re.compile(
+    r'\(transaction_date\.gt\."(?P<moment>[^"]+)",'
+    r'and\(transaction_date\.eq\."(?P=moment)",id\.gt\.(?P<id>\d+)\)\)'
+)
 
 
 class UtcSessionPostgrest:
@@ -150,6 +164,20 @@ class UtcSessionPostgrest:
             if wanted and row.get(column, default) != wanted.removeprefix("eq."):
                 return False
         moment = _as_utc_session(row["transaction_date"])
+        created = params.get("created_at")
+        if created and "created_at" in row:
+            # A row without created_at was recorded long before the read.
+            operator, _, value = created.partition(".")
+            assert operator == "lte"
+            if _as_utc_session(row["created_at"]) > _as_utc_session(value):
+                return False
+        cursor = params.get("or")
+        if cursor:
+            after = _KEYSET.fullmatch(cursor)
+            assert after, cursor
+            last = _as_utc_session(after["moment"])
+            if not (moment > last or (moment == last and row["id"] > int(after["id"]))):
+                return False
         for bound in params.get_list("transaction_date"):
             operator, _, value = bound.partition(".")
             limit = _as_utc_session(value)
@@ -310,9 +338,8 @@ class TestSpendingBeyondTheRowCap:
 
         assert balance == Decimal(remaining)
         assert len(database.reads) == pages
-        assert [read.get("offset") for read in database.reads] == [
-            str(1000 * page) for page in range(pages)
-        ]
+        assert database.reads[0].get("or") is None
+        assert all(read.get("or") for read in database.reads[1:])
 
     def test_without_a_count_the_pages_are_read_until_one_is_empty(self):
         database = UtcSessionPostgrest(self._expenses(1001), send_count=False)
@@ -320,12 +347,8 @@ class TestSpendingBeyondTheRowCap:
         balance = _source(database.client()).remaining_balance(_plan(), 10)
 
         assert balance == Decimal("1999000.00")
-        # Each page starts where the rows read so far end; the third is empty.
-        assert [read.get("offset") for read in database.reads] == [
-            "0",
-            "1000",
-            "1001",
-        ]
+        # Without a count the pages go on until one is empty: the third.
+        assert len(database.reads) == 3
 
     def test_the_pages_follow_a_deterministic_order(self):
         database = UtcSessionPostgrest(self._expenses(1001))
@@ -349,6 +372,82 @@ class TestSpendingBeyondTheRowCap:
 
         # E = 1000 x 1,000 + 2,500,000 - min(2,500,000, 3,000,000).
         assert balance == Decimal("2000000.00")
+
+    def test_backdated_insert_between_pages_has_a_coherent_balance(self):
+        expenses = self._expenses(1001)
+        inserted = {
+            **_expense(expenses[499]["transaction_date"], "2000.00"),
+            "id": 1002,
+        }
+
+        class InsertingPostgrest(UtcSessionPostgrest):
+            def handle(self, request: httpx.Request) -> httpx.Response:
+                response = super().handle(request)
+                if request.url.path.endswith("/transactions") and len(self.reads) == 1:
+                    self.transactions.append(inserted)
+                return response
+
+        database = InsertingPostgrest(expenses)
+
+        balance = _source(database.client()).remaining_balance(_plan(), 10)
+
+        # A coherent read either precedes the insertion (E = 1,001,000)
+        # or includes it once (E = 1,003,000). Offset pagination instead
+        # duplicates row 1,000 and misses the new 2,000 expense (E = 1,002,000).
+        assert balance in {Decimal("1999000.00"), Decimal("1997000.00")}
+
+
+class TestOneSnapshotForEveryPage:
+    """Every page reads E as of the request's moment, AS_OF.
+
+    The 1001 expenses of 1,000 run one a minute from 2026-11-02 00:00 in
+    Vietnam; a backdated 2,000 expense dated after the last of them is
+    inserted while the first page is read.
+    """
+
+    @staticmethod
+    def _inserting(created_at: datetime) -> UtcSessionPostgrest:
+        expenses = TestSpendingBeyondTheRowCap._expenses(1001)
+        inserted = {
+            **_expense("2026-11-02T09:41:30+00:00", "2000.00"),
+            "id": 1002,
+            "created_at": created_at.isoformat(),
+        }
+
+        class InsertingPostgrest(UtcSessionPostgrest):
+            def handle(self, request: httpx.Request) -> httpx.Response:
+                response = super().handle(request)
+                if request.url.path.endswith("/transactions") and len(self.reads) == 1:
+                    self.transactions.append(inserted)
+                return response
+
+        return InsertingPostgrest(expenses)
+
+    def test_a_backdated_insert_after_the_snapshot_never_enters_e(self):
+        database = self._inserting(AS_OF + timedelta(minutes=1))
+
+        balance = _source(database.client()).remaining_balance(_plan(), 10)
+
+        # E = 1,001 x 1,000: the row written after AS_OF is left out, though
+        # it is dated inside the window and after the first page.
+        assert balance == Decimal("1999000.00")
+
+    def test_a_backdated_insert_before_the_snapshot_is_counted_once(self):
+        database = self._inserting(AS_OF - timedelta(minutes=1))
+
+        balance = _source(database.client()).remaining_balance(_plan(), 10)
+
+        assert balance == Decimal("1997000.00")
+
+    def test_every_page_is_bounded_by_the_same_moment(self):
+        database = UtcSessionPostgrest(TestSpendingBeyondTheRowCap._expenses(2001))
+
+        _source(database.client()).remaining_balance(_plan(), 10)
+
+        # AS_OF is 2026-11-10 12:00 in Vietnam, 05:00 UTC.
+        assert [read.get("created_at") for read in database.reads] == [
+            "lte.2026-11-10T05:00:00Z"
+        ] * 3
 
 
 class TestPlanWindowInHoChiMinhTime:
