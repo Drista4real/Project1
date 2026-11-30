@@ -794,3 +794,67 @@ class TestWalletChipsCanBeToldApart:
         labels = [option["label"] for option in choice["questions"][0]["options"]]
         assert len(set(labels)) == 2
         assert labels[0].endswith("(mã ví 7)") and labels[1].endswith("(mã ví 8)")
+
+
+class TestTheDatabaseCutMatchesTheEngine:
+    """The figures tests/backend-e2e/sql/confirm_budget_plan_proposal_test.sql
+    expects from confirm_budget_plan_proposal, cut here by the engine: the
+    README example on day 5 of 30 with groups food 60,000 / lifestyle 25,000
+    / transport 15,000. If the engine changes, that SQL file must too."""
+
+    @staticmethod
+    def _cut(needs_limit: str):
+        from app.domain.budget_plan import PlanTotals, propose_rebalance
+
+        groups = tuple(
+            PlanGroup(
+                group_key=key,
+                pillar=pillar,
+                daily_amount=Decimal(amount),
+                total_amount=Decimal(amount) * 30,
+            )
+            for key, pillar, amount in (
+                ("food", "needs", "60000"),
+                ("lifestyle", "wants", "25000"),
+                ("transport", "needs", "15000"),
+            )
+        )
+        capacity = {
+            pillar: EnvelopeCapacity(pillar=pillar)
+            for pillar in ("needs", "wants", "culture", "unexpected")
+        }
+        capacity["needs"].category_limit_total = Decimal(needs_limit)
+        return propose_rebalance(
+            totals=PlanTotals(
+                spendable_budget=Decimal("3000000"),
+                daily_allowance=Decimal("100000"),
+                survival_floor=Decimal("10000"),
+                groups=groups,
+            ),
+            duration_days=30,
+            current_day=5,
+            purchase_amount=Decimal("1500000"),
+            remaining_budget=Decimal("2600000"),
+            capacity=capacity,
+        )
+
+    def test_the_sql_fixture_is_the_engine_s_cut(self):
+        proposal = self._cut("0")
+
+        amounts = {
+            item.group_key: str(item.daily_amount) for item in proposal.allocations
+        }
+        assert amounts == {
+            "food": "33846.15",
+            "lifestyle": "0.00",
+            "transport": "8461.54",
+        }
+        assert str(proposal.daily_allowance_after) == "42307.69"
+        assert str(proposal.unallocated_amount) == "0.06"
+        assert len(proposal.warnings) == 1
+
+    def test_the_sql_envelope_case_is_infeasible_for_the_engine(self):
+        from app.domain.budget_plan import RebalanceInfeasible
+
+        with pytest.raises(RebalanceInfeasible):
+            self._cut("1800000")
