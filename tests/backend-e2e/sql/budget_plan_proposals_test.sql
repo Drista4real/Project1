@@ -492,6 +492,8 @@ VALUES ('cccccccc-0000-4000-8000-000000000001', 'backfill-check@example.com',
 DELETE FROM public.finance_revisions WHERE user_id = 'cccccccc-0000-4000-8000-000000000001';
 
 \i /migrations/202611290001_budget_plan_proposals.sql
+-- That re-run puts back the old proposal function; the later body replaces it.
+\i /migrations/202611300001_proposal_source_wallet.sql
 
 DO $$
 BEGIN

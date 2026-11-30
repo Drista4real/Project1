@@ -18,6 +18,8 @@ from decimal import Decimal, InvalidOperation
 from app.application.chat_tools import ToolRegistry
 from app.domain.budget_plan import BudgetPlanCreateInput, GroupRatios
 from app.domain.chat import (
+    CHOICE_TOOLS,
+    WALLET_TOOLS,
     BudgetSlots,
     ChatError,
     ChatMessage,
@@ -30,6 +32,7 @@ from app.domain.chat import (
     PlaceSuggestion,
     ToolCall,
     ToolOutcome,
+    wallet_answer,
 )
 from app.domain.transactions import TransactionError
 
@@ -128,7 +131,7 @@ def _question_questions(outcomes: tuple[ToolOutcome, ...]) -> tuple[ChatQuestion
     the user must be told about, not a set of choices to tap.
     """
     for outcome in outcomes:
-        if outcome.name != QUESTION_TOOL or not outcome.ok:
+        if outcome.name not in CHOICE_TOOLS or not outcome.ok:
             continue
         data = outcome.data or {}
         raw_questions = data.get("questions") or []
@@ -171,6 +174,69 @@ def _question_options(outcomes: tuple[ToolOutcome, ...]) -> tuple[str, ...]:
     for question in _question_questions(outcomes):
         labels.extend(option.label for option in question.options)
     return tuple(labels)
+
+
+def _chosen_wallet(history: Sequence[ChatMessage], message: str) -> int | None:
+    """The wallet the user picked from the latest wallet offer of the server.
+
+    A pick is the answer of a wallet chip, or the name of an offered wallet
+    typed by the user when no other offered wallet shares it. A new offer or
+    a confirmed purchase starts a new choice, so a pick serves one purchase.
+    """
+    offered: list = []
+    chosen: int | None = None
+    turns = [(item.sender, item.content, item.tool_result) for item in history]
+    for sender, content, result in [*turns, ("user", message, None)]:
+        if sender != "user":
+            if isinstance(result, dict) and isinstance(result.get("wallets"), list):
+                offered = result["wallets"]
+                chosen = None
+            # A confirmed purchase used the pick up; the next one needs its own.
+            if isinstance(result, dict) and result.get("rebalanced") is True:
+                chosen = None
+            continue
+        said = _answers(content)
+        names = [str(wallet.get("name") or "").casefold() for wallet in offered]
+        for wallet, name in zip(offered, names, strict=True):
+            label = str(wallet.get("name") or "")
+            answer = wallet_answer(label, wallet.get("account_id"))
+            by_name = name in said and names.count(name) == 1
+            if by_name or answer.casefold() in said:
+                chosen = wallet.get("account_id")
+    return chosen
+
+
+def _answers(text: str) -> set[str]:
+    """What a user message answers, case-folded.
+
+    The client sends tapped chips as "Trả lời:" followed by numbered lines,
+    several picks of one question joined by " | "; a typed reply is the
+    whole message.
+    """
+    said = {text.strip().casefold()}
+    for line in text.splitlines():
+        line = re.sub(r"^\s*\d+[.)]\s*", "", line)
+        said.update(part.strip().casefold() for part in line.split(" | "))
+    return said - {""}
+
+
+def _with_chosen_wallet(
+    call: ToolCall, history: Sequence[ChatMessage], message: str
+) -> ToolCall:
+    """Keep a wallet id only when it is the one the user picked (ADR 0014).
+
+    The model may guess an id the owner really has; that proves nothing about
+    the user's choice. A guess is dropped, so the tool asks for the wallet.
+    """
+    picked = call.arguments.get("account_id")
+    if call.name not in WALLET_TOOLS or picked is None:
+        return call
+    if str(picked) == str(_chosen_wallet(history, message)):
+        return call
+    logger.info("Dropped a wallet the user did not pick for %s", call.name)
+    arguments = {key: value for key, value in call.arguments.items()
+                 if key != "account_id"}
+    return ToolCall(name=call.name, arguments=arguments)
 
 
 #: The introduction of a batch of questions.
@@ -296,6 +362,7 @@ class ChatService:
                 "Model proposed %d tool calls; only the first one runs", len(calls)
             )
         call = self._with_idempotency_key(call, turn_key)
+        call = _with_chosen_wallet(call, history, message)
         outcome = await self.registry.run(call)
         collected = await self._collect_slots(call, outcome)
         if not outcome.ok:

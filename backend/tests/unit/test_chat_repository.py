@@ -225,3 +225,44 @@ class TestQuestionBatchRestore:
         messages = repository.messages(1, 50)
 
         assert messages[0].questions == ()
+
+
+class TestWalletChipsRestore:
+    """The wallet chips of a budget tool come back with the conversation."""
+
+    def test_the_wallet_chips_are_restored_from_the_tool_trace(self):
+        query = _Query(
+            result=_result(
+                [
+                    {
+                        "id": 7,
+                        "session_id": 1,
+                        "sender": "assistant",
+                        "content": "Bạn chọn ví nhé",
+                        "tool_name": "confirm_and_rebalance_budget",
+                        "tool_result": {
+                            "needs_account": True,
+                            "questions": [
+                                {
+                                    "question": "Bạn trả bằng ví nào?",
+                                    "multi_select": False,
+                                    "options": [
+                                        {
+                                            "label": "Tiền mặt",
+                                            "answer": "Dùng ví Tiền mặt (mã ví 7)",
+                                        }
+                                    ],
+                                }
+                            ],
+                        },
+                    }
+                ]
+            )
+        )
+        repository = SupabaseChatRepository(_Client([query]), "user-1")
+
+        messages = repository.messages(1, 50)
+
+        (question,) = messages[0].questions
+        assert question.options[0].answer == "Dùng ví Tiền mặt (mã ví 7)"
+        assert messages[0].options == ("Tiền mặt",)

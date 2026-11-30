@@ -374,6 +374,29 @@ class SupabaseBudgetPlanRepository:
             raise TransactionError(503, FINANCE_REVISION_UNAVAILABLE) from error
         return int(result.data[0]["revision"]) if result.data else 0
 
+    def wallet(self, account_id: int) -> dict | None:
+        """The owner's wallet, or None when it is not theirs."""
+        result = (
+            self.client.table("accounts")
+            .select("id, name, is_archived")
+            .eq("user_id", self.user_id)
+            .eq("id", account_id)
+            .execute()
+        )
+        return result.data[0] if result.data else None
+
+    def wallets(self) -> list[dict]:
+        """The owner's wallets in use, oldest first."""
+        result = (
+            self.client.table("accounts")
+            .select("id, name")
+            .eq("user_id", self.user_id)
+            .eq("is_archived", False)
+            .order("id")
+            .execute()
+        )
+        return list(result.data or [])
+
     def create_proposal(self, draft: ProposalDraft) -> StoredProposal:
         """Store a proposal through the function that checks its bindings.
 

@@ -434,6 +434,14 @@ class BudgetPlanRepository(Protocol):
 
     def create_proposal(self, draft: ProposalDraft) -> StoredProposal: ...
 
+    def wallet(self, account_id: int) -> dict | None:
+        """The owner's wallet (id, name, is_archived), or None when not theirs."""
+        ...
+
+    def wallets(self) -> list[dict]:
+        """The owner's wallets in use (id, name), oldest first."""
+        ...
+
 
 class RemainingBalanceSource(Protocol):
     """Provides the money left on a given plan day, or `None` when unknown."""

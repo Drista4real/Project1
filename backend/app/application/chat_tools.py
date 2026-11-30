@@ -135,6 +135,8 @@ class ConfirmRebalanceArgs(BaseModel):
         default=Decimal("0"), ge=0, max_digits=15, decimal_places=2
     )
     group_key: GroupKey = "lifestyle"
+    #: The source wallet of the purchase, from a choice the server offered.
+    account_id: int | None = Field(default=None, gt=0)
     description: str | None = Field(default=None, max_length=2000)
     idempotency_key: str | None = Field(default=None, min_length=36, max_length=36)
 
@@ -545,6 +547,7 @@ def rebalance_request(
         purchase_amount=arguments.purchase_amount,
         allocations=tuple(allocations),
         idempotency_key=idempotency_key,
+        account_id=arguments.account_id,
         description=arguments.description,
     )
 

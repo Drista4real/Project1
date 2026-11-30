@@ -81,6 +81,16 @@ ENVELOPE_LIMIT_MESSAGE = (
 #: Why nothing is computed when the plan's data kept changing while read.
 UNSTABLE_DATA_MESSAGE = "Dữ liệu chi tiêu đang thay đổi, hãy thử lại sau giây lát."
 
+#: Why a purchase is refused: the wallet is not the owner's or is archived.
+WALLET_UNAVAILABLE_MESSAGE = "Ví không khả dụng, hãy chọn ví khác."
+
+
+def require_usable_wallet(repository: BudgetPlanRepository, account_id: int) -> None:
+    """Refuse a wallet that is not the owner's or is archived (ADR 0014)."""
+    wallet = repository.wallet(account_id)
+    if wallet is None or wallet.get("is_archived"):
+        raise TransactionError(422, WALLET_UNAVAILABLE_MESSAGE)
+
 #: Reads of one result's inputs before it is refused because writes kept
 #: landing between them.
 STABLE_READS = 3
@@ -364,14 +374,17 @@ class BudgetPlanService:
         ``source_revision`` is read by the caller before any input. The
         inputs are read again while it moves, and the database refuses the
         proposal when a write committed since raised it. An infeasible
-        review stores nothing: there is no option to apply or cancel.
+        review stores nothing: there is no option to apply or cancel, and
+        neither does a review without a wallet, which a purchase needs.
         """
+        if account_id is not None:
+            require_usable_wallet(self.repository, account_id)
         review, revision = read_stably(
             self.repository.finance_revision,
             lambda: self._review(plan_id, purchase_amount),
             first=source_revision,
         )
-        if review.proposal is None:
+        if review.proposal is None or account_id is None:
             return review, None
         today = self.today()
         fingerprint = _sha256(

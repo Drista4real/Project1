@@ -63,6 +63,24 @@ class _Repository:
         self.capacity = capacity
         self.calls: list[str] = []
         self.drafts: list[ProposalDraft] = []
+        #: The owner's wallets; another user's wallet is simply not here.
+        self.owned_wallets = {
+            7: {"id": 7, "name": "Tiền mặt", "is_archived": False},
+            8: {"id": 8, "name": "Ví cũ", "is_archived": True},
+            9: {"id": 9, "name": "Ngân hàng", "is_archived": False},
+        }
+
+    def wallet(self, account_id: int) -> dict | None:
+        self.calls.append("wallet")
+        return self.owned_wallets.get(account_id)
+
+    def wallets(self) -> list[dict]:
+        self.calls.append("wallets")
+        return [
+            {"id": item["id"], "name": item["name"]}
+            for item in self.owned_wallets.values()
+            if not item["is_archived"]
+        ]
 
     def list_plans(self, active_only, limit, offset, today=None) -> dict:
         self.calls.append("list_plans")
@@ -126,13 +144,14 @@ def _service(remaining: str | None, capacity=None):
     return service, repository
 
 
-def _propose(service: BudgetPlanService, price: str):
+def _propose(service: BudgetPlanService, price: str, account_id: int | None = 7):
     return service.create_proposal(
         3,
         Decimal(price),
         source_revision=17,
         group_key="lifestyle",
         description="Tai nghe",
+        account_id=account_id,
     )
 
 
@@ -328,7 +347,12 @@ class TestTheRegisteredTool:
         outcome = await tools.run(
             ToolCall(
                 name="propose_rebalance",
-                arguments={"plan_id": 3, "item_name": "Tai nghe", "price": "100000"},
+                arguments={
+                    "plan_id": 3,
+                    "item_name": "Tai nghe",
+                    "price": "100000",
+                    "account_id": 7,
+                },
             )
         )
 
@@ -446,7 +470,12 @@ async def _run_in(world: _World, monkeypatch):
     return await tools.run(
         ToolCall(
             name="propose_rebalance",
-            arguments={"plan_id": 3, "item_name": "Tai nghe", "price": "100000"},
+            arguments={
+                "plan_id": 3,
+                "item_name": "Tai nghe",
+                "price": "100000",
+                "account_id": 7,
+            },
         )
     )
 
@@ -475,3 +504,293 @@ class TestTheRevisionIsReadBeforeTheMoment:
         assert outcome.ok is False or world.e_counted_the_write
         if not outcome.ok:
             assert "Dữ liệu tài chính đã thay đổi" in outcome.error
+
+
+def _tools(monkeypatch, repository: _Repository):
+    """The registry bound to one owner's fakes at 10:00 on 2026-11-05 in Vietnam."""
+    import app.infrastructure.repositories.plan_balance as plan_balance
+
+    monkeypatch.setattr(
+        chat_tools, "SupabaseBudgetPlanRepository", lambda *a, **k: repository
+    )
+    monkeypatch.setattr(
+        plan_balance,
+        "SupabasePlanBalanceSource",
+        lambda *a, **k: _Balance(Decimal("4000000"), repository.calls),
+    )
+    monkeypatch.setattr(
+        chat_tools,
+        "current_moment",
+        lambda: datetime(2026, 11, 5, 3, 0, tzinfo=UTC),
+        raising=False,
+    )
+    return chat_tools.build_tool_registry(client=None, user_id="u", places=Mock())
+
+
+def _propose_call(**extra) -> ToolCall:
+    return ToolCall(
+        name="propose_rebalance",
+        arguments={"plan_id": 3, "item_name": "Tai nghe", "price": "100000", **extra},
+    )
+
+
+class TestTheSourceWalletOfAProposal:
+    def test_the_draft_stores_the_chosen_wallet(self):
+        service, repository = _service("4000000")
+
+        _propose(service, "100000", account_id=9)
+
+        assert repository.drafts[0].account_id == 9
+
+    def test_without_a_wallet_the_review_is_answered_and_nothing_is_stored(self):
+        service, repository = _service("4000000")
+
+        review, stored = _propose(service, "100000", account_id=None)
+
+        assert review.proposal is not None
+        assert stored is None
+        assert "create_proposal" not in repository.calls
+
+    @pytest.mark.parametrize("account_id", [8, 99], ids=["archived", "not-owned"])
+    def test_an_unusable_wallet_is_refused_before_any_read(self, account_id):
+        service, repository = _service("4000000")
+
+        with pytest.raises(TransactionError) as error:
+            _propose(service, "100000", account_id=account_id)
+
+        assert error.value.status == 422
+        assert repository.calls == ["wallet"]
+        assert repository.drafts == []
+
+
+class TestTheToolOffersTheOwnersWallets:
+    @pytest.mark.asyncio
+    async def test_without_a_wallet_the_server_offers_wallet_chips(self, monkeypatch):
+        repository = _Repository()
+        tools = _tools(monkeypatch, repository)
+
+        outcome = await tools.run(_propose_call())
+
+        assert outcome.ok, outcome.error
+        assert repository.drafts == []
+        assert outcome.data["needs_account"] is True
+        assert outcome.data["proposal_id"] is None
+        assert outcome.data["chips"] == []
+        # The figures of the review are still there for the reply.
+        assert outcome.data["after"]["groups"] == {"lifestyle": "780000.00"}
+        (question,) = outcome.data["questions"]
+        assert question["multi_select"] is False
+        assert [option["label"] for option in question["options"]] == [
+            "Tiền mặt",
+            "Ngân hàng",
+        ]
+        assert [option["answer"] for option in question["options"]] == [
+            "Dùng ví Tiền mặt (mã ví 7)",
+            "Dùng ví Ngân hàng (mã ví 9)",
+        ]
+        assert outcome.data["wallets"] == [
+            {"account_id": 7, "name": "Tiền mặt"},
+            {"account_id": 9, "name": "Ngân hàng"},
+        ]
+
+    @pytest.mark.asyncio
+    async def test_more_wallets_than_chips_are_all_listed(self, monkeypatch):
+        repository = _Repository()
+        repository.owned_wallets = {
+            index: {"id": index, "name": f"Ví {index}", "is_archived": False}
+            for index in range(1, 8)
+        }
+        tools = _tools(monkeypatch, repository)
+
+        outcome = await tools.run(_propose_call())
+
+        (question,) = outcome.data["questions"]
+        assert len(question["options"]) == 5
+        assert [item["account_id"] for item in outcome.data["wallets"]] == list(
+            range(1, 8)
+        )
+
+    @pytest.mark.asyncio
+    async def test_an_owner_without_a_usable_wallet_gets_no_chip(self, monkeypatch):
+        repository = _Repository()
+        repository.owned_wallets = {8: {"id": 8, "name": "Ví cũ", "is_archived": True}}
+        tools = _tools(monkeypatch, repository)
+
+        outcome = await tools.run(_propose_call())
+
+        assert outcome.data["needs_account"] is True
+        assert outcome.data["questions"] == []
+        assert outcome.data["wallets"] == []
+
+    @pytest.mark.asyncio
+    async def test_an_infeasible_purchase_asks_for_no_wallet(self, monkeypatch):
+        repository = _Repository()
+        tools = _tools(monkeypatch, repository)
+
+        outcome = await tools.run(_propose_call(price="9000000"))
+
+        assert outcome.ok, outcome.error
+        assert outcome.data["infeasible_reason"]
+        assert outcome.data["needs_account"] is False
+        assert "wallets" not in repository.calls
+
+    @pytest.mark.asyncio
+    async def test_a_wallet_the_model_made_up_is_refused(self, monkeypatch):
+        repository = _Repository()
+        tools = _tools(monkeypatch, repository)
+
+        outcome = await tools.run(_propose_call(account_id=99))
+
+        assert not outcome.ok
+        assert repository.drafts == []
+
+
+class _ConfirmRepository(_Repository):
+    """Records the rebalance the confirm tool would send to the RPC."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.requests = []
+
+    def rebalance(self, request):
+        from app.domain.budget_plan import RebalanceResult
+
+        self.calls.append("rebalance")
+        self.requests.append(request)
+        return RebalanceResult(
+            plan_id=request.plan_id,
+            plan_version=self.plan.plan_version + 1,
+            rebalanced=True,
+            before={},
+            after={},
+            daily_allowance_before=Decimal("800000"),
+            daily_allowance_after=Decimal("780000"),
+            survival_floor=Decimal("200000"),
+        )
+
+
+def _confirm_call(**extra) -> ToolCall:
+    return ToolCall(
+        name="confirm_and_rebalance_budget",
+        arguments={
+            "plan_id": 3,
+            "expected_version": 4,
+            "current_day": 3,
+            "purchase_amount": "100000",
+            "description": "Tai nghe",
+            "idempotency_key": "00000000-0000-4000-8000-0000000000aa",
+            **extra,
+        },
+    )
+
+
+class TestTheConfirmToolNeedsTheSourceWallet:
+    @pytest.mark.asyncio
+    async def test_the_chosen_wallet_reaches_the_rpc(self, monkeypatch):
+        repository = _ConfirmRepository()
+        tools = _tools(monkeypatch, repository)
+
+        outcome = await tools.run(_confirm_call(account_id=9))
+
+        assert outcome.ok, outcome.error
+        assert repository.requests[0].account_id == 9
+
+    @pytest.mark.asyncio
+    async def test_without_a_wallet_it_offers_chips_and_writes_nothing(
+        self, monkeypatch
+    ):
+        repository = _ConfirmRepository()
+        tools = _tools(monkeypatch, repository)
+
+        outcome = await tools.run(_confirm_call())
+
+        assert outcome.ok, outcome.error
+        assert "rebalance" not in repository.calls
+        assert outcome.data["needs_account"] is True
+        (question,) = outcome.data["questions"]
+        assert [option["label"] for option in question["options"]] == [
+            "Tiền mặt",
+            "Ngân hàng",
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("account_id", [8, 99], ids=["archived", "not-owned"])
+    async def test_an_unusable_wallet_never_reaches_the_rpc(
+        self, monkeypatch, account_id
+    ):
+        repository = _ConfirmRepository()
+        tools = _tools(monkeypatch, repository)
+
+        outcome = await tools.run(_confirm_call(account_id=account_id))
+
+        assert not outcome.ok
+        assert outcome.error == "Ví không khả dụng, hãy chọn ví khác."
+        assert "rebalance" not in repository.calls
+
+    @pytest.mark.asyncio
+    async def test_no_purchase_needs_no_wallet(self, monkeypatch):
+        repository = _ConfirmRepository()
+        tools = _tools(monkeypatch, repository)
+
+        outcome = await tools.run(_confirm_call(purchase_amount="0"))
+
+        assert outcome.ok, outcome.error
+        assert "wallet" not in repository.calls
+        assert repository.requests[0].account_id is None
+
+
+class TestOnlyALiveProposalHasChips:
+    @pytest.mark.parametrize("status", ["CANCELLED", "EXPIRED", "APPLIED"])
+    def test_a_proposal_that_is_not_active_offers_nothing_to_apply(self, status):
+        service, _ = _service("4000000")
+        review, stored = _propose(service, "100000")
+
+        payload = chat_tools.proposal_payload(
+            review, stored.model_copy(update={"status": status})
+        )
+
+        assert payload["proposal_status"] == status
+        assert payload["chips"] == []
+
+
+class TestWalletChipsCanBeToldApart:
+    def test_wallets_sharing_a_name_show_their_id(self):
+        choice = chat_tools.wallet_choice(
+            [
+                {"id": 7, "name": "Tiền mặt"},
+                {"id": 8, "name": "Tiền mặt"},
+                {"id": 9, "name": "Ngân hàng"},
+            ]
+        )
+
+        (question,) = choice["questions"]
+        assert [option["label"] for option in question["options"]] == [
+            "Tiền mặt (mã ví 7)",
+            "Tiền mặt (mã ví 8)",
+            "Ngân hàng",
+        ]
+
+    def test_a_long_wallet_name_still_fits_a_chip(self):
+        from app.domain.chat import ChatQuestionOption
+
+        long_name = "Ví " + "a" * 300
+        choice = chat_tools.wallet_choice(
+            [{"id": 7, "name": long_name}, {"id": 8, "name": long_name}]
+        )
+
+        options = choice["questions"][0]["options"]
+        for option in options:
+            assert len(option["label"]) <= 200
+            ChatQuestionOption.model_validate(option)
+        assert options[0]["label"].endswith("(mã ví 7)")
+        assert options[0]["answer"] == f"Dùng ví {long_name} (mã ví 7)"
+
+    def test_names_cut_to_the_same_label_show_their_id(self):
+        prefix = "Ví " + "b" * 250
+        choice = chat_tools.wallet_choice(
+            [{"id": 7, "name": prefix + " một"}, {"id": 8, "name": prefix + " hai"}]
+        )
+
+        labels = [option["label"] for option in choice["questions"][0]["options"]]
+        assert len(set(labels)) == 2
+        assert labels[0].endswith("(mã ví 7)") and labels[1].endswith("(mã ví 8)")

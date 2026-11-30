@@ -99,6 +99,10 @@
 - **Proposal option**: one choice of a proposal, named by a stable
   `option_id` (`APPLY`, `APPLY_BELOW_FLOOR`, `CANCEL`); with the proposal id
   it names exactly what the user tapped.
+- **Source wallet**: the owner's wallet, not archived, that pays for a
+  purchase. A purchase proposal stores it, and a new proposal with another
+  wallet voids the earlier ones of the plan. The server offers the wallets as
+  chips; an archived wallet is refused (ADR 0014).
 - **Plan screen**: the screen that shows a budget plan: the daily allowance, the
   survival floor, the split across the four pillars and the planning groups, and
   the day-by-day projection. It renders the engine's figures and computes none
