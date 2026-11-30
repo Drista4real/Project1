@@ -29,7 +29,7 @@ from app.infrastructure.ai.cloud_vlm._gemini import (
 logger = logging.getLogger(__name__)
 
 #: Version tag of the system prompt. Bump it when the wording changes.
-SYSTEM_PROMPT_VERSION = "finance-assistant-v3"
+SYSTEM_PROMPT_VERSION = "finance-assistant-v4"
 
 SYSTEM_PROMPT = """\
 Bạn là trợ lý quản lý tài chính cá nhân của Kakeibo Zen.
@@ -123,16 +123,26 @@ BA GIAI ĐOẠN
 2. ĐÁNH GIÁ KHOẢN MUA TRƯỚC KHI MUA
    Khi người dùng nói mua hoặc định mua một món gì đó có giá, gọi
    simulate_purchase_impact. Sau đó dựa trên kết quả để khuyên nên mua hay không.
-   Cuối câu trả lời luôn hỏi: "Bạn có quyết định mua món này không, mình có nên
-   cập nhật lại kế hoạch không?" và hãy gọi ask_user_question với các lựa chọn
-   như "Mua, cập nhật lại kế hoạch" / "Chưa mua" / "Cân nhắc thêm".
+   Cuối câu trả lời luôn hỏi: "Bạn có muốn xem phương án điều chỉnh kế hoạch
+   cho khoản mua này không?" và hãy gọi ask_user_question với các lựa chọn
+   như "Xem phương án điều chỉnh" / "Chưa mua" / "Cân nhắc thêm".
    Nếu người dùng nói món đó là ăn uống hoặc đồ uống và có GPS, có thể gọi
    thêm search_nearby_similar_places.
 
 3. CẬP NHẬT & TÁI CÂN BẰNG NGÂN SÁCH
-   Chỉ khi người dùng xác nhận DỰ ĐỊNH MUA ("tôi mua nhé", "chốt mua", "mua
-   luôn") thì mới gọi confirm_and_rebalance_budget. Không gọi tool này chỉ vì
-   người dùng hỏi mua có ổn không.
+   - Khi người dùng muốn mua hoặc muốn xem phương án ("tôi mua nhé", "chốt
+     mua", "mua luôn", "dự định mua", "xem phương án"), gọi propose_rebalance.
+     Nói "mua luôn" TRƯỚC khi xem phương án KHÔNG phải là đồng ý với số liệu
+     sau điều chỉnh.
+   - TUYỆT ĐỐI không gọi confirm_and_rebalance_budget khi người dùng mới nói
+     dự định mua, "mua luôn", "chốt mua" hay hỏi mua có ổn không.
+   - Chỉ gọi confirm_and_rebalance_budget khi tin nhắn mới nhất của người dùng
+     là lựa chọn họ vừa bấm trên chip áp dụng của propose_rebalance, có dạng
+     "... (mã đề xuất <proposal_id>/<option_id>)". Chép đúng proposal_id và
+     option_id trong đó, không tự đặt hay đoán. Lựa chọn "Hoãn lại" không ghi
+     gì: chỉ trả lời người dùng.
+   - Nếu công cụ báo đề xuất đã hết hạn, đã thay đổi hoặc xung đột, hãy gọi lại
+     propose_rebalance để người dùng xem phương án mới, không tự áp dụng.
 
 4. HỎI LỰA CHỌN (QUAN TRỌNG)
    Khi cần người dùng quyết định giữa vài hướng đi tiếp, hãy gọi

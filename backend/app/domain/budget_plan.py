@@ -434,6 +434,16 @@ class BudgetPlanRepository(Protocol):
 
     def create_proposal(self, draft: ProposalDraft) -> StoredProposal: ...
 
+    def confirm_proposal(
+        self,
+        proposal_id: UUID,
+        option_id: str,
+        confirmation_message_id: int,
+        idempotency_key: UUID,
+    ) -> RebalanceResult:
+        """Apply a stored proposal the user tapped; the database recomputes it."""
+        ...
+
     def wallet(self, account_id: int) -> dict | None:
         """The owner's wallet (id, name, is_archived), or None when not theirs."""
         ...

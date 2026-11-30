@@ -19,7 +19,7 @@ The registry enforces the rules of `docs/DYNAMIC_BUDGET_SPEC.md` section 10:
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -31,11 +31,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.domain.budget_plan import (
-    GroupKey,
-    PlanAllocation,
-    RebalanceRequest,
-)
+from app.domain.budget_plan import GroupKey, PlanAllocation
 from app.domain.chat import (
     MAX_QUESTION_OPTIONS,
     MAX_QUESTIONS_PER_BATCH,
@@ -124,21 +120,28 @@ class SearchNearbySimilarPlacesArgs(BaseModel):
 
 
 class ConfirmRebalanceArgs(BaseModel):
-    """Arguments for `confirm_and_rebalance_budget`."""
+    """Arguments for `confirm_and_rebalance_budget` (ADR 0015).
+
+    Only a stored proposal and the option the user tapped: no price, wallet
+    or allocation, which the database reads and recomputes itself. The
+    server, never the model, fills the message that carries the tap and the
+    key.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    plan_id: int = Field(gt=0)
-    expected_version: int = Field(ge=1)
-    current_day: int = Field(ge=1)
-    purchase_amount: Decimal = Field(
-        default=Decimal("0"), ge=0, max_digits=15, decimal_places=2
-    )
-    group_key: GroupKey = "lifestyle"
-    #: The source wallet of the purchase, from a choice the server offered.
-    account_id: int | None = Field(default=None, gt=0)
-    description: str | None = Field(default=None, max_length=2000)
+    proposal_id: str = Field(min_length=36, max_length=36)
+    #: Only an apply option: postponing writes nothing.
+    option_id: Literal["APPLY", "APPLY_BELOW_FLOOR"]
+    confirmation_message_id: int | None = Field(default=None, gt=0)
     idempotency_key: str | None = Field(default=None, min_length=36, max_length=36)
+
+    @field_validator("proposal_id")
+    @classmethod
+    def validate_proposal_id(cls, value: str) -> str:
+        """A proposal id is a UUID the tool result gave."""
+        UUID(value)
+        return value
 
 
 class QuestionOptionArgs(BaseModel):
@@ -532,24 +535,6 @@ def allocation_payload(allocations: Sequence[PlanAllocation]) -> list[dict]:
         }
         for item in allocations
     ]
-
-
-def rebalance_request(
-    arguments: ConfirmRebalanceArgs,
-    allocations: Sequence[PlanAllocation],
-    idempotency_key: UUID,
-) -> RebalanceRequest:
-    """Build the rebalance request the service expects."""
-    return RebalanceRequest(
-        plan_id=arguments.plan_id,
-        expected_version=arguments.expected_version,
-        current_day=arguments.current_day,
-        purchase_amount=arguments.purchase_amount,
-        allocations=tuple(allocations),
-        idempotency_key=idempotency_key,
-        account_id=arguments.account_id,
-        description=arguments.description,
-    )
 
 
 def tool_arguments(arguments: Any) -> dict:

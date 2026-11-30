@@ -99,6 +99,15 @@
 - **Proposal option**: one choice of a proposal, named by a stable
   `option_id` (`APPLY`, `APPLY_BELOW_FLOOR`, `CANCEL`); with the proposal id
   it names exactly what the user tapped.
+- **Tap evidence**: the user's own chat message, written after the proposal,
+  that carries the token `(mã đề xuất <proposal_id>/<option_id>)` of the chip
+  they tapped. The server, never the model, names it, and confirming a
+  proposal without it writes nothing (ADR 0015).
+- **Proposal claim**: the shared check every RPC that applies a proposal runs
+  first: lock the plan, the finance revision and the proposal, replay a used
+  key, then refuse with `PT409` a proposal that is not `ACTIVE`, is past its
+  expiry or its day, or was read at another plan version or revision
+  (ADR 0015).
 - **Source wallet**: the owner's wallet, not archived, that pays for a
   purchase. A purchase proposal stores it, and a new proposal with another
   wallet voids the earlier ones of the plan. The server offers the wallets as

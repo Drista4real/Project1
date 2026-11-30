@@ -9,7 +9,6 @@ import itertools
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import Mock
-from uuid import uuid4
 
 import pytest
 
@@ -548,16 +547,6 @@ class TestOneMomentPerRequest:
                 "simulate_purchase_impact",
                 {"plan_id": 3, "current_day": 3, "item_name": "Tai", "price": "1"},
             ),
-            (
-                "confirm_and_rebalance_budget",
-                {
-                    "plan_id": 3,
-                    "expected_version": 1,
-                    "current_day": 3,
-                    "purchase_amount": "1",
-                    "idempotency_key": str(uuid4()),
-                },
-            ),
         ],
     )
     async def test_the_chat_tools_share_one_moment(self, monkeypatch, tool, arguments):
@@ -632,58 +621,6 @@ class TestChatToolsUseTheCurrentPlan:
         assert "hiện hành" in outcome.error
 
     @pytest.mark.asyncio
-    async def test_the_rebalance_tool_refuses_an_expired_plan(self, registry):
-        tools, repository = registry
-
-        outcome = await tools.run(
-            ToolCall(
-                name="confirm_and_rebalance_budget",
-                arguments={
-                    "plan_id": 1,
-                    "expected_version": 1,
-                    "current_day": 1,
-                    "purchase_amount": "100000",
-                    "idempotency_key": str(uuid4()),
-                },
-            )
-        )
-
-        assert not outcome.ok
-        assert "hiện hành" in outcome.error
-        assert repository.plans[1].status == "EXPIRED"
-        assert repository.rebalanced == []
-
-    @pytest.mark.asyncio
-    async def test_the_rebalance_tool_proposes_from_the_shared_adapter(
-        self, registry, monkeypatch
-    ):
-        import app.infrastructure.repositories.plan_balance as plan_balance
-
-        tools, repository = registry
-        balance = _Balance(None)
-        monkeypatch.setattr(
-            plan_balance, "SupabasePlanBalanceSource", lambda *a, **k: balance
-        )
-
-        outcome = await tools.run(
-            ToolCall(
-                name="confirm_and_rebalance_budget",
-                arguments={
-                    "plan_id": 3,
-                    "expected_version": 1,
-                    "current_day": 3,
-                    "purchase_amount": "100000",
-                    "idempotency_key": str(uuid4()),
-                },
-            )
-        )
-
-        assert balance.calls == [(3, 3)]
-        assert outcome.error_code == "INSUFFICIENT_DATA"
-        assert "Chưa đủ dữ liệu" in outcome.error
-        assert repository.rebalanced == []
-
-    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         ("price", "expensive"),
         # Plan 3: 10% of B_spendable 5,600,000 is 560,000, below 3 x 800,000.
@@ -719,161 +656,3 @@ class TestChatToolsUseTheCurrentPlan:
         assert trace["remaining_balance"] == "4000000"
         assert trace["remaining_days"] == 5
         assert trace["source_revision"] is None
-
-
-class _MovingRevision(_Repository):
-    """A store where a write lands right after each of the first reads of
-    the finance revision; the confirmed rebalance is recorded, not refused."""
-
-    def __init__(self, plans: list[BudgetPlan], moves: int) -> None:
-        super().__init__(plans)
-        self.moves = moves
-        self.revision = 0
-        self.revision_reads = 0
-
-    def finance_revision(self) -> int:
-        self.revision_reads += 1
-        value = self.revision
-        if self.moves:
-            self.moves -= 1
-            self.revision += 1
-        return value
-
-    def rebalance(self, request):
-        from app.domain.budget_plan import RebalanceResult
-
-        self.rebalanced.append(request)
-        return RebalanceResult(
-            plan_id=request.plan_id,
-            plan_version=request.expected_version + 1,
-            rebalanced=True,
-            before={},
-            after={},
-            daily_allowance_before=Decimal("800000"),
-            daily_allowance_after=Decimal("780000"),
-            survival_floor=Decimal("200000"),
-        )
-
-
-class TestTheConfirmToolReadsItsInputsStably:
-    """confirm_and_rebalance_budget proposes through ``propose()``, which reads
-    the finance revision around every input (ADR 0013). Plan 3 is current
-    and on day 3."""
-
-    @staticmethod
-    def _call() -> ToolCall:
-        return ToolCall(
-            name="confirm_and_rebalance_budget",
-            arguments={
-                "plan_id": 3,
-                "expected_version": 1,
-                "current_day": 3,
-                "purchase_amount": "100000",
-                "account_id": 7,
-                "idempotency_key": str(uuid4()),
-            },
-        )
-
-    @pytest.mark.asyncio
-    async def test_a_missing_revision_table_is_a_readable_503(self):
-        import httpx
-        from supabase import ClientOptions, create_client
-
-        from app.infrastructure.repositories.budget_plans import (
-            FINANCE_REVISION_UNAVAILABLE,
-            SupabaseBudgetPlanRepository,
-        )
-
-        requested: list[str] = []
-
-        def handle(request: httpx.Request) -> httpx.Response:
-            requested.append(request.url.path)
-            return httpx.Response(
-                404,
-                json={
-                    "code": "PGRST205",
-                    "message": "Could not find the table 'public.finance_revisions'",
-                    "details": None,
-                    "hint": None,
-                },
-            )
-
-        client = create_client(
-            "https://example.supabase.co",
-            "sb_publishable_example",
-            options=ClientOptions(
-                httpx_client=httpx.Client(transport=httpx.MockTransport(handle))
-            ),
-        )
-        tools = chat_tools.build_tool_registry(
-            client=client, user_id="user-1", places=Mock()
-        )
-
-        outcome = await tools.run(self._call())
-
-        assert not outcome.ok
-        assert outcome.error == FINANCE_REVISION_UNAVAILABLE
-        # The revision is the first read: nothing else is read or written.
-        assert requested == ["/rest/v1/finance_revisions"]
-        # The service error behind it is a 503, the status the API answers.
-        with pytest.raises(TransactionError) as caught:
-            BudgetPlanService(SupabaseBudgetPlanRepository(client, "user-1")).propose(
-                3, 3, Decimal("100000")
-            )
-        assert caught.value.status == 503
-        assert caught.value.message == FINANCE_REVISION_UNAVAILABLE
-
-    @pytest.mark.asyncio
-    async def test_a_write_among_the_reads_is_read_again_before_confirming(
-        self, monkeypatch
-    ):
-        import app.infrastructure.repositories.plan_balance as plan_balance
-
-        repository = _MovingRevision(_owner_plans(local_today()), moves=1)
-        balance = _Balance(Decimal("4000000"))
-        monkeypatch.setattr(
-            chat_tools, "SupabaseBudgetPlanRepository", lambda *a, **k: repository
-        )
-        monkeypatch.setattr(
-            plan_balance, "SupabasePlanBalanceSource", lambda *a, **k: balance
-        )
-        tools = chat_tools.build_tool_registry(
-            client=None, user_id="user-1", places=Mock()
-        )
-
-        outcome = await tools.run(self._call())
-
-        assert outcome.ok, outcome.error
-        # The first read moved: E is read twice, the revision four times, and
-        # the rebalance is written once, from the second read.
-        assert balance.calls == [(3, 3), (3, 3)]
-        assert repository.revision_reads == 4
-        assert len(repository.rebalanced) == 1
-
-    @pytest.mark.asyncio
-    async def test_writes_on_every_read_are_refused_without_a_rebalance(
-        self, monkeypatch
-    ):
-        import app.infrastructure.repositories.plan_balance as plan_balance
-        from app.application.budget_plan import UNSTABLE_DATA_MESSAGE
-
-        repository = _MovingRevision(_owner_plans(local_today()), moves=100)
-        monkeypatch.setattr(
-            chat_tools, "SupabaseBudgetPlanRepository", lambda *a, **k: repository
-        )
-        monkeypatch.setattr(
-            plan_balance,
-            "SupabasePlanBalanceSource",
-            lambda *a, **k: _Balance(Decimal("4000000")),
-        )
-        tools = chat_tools.build_tool_registry(
-            client=None, user_id="user-1", places=Mock()
-        )
-
-        outcome = await tools.run(self._call())
-
-        assert not outcome.ok
-        assert outcome.error_code == "INSUFFICIENT_DATA"
-        assert outcome.error == UNSTABLE_DATA_MESSAGE
-        assert repository.revision_reads == 6
-        assert repository.rebalanced == []

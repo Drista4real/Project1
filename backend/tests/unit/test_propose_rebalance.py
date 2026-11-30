@@ -226,6 +226,23 @@ class TestTheResult:
             payload["proposal_id"]
         }
 
+    def test_the_apply_chip_answers_with_the_token_the_database_checks(self):
+        service, _ = _service("4000000")
+
+        payload = chat_tools.proposal_payload(*_propose(service, "100000"))
+
+        apply, cancel = payload["chips"]
+        token = f"(mã đề xuất {payload['proposal_id']}/APPLY)"
+        assert apply["answer"] == f"{apply['label']} {token}"
+        # Postponing applies nothing, so its answer is no evidence.
+        assert payload["proposal_id"] not in cancel["answer"]
+        # The client renders the chips as one question and sends the answer.
+        (question,) = payload["questions"]
+        assert [option["answer"] for option in question["options"]] == [
+            apply["answer"],
+            cancel["answer"],
+        ]
+
     def test_money_left_over_is_reported_as_unallocated(self):
         # A = 4,400,000 carries 800,000 a day for 5 days with 400,000 to spare.
         service, _ = _service("4500000")
@@ -646,20 +663,24 @@ class TestTheToolOffersTheOwnersWallets:
 
 
 class _ConfirmRepository(_Repository):
-    """Records the rebalance the confirm tool would send to the RPC."""
+    """Records what the confirm tool sends to the confirming RPC."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.requests = []
+        self.confirmations: list[tuple] = []
 
-    def rebalance(self, request):
+    def confirm_proposal(
+        self, proposal_id, option_id, confirmation_message_id, idempotency_key
+    ):
         from app.domain.budget_plan import RebalanceResult
 
-        self.calls.append("rebalance")
-        self.requests.append(request)
+        self.calls.append("confirm_proposal")
+        self.confirmations.append(
+            (proposal_id, option_id, confirmation_message_id, idempotency_key)
+        )
         return RebalanceResult(
-            plan_id=request.plan_id,
-            plan_version=self.plan.plan_version + 1,
+            plan_id=3,
+            plan_version=5,
             rebalanced=True,
             before={},
             after={},
@@ -669,74 +690,143 @@ class _ConfirmRepository(_Repository):
         )
 
 
+_STORED = "00000000-0000-4000-8000-000000000003"
+_KEY = "00000000-0000-4000-8000-0000000000aa"
+
+
 def _confirm_call(**extra) -> ToolCall:
+    arguments = {
+        "proposal_id": _STORED,
+        "option_id": "APPLY",
+        "confirmation_message_id": 41,
+        "idempotency_key": _KEY,
+        **extra,
+    }
     return ToolCall(
         name="confirm_and_rebalance_budget",
-        arguments={
-            "plan_id": 3,
-            "expected_version": 4,
-            "current_day": 3,
-            "purchase_amount": "100000",
-            "description": "Tai nghe",
-            "idempotency_key": "00000000-0000-4000-8000-0000000000aa",
-            **extra,
-        },
+        arguments={key: value for key, value in arguments.items() if value is not None},
     )
 
 
-class TestTheConfirmToolNeedsTheSourceWallet:
-    @pytest.mark.asyncio
-    async def test_the_chosen_wallet_reaches_the_rpc(self, monkeypatch):
-        repository = _ConfirmRepository()
-        tools = _tools(monkeypatch, repository)
-
-        outcome = await tools.run(_confirm_call(account_id=9))
-
-        assert outcome.ok, outcome.error
-        assert repository.requests[0].account_id == 9
+class TestTheChipsCarryTheTermsTheyApprove:
+    """The caption above the apply chip is written by the server from the
+    review, so a tap approves terms the user saw, whatever the model says."""
 
     @pytest.mark.asyncio
-    async def test_without_a_wallet_it_offers_chips_and_writes_nothing(
+    async def test_the_caption_names_the_price_the_wallet_and_the_cut(
         self, monkeypatch
     ):
+        tools = _tools(monkeypatch, _Repository())
+
+        outcome = await tools.run(_propose_call(account_id=7))
+
+        (question,) = outcome.data["questions"]
+        caption = question["question"]
+        assert "Tai nghe" in caption and "100.000đ" in caption
+        assert "Tiền mặt" in caption
+        assert "nhóm mua sắm, giải trí" in caption
+        assert "800.000đ → 780.000đ" in caption and "5 ngày" in caption
+        assert "sàn" not in caption
+
+    def test_the_caption_shows_the_exact_price(self):
+        service, _ = _service("4000000")
+
+        payload = chat_tools.proposal_payload(*_propose(service, "1500.5"))
+
+        assert "1.500,50đ" in payload["questions"][0]["question"]
+
+    def test_below_the_floor_the_caption_states_the_shortfall(self):
+        service, _ = _service("1000000")
+
+        payload = chat_tools.proposal_payload(
+            *_propose(service, "500000"), item_name="Tai nghe", wallet_name="Ví"
+        )
+
+        (question,) = payload["questions"]
+        assert "dưới sàn sống, thiếu 500.000đ" in question["question"]
+        assert len(question["question"]) <= 500
+
+    def test_the_longest_names_and_amounts_still_fit_with_every_term(self):
+        from types import SimpleNamespace
+
+        from app.domain.chat import ChatQuestion
+
+        largest = Decimal("9999999999999.99")
+        review = SimpleNamespace(
+            plan=SimpleNamespace(groups=[SimpleNamespace(daily_amount=largest)]),
+            below_floor=True,
+            floor_shortfall=largest,
+            purchase_amount=largest,
+            proposal=SimpleNamespace(daily_allowance_after=largest),
+            remaining_days=365,
+        )
+
+        caption = chat_tools.proposal_caption(review, "x" * 200, "y" * 300, "lifestyle")
+
+        assert "thiếu 9.999.999.999.999,99đ" in caption
+        assert "9.999.999.999.999,99đ → 9.999.999.999.999,99đ" in caption
+        assert caption.endswith("365 ngày còn lại. Bạn muốn làm gì với phương án này?")
+        ChatQuestion(question=caption, options=())
+
+
+class TestTheConfirmToolAppliesOnlyAStoredProposal:
+    """The tool names a proposal and an option; the database recomputes and
+    writes everything else (ADR 0015)."""
+
+    @pytest.mark.asyncio
+    async def test_only_the_proposal_and_the_tap_reach_the_rpc(self, monkeypatch):
         repository = _ConfirmRepository()
         tools = _tools(monkeypatch, repository)
 
         outcome = await tools.run(_confirm_call())
 
         assert outcome.ok, outcome.error
-        assert "rebalance" not in repository.calls
-        assert outcome.data["needs_account"] is True
-        (question,) = outcome.data["questions"]
-        assert [option["label"] for option in question["options"]] == [
-            "Tiền mặt",
-            "Ngân hàng",
-        ]
+        assert repository.confirmations == [(UUID(_STORED), "APPLY", 41, UUID(_KEY))]
+        # No plan, E, wallet or revision is read here: the RPC reads them.
+        assert repository.calls == ["confirm_proposal"]
+        assert outcome.data["rebalanced"] is True
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("account_id", [8, 99], ids=["archived", "not-owned"])
-    async def test_an_unusable_wallet_never_reaches_the_rpc(
-        self, monkeypatch, account_id
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("purchase_amount", "100000"),
+            ("allocations", [{"group_key": "food", "daily_amount": "1"}]),
+            ("plan_id", 3),
+            ("account_id", 7),
+            ("group_key", "food"),
+        ],
+    )
+    async def test_a_figure_from_the_model_is_refused(self, monkeypatch, field, value):
+        repository = _ConfirmRepository()
+        tools = _tools(monkeypatch, repository)
+
+        outcome = await tools.run(_confirm_call(**{field: value}))
+
+        assert outcome.error_code == "invalid_arguments"
+        assert repository.calls == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"confirmation_message_id": None},
+            {"idempotency_key": None},
+            {"option_id": "CANCEL"},
+            {"proposal_id": "not-a-proposal-id-but-36-characters!"},
+        ],
+        ids=["no-tap", "no-key", "cancel", "bad-id"],
+    )
+    async def test_without_a_tapped_apply_option_nothing_is_written(
+        self, monkeypatch, changes
     ):
         repository = _ConfirmRepository()
         tools = _tools(monkeypatch, repository)
 
-        outcome = await tools.run(_confirm_call(account_id=account_id))
+        outcome = await tools.run(_confirm_call(**changes))
 
         assert not outcome.ok
-        assert outcome.error == "Ví không khả dụng, hãy chọn ví khác."
-        assert "rebalance" not in repository.calls
-
-    @pytest.mark.asyncio
-    async def test_no_purchase_needs_no_wallet(self, monkeypatch):
-        repository = _ConfirmRepository()
-        tools = _tools(monkeypatch, repository)
-
-        outcome = await tools.run(_confirm_call(purchase_amount="0"))
-
-        assert outcome.ok, outcome.error
-        assert "wallet" not in repository.calls
-        assert repository.requests[0].account_id is None
+        assert repository.calls == []
 
 
 class TestOnlyALiveProposalHasChips:
@@ -751,6 +841,7 @@ class TestOnlyALiveProposalHasChips:
 
         assert payload["proposal_status"] == status
         assert payload["chips"] == []
+        assert payload["questions"] == []
 
 
 class TestWalletChipsCanBeToldApart:
@@ -794,3 +885,67 @@ class TestWalletChipsCanBeToldApart:
         labels = [option["label"] for option in choice["questions"][0]["options"]]
         assert len(set(labels)) == 2
         assert labels[0].endswith("(mã ví 7)") and labels[1].endswith("(mã ví 8)")
+
+
+class TestTheDatabaseCutMatchesTheEngine:
+    """The figures tests/backend-e2e/sql/confirm_budget_plan_proposal_test.sql
+    expects from confirm_budget_plan_proposal, cut here by the engine: the
+    README example on day 5 of 30 with groups food 60,000 / lifestyle 25,000
+    / transport 15,000. If the engine changes, that SQL file must too."""
+
+    @staticmethod
+    def _cut(needs_limit: str):
+        from app.domain.budget_plan import PlanTotals, propose_rebalance
+
+        groups = tuple(
+            PlanGroup(
+                group_key=key,
+                pillar=pillar,
+                daily_amount=Decimal(amount),
+                total_amount=Decimal(amount) * 30,
+            )
+            for key, pillar, amount in (
+                ("food", "needs", "60000"),
+                ("lifestyle", "wants", "25000"),
+                ("transport", "needs", "15000"),
+            )
+        )
+        capacity = {
+            pillar: EnvelopeCapacity(pillar=pillar)
+            for pillar in ("needs", "wants", "culture", "unexpected")
+        }
+        capacity["needs"].category_limit_total = Decimal(needs_limit)
+        return propose_rebalance(
+            totals=PlanTotals(
+                spendable_budget=Decimal("3000000"),
+                daily_allowance=Decimal("100000"),
+                survival_floor=Decimal("10000"),
+                groups=groups,
+            ),
+            duration_days=30,
+            current_day=5,
+            purchase_amount=Decimal("1500000"),
+            remaining_budget=Decimal("2600000"),
+            capacity=capacity,
+        )
+
+    def test_the_sql_fixture_is_the_engine_s_cut(self):
+        proposal = self._cut("0")
+
+        amounts = {
+            item.group_key: str(item.daily_amount) for item in proposal.allocations
+        }
+        assert amounts == {
+            "food": "33846.15",
+            "lifestyle": "0.00",
+            "transport": "8461.54",
+        }
+        assert str(proposal.daily_allowance_after) == "42307.69"
+        assert str(proposal.unallocated_amount) == "0.06"
+        assert len(proposal.warnings) == 1
+
+    def test_the_sql_envelope_case_is_infeasible_for_the_engine(self):
+        from app.domain.budget_plan import RebalanceInfeasible
+
+        with pytest.raises(RebalanceInfeasible):
+            self._cut("1800000")

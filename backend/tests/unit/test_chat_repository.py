@@ -239,7 +239,7 @@ class TestWalletChipsRestore:
                         "session_id": 1,
                         "sender": "assistant",
                         "content": "Bạn chọn ví nhé",
-                        "tool_name": "confirm_and_rebalance_budget",
+                        "tool_name": "propose_rebalance",
                         "tool_result": {
                             "needs_account": True,
                             "questions": [

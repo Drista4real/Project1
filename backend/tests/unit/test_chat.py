@@ -155,6 +155,10 @@ def _registry(handler_calls: list[dict]) -> ToolRegistry:
         handler_calls.append({"name": "simulate_purchase_impact", "args": arguments})
         return {"level": "SAFE"}
 
+    async def propose_handler(arguments):
+        handler_calls.append({"name": "propose_rebalance", "args": arguments})
+        return {"level": "SAFE"}
+
     async def places_handler(arguments):
         handler_calls.append(
             {"name": "search_nearby_similar_places", "args": arguments}
@@ -202,7 +206,7 @@ def _registry(handler_calls: list[dict]) -> ToolRegistry:
                     writes=False,
                     input_model=ProposeRebalanceArgs,
                 ),
-                handler=impact_handler,
+                handler=propose_handler,
             ),
             ToolHandler(
                 spec=ToolSpec(
@@ -958,7 +962,19 @@ class TestQuestionPrompt:
     def test_the_prompt_version_was_bumped(self):
         from app.infrastructure.ai.chat.gemini_chat import SYSTEM_PROMPT_VERSION
 
-        assert SYSTEM_PROMPT_VERSION == "finance-assistant-v3"
+        assert SYSTEM_PROMPT_VERSION == "finance-assistant-v4"
+
+    def test_an_intent_to_buy_previews_instead_of_confirming(self):
+        """B8: "mua luôn" before the preview is not consent to its figures."""
+        from app.infrastructure.ai.chat.gemini_chat import SYSTEM_PROMPT
+
+        rules = SYSTEM_PROMPT[SYSTEM_PROMPT.index("3. CẬP NHẬT") :]
+        rules = rules[: rules.index("4. HỎI LỰA CHỌN")]
+        assert "TUYỆT ĐỐI không gọi confirm_and_rebalance_budget" in rules
+        assert '"mua luôn"' in rules and "dự định mua" in rules
+        assert "mã đề xuất <proposal_id>/<option_id>" in rules
+        # The old rule that confirmed on an intent to buy is gone.
+        assert "Chỉ khi người dùng xác nhận DỰ ĐỊNH MUA" not in SYSTEM_PROMPT
 
 
 class TestQuestionBatch:
@@ -1410,15 +1426,6 @@ class TestServerWalletChips:
                 "propose_rebalance",
                 {"plan_id": 3, "item_name": "Tai nghe", "price": "100000"},
             ),
-            (
-                "confirm_and_rebalance_budget",
-                {
-                    "plan_id": 3,
-                    "expected_version": 4,
-                    "current_day": 3,
-                    "purchase_amount": "100000",
-                },
-            ),
         ],
     )
     async def test_the_wallet_chips_reach_the_turn(self, tool, arguments):
@@ -1515,9 +1522,9 @@ def _wallet_offer() -> dict:
 
 
 async def _confirm_with(account_id: int, said: list[str], message: str):
-    """Run one confirm turn after a wallet offer and the user's replies.
+    """Run one proposal turn after a wallet offer and the user's replies.
 
-    Returns the account id the confirm handler received.
+    Returns the account id the proposal handler received.
     """
     calls: list[dict] = []
     repository = FakeRepository()
@@ -1526,7 +1533,7 @@ async def _confirm_with(account_id: int, said: list[str], message: str):
         1,
         "assistant",
         "Bạn chọn ví nhé",
-        tool_name="confirm_and_rebalance_budget",
+        tool_name="propose_rebalance",
         tool_result=_wallet_offer(),
     )
     for text in said:
@@ -1534,14 +1541,13 @@ async def _confirm_with(account_id: int, said: list[str], message: str):
         repository.append_message(1, "assistant", "Đã ghi nhận.")
     arguments = {
         "plan_id": 3,
-        "expected_version": 4,
-        "current_day": 3,
-        "purchase_amount": "100000",
+        "item_name": "Tai nghe",
+        "price": "100000",
         "account_id": account_id,
     }
     model = FakeModel(
         [
-            ("", (ToolCall(name="confirm_and_rebalance_budget", arguments=arguments),)),
+            ("", (ToolCall(name="propose_rebalance", arguments=arguments),)),
             ("Xong.", ()),
         ]
     )
@@ -1552,7 +1558,7 @@ async def _confirm_with(account_id: int, said: list[str], message: str):
         system_prompt="system",
     )
     await service.run_turn(session_id=1, user_input=message)
-    (call,) = [item for item in calls if item["name"] == "confirm_and_rebalance_budget"]
+    (call,) = [item for item in calls if item["name"] == "propose_rebalance"]
     return call["args"].account_id
 
 
@@ -1570,12 +1576,11 @@ class TestTheWalletIsTheUsersChoice:
                     "",
                     (
                         ToolCall(
-                            name="confirm_and_rebalance_budget",
+                            name="propose_rebalance",
                             arguments={
                                 "plan_id": 3,
-                                "expected_version": 4,
-                                "current_day": 3,
-                                "purchase_amount": "100000",
+                                "item_name": "Tai nghe",
+                                "price": "100000",
                                 "account_id": 7,
                             },
                         ),
@@ -1616,9 +1621,9 @@ class TestTheWalletIsTheUsersChoice:
 
 
 async def _confirm_after(turns: list[tuple], account_id: int, message: str):
-    """Run one confirm turn after the given (sender, text, tool_result) turns.
+    """Run one proposal turn after the given (sender, text, tool_result) turns.
 
-    Returns the account id the confirm handler received.
+    Returns the account id the proposal handler received.
     """
     calls: list[dict] = []
     repository = FakeRepository()
@@ -1627,19 +1632,18 @@ async def _confirm_after(turns: list[tuple], account_id: int, message: str):
             1,
             sender,
             text,
-            tool_name="confirm_and_rebalance_budget" if result else None,
+            tool_name="propose_rebalance" if result else None,
             tool_result=result,
         )
     arguments = {
         "plan_id": 3,
-        "expected_version": 4,
-        "current_day": 3,
-        "purchase_amount": "100000",
+        "item_name": "Tai nghe",
+        "price": "100000",
         "account_id": account_id,
     }
     model = FakeModel(
         [
-            ("", (ToolCall(name="confirm_and_rebalance_budget", arguments=arguments),)),
+            ("", (ToolCall(name="propose_rebalance", arguments=arguments),)),
             ("Xong.", ()),
         ]
     )
@@ -1650,7 +1654,7 @@ async def _confirm_after(turns: list[tuple], account_id: int, message: str):
         system_prompt="system",
     )
     await service.run_turn(session_id=1, user_input=message)
-    (call,) = [item for item in calls if item["name"] == "confirm_and_rebalance_budget"]
+    (call,) = [item for item in calls if item["name"] == "propose_rebalance"]
     return call["args"].account_id
 
 
@@ -1726,3 +1730,76 @@ class TestAWalletChoiceServesOnePurchase:
         ]
 
         assert await _confirm_after(turns, 9, "Chốt mua") == 9
+
+
+def _confirm_turn(model_arguments: dict, message: str = "Trả lời:\n1. Đã mua"):
+    """Run one confirm turn; returns the stored user message and the call."""
+    calls: list[dict] = []
+    repository = FakeRepository()
+    model = FakeModel(
+        [
+            (
+                "",
+                (
+                    ToolCall(
+                        name="confirm_and_rebalance_budget", arguments=model_arguments
+                    ),
+                ),
+            ),
+            ("Xong.", ()),
+        ]
+    )
+    service = ChatService(
+        repository=repository,
+        registry=_registry(calls),
+        model=model,
+        system_prompt="system",
+    )
+    return repository, service, calls, message
+
+
+class TestTheConfirmationCarriesTheTap:
+    """The server, never the model, names the message that carries the tap
+    and the key of the confirmation (ADR 0015)."""
+
+    PROPOSAL = "00000000-0000-4000-8000-000000000003"
+
+    @pytest.mark.asyncio
+    async def test_the_user_s_message_is_the_evidence_whatever_the_model_sent(self):
+        repository, service, calls, message = _confirm_turn(
+            {
+                "proposal_id": self.PROPOSAL,
+                "option_id": "APPLY",
+                "confirmation_message_id": 999,
+            }
+        )
+
+        await service.run_turn(session_id=1, user_input=message)
+
+        (user_message,) = [
+            item for item in repository.stored_messages if item.sender == "user"
+        ]
+        assert calls[0]["args"].confirmation_message_id == user_message.id
+
+    @pytest.mark.asyncio
+    async def test_one_proposal_gets_one_key_across_turns(self):
+        """B2: a tap repeated in a new message replays instead of conflicting."""
+        keys = []
+        for model_key in (None, "00000000-0000-4000-8000-00000000ffff"):
+            arguments = {"proposal_id": self.PROPOSAL, "option_id": "APPLY"}
+            if model_key:
+                arguments["idempotency_key"] = model_key
+            _, service, calls, message = _confirm_turn(arguments)
+            await service.run_turn(session_id=1, user_input=message)
+            keys.append(calls[0]["args"].idempotency_key)
+        other_calls = _confirm_turn(
+            {
+                "proposal_id": "00000000-0000-4000-8000-000000000004",
+                "option_id": "APPLY",
+            }
+        )
+        _, service, calls, message = other_calls
+        await service.run_turn(session_id=1, user_input=message)
+
+        assert keys[0] == keys[1]
+        assert calls[0]["args"].idempotency_key != keys[0]

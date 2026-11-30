@@ -230,6 +230,66 @@ class TestRpcErrorMapping:
         assert translated.status == 503
 
 
+class TestConfirmProposal:
+    """The confirm RPC gets the proposal, the option and the tap, nothing else."""
+
+    def test_only_the_proposal_reaches_the_rpc(self):
+        rpc = _RpcQuery(
+            result=_result(
+                {
+                    "plan_id": 42,
+                    "plan_version": 3,
+                    "proposal_id": "00000000-0000-4000-8000-000000000003",
+                    "rebalanced": True,
+                    "before": {"food": 60000},
+                    "after": {"food": 33846.15},
+                    "daily_allowance_before": 100000,
+                    "daily_allowance_after": 42307.69,
+                    "survival_floor": 10000,
+                    "transaction_id": 9,
+                    "warnings": ["wants đã bị cắt về 0 để hấp thụ khoản mua"],
+                }
+            )
+        )
+        client = _Client(rpc=rpc)
+        proposal, key = uuid4(), uuid4()
+
+        result = SupabaseBudgetPlanRepository(client, USER).confirm_proposal(
+            proposal, "APPLY", 41, key
+        )
+
+        assert result.after == {"food": Decimal("33846.15")}
+        assert result.transaction_id == 9
+        assert client.rpc_payloads == [
+            {
+                "name": "confirm_budget_plan_proposal",
+                "payload": {
+                    "p_proposal_id": str(proposal),
+                    "p_option_id": "APPLY",
+                    "p_confirmation_message_id": 41,
+                    "p_idempotency_key": str(key),
+                },
+            }
+        ]
+
+    def test_a_conflict_keeps_the_database_s_reason(self):
+        rpc = _RpcQuery(
+            error=APIError(
+                {
+                    "code": "PT409",
+                    "message": "Đề xuất đã hết hạn, hãy xem lại phương án.",
+                }
+            )
+        )
+        repository = SupabaseBudgetPlanRepository(_Client(rpc=rpc), USER)
+
+        with pytest.raises(TransactionError) as caught:
+            repository.confirm_proposal(uuid4(), "APPLY", 41, uuid4())
+
+        assert caught.value.status == 409
+        assert caught.value.message == "Đề xuất đã hết hạn, hãy xem lại phương án."
+
+
 class TestRebalanceVersionConflict:
     """A stale version never overwrites a newer plan."""
 
