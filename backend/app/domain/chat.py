@@ -153,19 +153,27 @@ MAX_QUESTIONS_PER_BATCH = 5
 #: The tool the assistant uses to ask a multiple-choice question.
 QUESTION_TOOL = "ask_user_question"
 
-#: The tools whose result may carry chips: the question tool, and the budget
-#: tools that offer the owner's wallets the server read (ADR 0014).
-CHOICE_TOOLS = frozenset(
-    {QUESTION_TOOL, "propose_rebalance", "confirm_and_rebalance_budget"}
-)
+#: The tools whose result may carry chips: the question tool, and the
+#: proposal tool, which offers the owner's wallets (ADR 0014) and the options
+#: of a stored proposal (ADR 0015).
+CHOICE_TOOLS = frozenset({QUESTION_TOOL, "propose_rebalance"})
 
 #: The budget tools whose account_id must be a wallet the user picked.
-WALLET_TOOLS = frozenset({"propose_rebalance", "confirm_and_rebalance_budget"})
+WALLET_TOOLS = frozenset({"propose_rebalance"})
+
+#: The tool that applies a stored proposal the user tapped.
+CONFIRM_TOOL = "confirm_and_rebalance_budget"
 
 
 def wallet_answer(name: str, account_id: int) -> str:
     """What a wallet chip sends back when the user taps it."""
     return f"Dùng ví {name} (mã ví {account_id})"
+
+
+def proposal_answer(label: str, proposal_id: str, option_id: str) -> str:
+    """What an apply chip sends back; the database looks for this token
+    in the user's message as evidence of the tap (ADR 0015)."""
+    return f"{label} (mã đề xuất {proposal_id}/{option_id})"
 
 
 class ChatQuestionOption(BaseModel):

@@ -23,16 +23,19 @@ from app.application.chat_tools import (
     ToolHandler,
     ToolRegistry,
     ToolSpec,
-    rebalance_request,
 )
 from app.domain.budget_plan import (
     BudgetPlanCreateInput,
     GroupRatios,
-    PlanAllocation,
     current_moment,
     local_date,
 )
-from app.domain.chat import MAX_QUESTION_OPTIONS, PlacesSearch, wallet_answer
+from app.domain.chat import (
+    MAX_QUESTION_OPTIONS,
+    PlacesSearch,
+    proposal_answer,
+    wallet_answer,
+)
 from app.domain.transactions import TransactionError
 from app.infrastructure.ai.chat.gemini_chat import (
     SYSTEM_PROMPT,
@@ -71,10 +74,12 @@ _PLACES_DESCRIPTION = (
 )
 
 _REBALANCE_DESCRIPTION = (
-    "Ghi nhận khoản mua đã được người dùng xác nhận và chia lại hạn mức của "
-    "những ngày còn lại. Chỉ gọi khi người dùng xác nhận dự định mua. "
-    "account_id chỉ lấy từ ví mà công cụ đã đưa ra; chưa có thì bỏ trống để "
-    "công cụ hỏi ví, không tự đoán."
+    "Áp dụng một phương án đã lưu của propose_rebalance: ghi khoản mua và chia "
+    "lại hạn mức những ngày còn lại. Chỉ gọi khi tin nhắn mới nhất của người "
+    "dùng là lựa chọn họ vừa bấm trên chip áp dụng (có \"mã đề xuất "
+    "<proposal_id>/<option_id>\"); chép đúng proposal_id và option_id từ đó. "
+    "Không gọi khi người dùng chỉ nói dự định mua hay \"mua luôn\": hãy gọi "
+    "propose_rebalance để họ xem phương án trước."
 )
 
 _ASK_DESCRIPTION = (
@@ -245,7 +250,18 @@ def _propose_rebalance_handler(client, user_id: str):
             account_id=arguments.account_id,
             category_id=arguments.category_id,
         )
-        payload = proposal_payload(review, stored)
+        wallet = (
+            repository.wallet(arguments.account_id)
+            if stored is not None and arguments.account_id is not None
+            else None
+        )
+        payload = proposal_payload(
+            review,
+            stored,
+            item_name=arguments.item_name,
+            wallet_name=wallet["name"] if wallet else None,
+            group_key=arguments.group_key,
+        )
         # A feasible purchase without a wallet is stored once the user picks one.
         needs_account = review.proposal is not None and arguments.account_id is None
         payload["needs_account"] = needs_account
@@ -305,7 +321,64 @@ def wallet_choice(wallets: Sequence[dict]) -> dict:
     return {"needs_account": True, "wallets": listed, "questions": questions}
 
 
-def proposal_payload(review, stored) -> dict:
+def _vnd(value: Decimal) -> str:
+    """An amount for a caption in the Vietnamese style, cents only when any."""
+    shown = f"{value:,.0f}" if value == value.to_integral_value() else f"{value:,.2f}"
+    return shown.replace(",", " ").replace(".", ",").replace(" ", ".") + "đ"
+
+
+#: How a caption names the planning group a purchase is spent from.
+GROUP_LABELS = {
+    "food": "ăn uống",
+    "transport": "đi lại",
+    "lifestyle": "mua sắm, giải trí",
+    "other": "khác",
+}
+
+
+def proposal_caption(
+    review,
+    item_name: str | None,
+    wallet_name: str | None,
+    group_key: str | None = None,
+) -> str:
+    """The terms an apply chip approves, written by the server (ADR 0015).
+
+    The client shows it above the chips, so a tap never depends on what the
+    model chose to say. The names are shortened, never the terms: with the
+    longest amounts the caption still fits the 500 characters a question
+    holds.
+    """
+    plan = review.plan
+    before = sum((group.daily_amount for group in plan.groups), Decimal("0"))
+    parts = []
+    if review.below_floor:
+        parts.append(
+            f"Phương án này dưới sàn sống, thiếu {_vnd(review.floor_shortfall)}."
+        )
+    purchase = f"Mua {item_name[:150]} " if item_name else "Mua "
+    purchase += _vnd(review.purchase_amount)
+    if wallet_name:
+        purchase += f" bằng ví {wallet_name[:60]}"
+    if group_key in GROUP_LABELS:
+        purchase += f", nhóm {GROUP_LABELS[group_key]}"
+    parts.append(
+        f"{purchase}: hạn mức ngày {_vnd(before)} → "
+        f"{_vnd(review.proposal.daily_allowance_after)} cho "
+        f"{review.remaining_days} ngày còn lại."
+    )
+    parts.append(PROPOSAL_QUESTION)
+    return " ".join(parts)
+
+
+def proposal_payload(
+    review,
+    stored,
+    *,
+    item_name: str | None = None,
+    wallet_name: str | None = None,
+    group_key: str | None = None,
+) -> dict:
     """Render a review and its stored proposal as the tool result.
 
     Money travels as strings. An infeasible review has no proposal and no
@@ -319,6 +392,27 @@ def proposal_payload(review, stored) -> dict:
     # Only a live proposal can be applied or cancelled from a chip.
     feasible = (
         proposal is not None and stored is not None and stored.status == "ACTIVE"
+    )
+    chips = (
+        [
+            {
+                "proposal_id": str(stored.id),
+                "option_id": option["option_id"],
+                "action": option["action"],
+                "label": option["label"],
+                # Only an apply chip is evidence; postponing applies nothing.
+                "answer": (
+                    proposal_answer(
+                        option["label"], str(stored.id), option["option_id"]
+                    )
+                    if option["action"] == "APPLY"
+                    else option["label"]
+                ),
+            }
+            for option in proposal_options(review)
+        ]
+        if feasible
+        else []
     )
     return {
         "level": review.level,
@@ -363,71 +457,59 @@ def proposal_payload(review, stored) -> dict:
         "proposal_id": str(stored.id) if stored is not None else None,
         "proposal_status": stored.status if stored is not None else None,
         "expires_at": stored.expires_at.isoformat() if stored is not None else None,
-        "chips": [
-            {
-                "proposal_id": str(stored.id),
-                "option_id": option["option_id"],
-                "action": option["action"],
-                "label": option["label"],
-            }
-            for option in proposal_options(review)
-        ]
-        if feasible
-        else [],
+        "chips": chips,
+        # The client renders chips from questions and sends back the answer.
+        "questions": (
+            [
+                {
+                    "question": proposal_caption(
+                        review, item_name, wallet_name, group_key
+                    ),
+                    "multi_select": False,
+                    "options": [
+                        {
+                            "label": chip["label"],
+                            "amount": None,
+                            "exclusive": False,
+                            "answer": chip["answer"],
+                        }
+                        for chip in chips
+                    ],
+                }
+            ]
+            if chips
+            else []
+        ),
     }
 
 
 def _confirm_rebalance_handler(client, user_id: str):
-    """Bind the rebalance tool to the deterministic rebalance service."""
+    """Bind the confirm tool to the RPC that applies a stored proposal.
+
+    Nothing is read or computed here: the database checks the tap, the
+    proposal, the wallet and the revision, and recomputes E and the cut
+    (ADR 0015). Without the message of the tap nothing is sent.
+    """
 
     async def handler(arguments: ConfirmRebalanceArgs) -> dict:
-        from app.application.budget_plan import (
-            BudgetPlanService,
-            rebalance,
-            require_usable_wallet,
-        )
-        from app.infrastructure.repositories.plan_balance import (
-            SupabasePlanBalanceSource,
-        )
-
-        # One moment for the plan, its allocation and E.
-        moment = current_moment()
-        repository = SupabaseBudgetPlanRepository(client, user_id, clock=lambda: moment)
-        service = BudgetPlanService(
-            repository,
-            balance_source=SupabasePlanBalanceSource(
-                client, user_id, clock=lambda: moment
-            ),
-            today=lambda: local_date(moment),
-        )
-        proposal = service.propose(
-            arguments.plan_id,
-            arguments.current_day,
-            arguments.purchase_amount,
-        )
-        # The plan is checked first: a refused plan asks for no wallet. The RPC
-        # needs the wallet, and its trigger alone checks only the owner.
-        if arguments.purchase_amount > 0:
-            if arguments.account_id is None:
-                return wallet_choice(repository.wallets())
-            require_usable_wallet(repository, arguments.account_id)
-        allocations = tuple(
-            PlanAllocation(
-                group_key=item.group_key,
-                pillar=item.pillar,
-                daily_amount=item.daily_amount,
-            )
-            for item in proposal.allocations
-        )
-        request = rebalance_request(
-            arguments,
-            allocations,
+        if arguments.confirmation_message_id is None:
+            raise TransactionError(422, CONFIRM_NEEDS_A_TAP)
+        result = SupabaseBudgetPlanRepository(client, user_id).confirm_proposal(
+            UUID(arguments.proposal_id),
+            arguments.option_id,
+            arguments.confirmation_message_id,
             _required_uuid(arguments.idempotency_key),
         )
-        result = rebalance(repository, request)
         return result.model_dump(mode="json")
 
     return handler
+
+
+#: Why the confirm tool writes nothing without the user's tap.
+CONFIRM_NEEDS_A_TAP = "Hãy bấm lựa chọn của đề xuất để xác nhận."
+
+#: The question the chips of a stored proposal answer.
+PROPOSAL_QUESTION = "Bạn muốn làm gì với phương án này?"
 
 
 def _search_places_handler(places: PlacesSearch):

@@ -336,24 +336,43 @@ class SupabaseBudgetPlanRepository:
             raise _rpc_error(error) from error
         if not data:
             raise TransactionError(409, "Rebalance was not applied")
-        return RebalanceResult(
-            plan_id=int(data["plan_id"]),
-            plan_version=int(data["plan_version"]),
-            rebalanced=bool(data.get("rebalanced", True)),
-            before={
-                key: _decimal(value)
-                for key, value in (data.get("before") or {}).items()
-            },
-            after={
-                key: _decimal(value)
-                for key, value in (data.get("after") or {}).items()
-            },
-            daily_allowance_before=_decimal(data.get("daily_allowance_before")),
-            daily_allowance_after=_decimal(data.get("daily_allowance_after")),
-            survival_floor=_decimal(data.get("survival_floor")),
-            transaction_id=data.get("transaction_id"),
-            warnings=tuple(data.get("warnings") or ()),
-        )
+        return _rebalance_result(data)
+
+    def confirm_proposal(
+        self,
+        proposal_id: UUID,
+        option_id: str,
+        confirmation_message_id: int,
+        idempotency_key: UUID,
+    ) -> RebalanceResult:
+        """Apply a stored proposal through the RPC that recomputes it (ADR 0015).
+
+        Only the proposal, the option, the message that carries the user's
+        tap and the key travel: the database reads the price, the wallet, E
+        and the cut itself. A conflict keeps the database's sentence, which
+        says what changed.
+        """
+        try:
+            data: dict[str, Any] | None = (
+                self.client.rpc(
+                    "confirm_budget_plan_proposal",
+                    {
+                        "p_proposal_id": str(proposal_id),
+                        "p_option_id": option_id,
+                        "p_confirmation_message_id": confirmation_message_id,
+                        "p_idempotency_key": str(idempotency_key),
+                    },
+                )
+                .execute()
+                .data
+            )
+        except APIError as error:
+            if error.code == "PT409" and error.message:
+                raise TransactionError(409, error.message) from error
+            raise _rpc_error(error) from error
+        if not data:
+            raise TransactionError(409, "Đề xuất chưa được áp dụng.")
+        return _rebalance_result(data)
 
     # -- proposals -----------------------------------------------------------
 
@@ -576,6 +595,26 @@ def _to_plan(record: dict[str, Any], groups: tuple[PlanGroup, ...]) -> BudgetPla
         ),
         created_at=record.get("created_at"),
         updated_at=record.get("updated_at"),
+    )
+
+
+def _rebalance_result(data: dict[str, Any]) -> RebalanceResult:
+    """Read the receipt both rebalancing RPCs return."""
+    return RebalanceResult(
+        plan_id=int(data["plan_id"]),
+        plan_version=int(data["plan_version"]),
+        rebalanced=bool(data.get("rebalanced", True)),
+        before={
+            key: _decimal(value) for key, value in (data.get("before") or {}).items()
+        },
+        after={
+            key: _decimal(value) for key, value in (data.get("after") or {}).items()
+        },
+        daily_allowance_before=_decimal(data.get("daily_allowance_before")),
+        daily_allowance_after=_decimal(data.get("daily_allowance_after")),
+        survival_floor=_decimal(data.get("survival_floor")),
+        transaction_id=data.get("transaction_id"),
+        warnings=tuple(data.get("warnings") or ()),
     )
 
 

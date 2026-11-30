@@ -19,6 +19,7 @@ from app.application.chat_tools import ToolRegistry
 from app.domain.budget_plan import BudgetPlanCreateInput, GroupRatios
 from app.domain.chat import (
     CHOICE_TOOLS,
+    CONFIRM_TOOL,
     WALLET_TOOLS,
     BudgetSlots,
     ChatError,
@@ -239,6 +240,27 @@ def _with_chosen_wallet(
     return ToolCall(name=call.name, arguments=arguments)
 
 
+def _with_confirmation(call: ToolCall, message_id: int) -> ToolCall:
+    """Bind a confirmation to this turn's user message and its proposal.
+
+    The model never names the evidence: it is the message this turn stored,
+    and the database checks that it carries the tapped chip (ADR 0015). The
+    key comes from the proposal, not from the message (B2), so tapping the
+    same chip again in a new message replays the receipt.
+    """
+    if call.name != CONFIRM_TOOL:
+        return call
+    arguments = dict(call.arguments)
+    arguments["confirmation_message_id"] = message_id
+    arguments["idempotency_key"] = str(
+        uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"kakeibo:chat:{call.name}:proposal:{arguments.get('proposal_id')}",
+        )
+    )
+    return ToolCall(name=call.name, arguments=arguments)
+
+
 #: The introduction of a batch of questions.
 BATCH_INTRO = "Mình cần bạn trả lời mấy câu sau:"
 
@@ -313,6 +335,7 @@ class ChatService:
             history=history,
             message=message,
             turn_key=str(user_message.id),
+            message_id=user_message.id,
         )
 
         slots = slots.merge(collected)
@@ -343,6 +366,7 @@ class ChatService:
         history: Sequence[ChatMessage],
         message: str,
         turn_key: str,
+        message_id: int,
     ) -> tuple[BudgetSlots, str, tuple[ToolOutcome, ...]]:
         """Ask the model, run at most one tool, and ask the model to explain."""
         declarations = self.registry.declarations()
@@ -362,6 +386,7 @@ class ChatService:
                 "Model proposed %d tool calls; only the first one runs", len(calls)
             )
         call = self._with_idempotency_key(call, turn_key)
+        call = _with_confirmation(call, message_id)
         call = _with_chosen_wallet(call, history, message)
         outcome = await self.registry.run(call)
         collected = await self._collect_slots(call, outcome)
