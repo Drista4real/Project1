@@ -737,3 +737,60 @@ class TestTheConfirmToolNeedsTheSourceWallet:
         assert outcome.ok, outcome.error
         assert "wallet" not in repository.calls
         assert repository.requests[0].account_id is None
+
+
+class TestOnlyALiveProposalHasChips:
+    @pytest.mark.parametrize("status", ["CANCELLED", "EXPIRED", "APPLIED"])
+    def test_a_proposal_that_is_not_active_offers_nothing_to_apply(self, status):
+        service, _ = _service("4000000")
+        review, stored = _propose(service, "100000")
+
+        payload = chat_tools.proposal_payload(
+            review, stored.model_copy(update={"status": status})
+        )
+
+        assert payload["proposal_status"] == status
+        assert payload["chips"] == []
+
+
+class TestWalletChipsCanBeToldApart:
+    def test_wallets_sharing_a_name_show_their_id(self):
+        choice = chat_tools.wallet_choice(
+            [
+                {"id": 7, "name": "Tiền mặt"},
+                {"id": 8, "name": "Tiền mặt"},
+                {"id": 9, "name": "Ngân hàng"},
+            ]
+        )
+
+        (question,) = choice["questions"]
+        assert [option["label"] for option in question["options"]] == [
+            "Tiền mặt (mã ví 7)",
+            "Tiền mặt (mã ví 8)",
+            "Ngân hàng",
+        ]
+
+    def test_a_long_wallet_name_still_fits_a_chip(self):
+        from app.domain.chat import ChatQuestionOption
+
+        long_name = "Ví " + "a" * 300
+        choice = chat_tools.wallet_choice(
+            [{"id": 7, "name": long_name}, {"id": 8, "name": long_name}]
+        )
+
+        options = choice["questions"][0]["options"]
+        for option in options:
+            assert len(option["label"]) <= 200
+            ChatQuestionOption.model_validate(option)
+        assert options[0]["label"].endswith("(mã ví 7)")
+        assert options[0]["answer"] == f"Dùng ví {long_name} (mã ví 7)"
+
+    def test_names_cut_to_the_same_label_show_their_id(self):
+        prefix = "Ví " + "b" * 250
+        choice = chat_tools.wallet_choice(
+            [{"id": 7, "name": prefix + " một"}, {"id": 8, "name": prefix + " hai"}]
+        )
+
+        labels = [option["label"] for option in choice["questions"][0]["options"]]
+        assert len(set(labels)) == 2
+        assert labels[0].endswith("(mã ví 7)") and labels[1].endswith("(mã ví 8)")

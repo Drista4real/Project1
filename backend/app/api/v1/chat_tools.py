@@ -32,7 +32,7 @@ from app.domain.budget_plan import (
     current_moment,
     local_date,
 )
-from app.domain.chat import MAX_QUESTION_OPTIONS, PlacesSearch
+from app.domain.chat import MAX_QUESTION_OPTIONS, PlacesSearch, wallet_answer
 from app.domain.transactions import TransactionError
 from app.infrastructure.ai.chat.gemini_chat import (
     SYSTEM_PROMPT,
@@ -259,6 +259,19 @@ def _propose_rebalance_handler(client, user_id: str):
 #: The question that asks which wallet pays for a purchase.
 WALLET_QUESTION = "Bạn trả bằng ví nào?"
 
+#: The longest chip label the chat accepts (ChatQuestionOption.label).
+_LABEL_LIMIT = 200
+
+
+def _chip_label(name: str, suffix: str) -> str:
+    """A wallet's chip label within the chat limit; the suffix is never cut.
+
+    A wallet name may be longer than a chip; the answer keeps the full name.
+    """
+    room = _LABEL_LIMIT - len(suffix)
+    shown = name if len(name) <= room else name[: room - 1] + "…"
+    return shown + suffix
+
 
 def wallet_choice(wallets: Sequence[dict]) -> dict:
     """The owner's wallets in use as chips, read from the database (ADR 0014).
@@ -268,12 +281,19 @@ def wallet_choice(wallets: Sequence[dict]) -> dict:
     chips stop at the client's limit; every wallet is still in ``wallets``.
     """
     listed = [{"account_id": item["id"], "name": item["name"]} for item in wallets]
+    names = [item["name"] for item in listed]
     options = [
         {
-            "label": item["name"],
+            # A shared or cut name is told apart by the wallet id.
+            "label": _chip_label(
+                item["name"],
+                f" (mã ví {item['account_id']})"
+                if names.count(item["name"]) > 1 or len(item["name"]) > _LABEL_LIMIT
+                else "",
+            ),
             "amount": None,
             "exclusive": False,
-            "answer": f"Dùng ví {item['name']} (mã ví {item['account_id']})",
+            "answer": wallet_answer(item["name"], item["account_id"]),
         }
         for item in listed[:MAX_QUESTION_OPTIONS]
     ]
@@ -296,7 +316,10 @@ def proposal_payload(review, stored) -> dict:
     plan = review.plan
     proposal = review.proposal
     impact = review.impact
-    feasible = proposal is not None and stored is not None
+    # Only a live proposal can be applied or cancelled from a chip.
+    feasible = (
+        proposal is not None and stored is not None and stored.status == "ACTIVE"
+    )
     return {
         "level": review.level,
         "reason": review.infeasible_reason or impact.reason,

@@ -1396,3 +1396,333 @@ class TestFakePlacesSearch:
         )
 
         assert not GooglePlacesSearch(api_key="").available
+
+
+class TestServerWalletChips:
+    """A budget tool that needs a wallet hands the server's wallet chips to the
+    client, as the question tool does (ADR 0014)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("tool", "arguments"),
+        [
+            (
+                "propose_rebalance",
+                {"plan_id": 3, "item_name": "Tai nghe", "price": "100000"},
+            ),
+            (
+                "confirm_and_rebalance_budget",
+                {
+                    "plan_id": 3,
+                    "expected_version": 4,
+                    "current_day": 3,
+                    "purchase_amount": "100000",
+                },
+            ),
+        ],
+    )
+    async def test_the_wallet_chips_reach_the_turn(self, tool, arguments):
+        from app.api.v1.chat_tools import wallet_choice
+
+        async def needs_wallet(_arguments):
+            return wallet_choice(
+                [{"id": 7, "name": "Tiền mặt"}, {"id": 9, "name": "Ngân hàng"}]
+            )
+
+        base = _registry([])
+        handlers = [
+            ToolHandler(spec=handler.spec, handler=needs_wallet)
+            if handler.spec.name == tool
+            else handler
+            for handler in base._handlers.values()
+        ]
+        model = FakeModel(
+            [
+                ("", (ToolCall(name=tool, arguments=arguments),)),
+                ("Bạn chọn ví để trả nhé.", ()),
+            ]
+        )
+        service = ChatService(
+            repository=FakeRepository(),
+            registry=ToolRegistry(handlers),
+            model=model,
+            system_prompt="system",
+        )
+
+        turn = await service.run_turn(session_id=1, user_input="Mua tai nghe")
+
+        (question,) = turn.questions
+        assert question.question == "Bạn trả bằng ví nào?"
+        assert [option.label for option in question.options] == [
+            "Tiền mặt",
+            "Ngân hàng",
+        ]
+        assert question.options[0].answer == "Dùng ví Tiền mặt (mã ví 7)"
+        assert turn.options == ("Tiền mặt", "Ngân hàng")
+        # The model still explains the result around the chips.
+        assert turn.reply == "Bạn chọn ví để trả nhé."
+
+    @pytest.mark.asyncio
+    async def test_another_tool_result_never_becomes_chips(self):
+        async def impact_with_questions(_arguments):
+            return {"level": "SAFE", "questions": [{"question": "?", "options": []}]}
+
+        base = _registry([])
+        handlers = [
+            ToolHandler(spec=handler.spec, handler=impact_with_questions)
+            if handler.spec.name == "simulate_purchase_impact"
+            else handler
+            for handler in base._handlers.values()
+        ]
+        model = FakeModel(
+            [
+                (
+                    "",
+                    (
+                        ToolCall(
+                            name="simulate_purchase_impact",
+                            arguments={
+                                "plan_id": 3,
+                                "current_day": 3,
+                                "item_name": "Tai nghe",
+                                "price": "100000",
+                            },
+                        ),
+                    ),
+                ),
+                ("An toàn.", ()),
+            ]
+        )
+        service = ChatService(
+            repository=FakeRepository(),
+            registry=ToolRegistry(handlers),
+            model=model,
+            system_prompt="system",
+        )
+
+        turn = await service.run_turn(session_id=1, user_input="Mua tai nghe")
+
+        assert turn.questions == ()
+
+
+def _wallet_offer() -> dict:
+    """The tool result of a turn that offered the owner's wallets."""
+    from app.api.v1.chat_tools import wallet_choice
+
+    return wallet_choice(
+        [{"id": 7, "name": "Tiền mặt"}, {"id": 9, "name": "Ngân hàng"}]
+    )
+
+
+async def _confirm_with(account_id: int, said: list[str], message: str):
+    """Run one confirm turn after a wallet offer and the user's replies.
+
+    Returns the account id the confirm handler received.
+    """
+    calls: list[dict] = []
+    repository = FakeRepository()
+    repository.append_message(1, "user", "Mua tai nghe 100k")
+    repository.append_message(
+        1,
+        "assistant",
+        "Bạn chọn ví nhé",
+        tool_name="confirm_and_rebalance_budget",
+        tool_result=_wallet_offer(),
+    )
+    for text in said:
+        repository.append_message(1, "user", text)
+        repository.append_message(1, "assistant", "Đã ghi nhận.")
+    arguments = {
+        "plan_id": 3,
+        "expected_version": 4,
+        "current_day": 3,
+        "purchase_amount": "100000",
+        "account_id": account_id,
+    }
+    model = FakeModel(
+        [
+            ("", (ToolCall(name="confirm_and_rebalance_budget", arguments=arguments),)),
+            ("Xong.", ()),
+        ]
+    )
+    service = ChatService(
+        repository=repository,
+        registry=_registry(calls),
+        model=model,
+        system_prompt="system",
+    )
+    await service.run_turn(session_id=1, user_input=message)
+    (call,) = [item for item in calls if item["name"] == "confirm_and_rebalance_budget"]
+    return call["args"].account_id
+
+
+class TestTheWalletIsTheUsersChoice:
+    """A wallet id reaches a budget tool only when the user picked that wallet
+    from the server's offer; a guess of the model is dropped, so the tool
+    asks for the wallet instead (ADR 0014)."""
+
+    @pytest.mark.asyncio
+    async def test_a_guessed_wallet_without_any_offer_is_dropped(self):
+        calls: list[dict] = []
+        model = FakeModel(
+            [
+                (
+                    "",
+                    (
+                        ToolCall(
+                            name="confirm_and_rebalance_budget",
+                            arguments={
+                                "plan_id": 3,
+                                "expected_version": 4,
+                                "current_day": 3,
+                                "purchase_amount": "100000",
+                                "account_id": 7,
+                            },
+                        ),
+                    ),
+                ),
+                ("Xong.", ()),
+            ]
+        )
+        service = ChatService(
+            repository=FakeRepository(),
+            registry=_registry(calls),
+            model=model,
+            system_prompt="system",
+        )
+
+        await service.run_turn(session_id=1, user_input="Chốt mua")
+
+        assert calls[0]["args"].account_id is None
+
+    @pytest.mark.asyncio
+    async def test_the_chip_the_user_taps_now_is_kept(self):
+        assert await _confirm_with(9, [], "Dùng ví Ngân hàng (mã ví 9)") == 9
+
+    @pytest.mark.asyncio
+    async def test_a_wallet_picked_in_an_earlier_message_is_kept(self):
+        assert await _confirm_with(9, ["Dùng ví Ngân hàng (mã ví 9)"], "Chốt mua") == 9
+
+    @pytest.mark.asyncio
+    async def test_the_typed_name_of_an_offered_wallet_picks_it(self):
+        assert await _confirm_with(9, [], "  ngân hàng ") == 9
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("guess", [7, 99], ids=["older-choice", "never-offered"])
+    async def test_only_the_latest_choice_counts(self, guess):
+        said = ["Dùng ví Tiền mặt (mã ví 7)", "Dùng ví Ngân hàng (mã ví 9)"]
+
+        assert await _confirm_with(guess, said, "Chốt mua") is None
+
+
+async def _confirm_after(turns: list[tuple], account_id: int, message: str):
+    """Run one confirm turn after the given (sender, text, tool_result) turns.
+
+    Returns the account id the confirm handler received.
+    """
+    calls: list[dict] = []
+    repository = FakeRepository()
+    for sender, text, result in turns:
+        repository.append_message(
+            1,
+            sender,
+            text,
+            tool_name="confirm_and_rebalance_budget" if result else None,
+            tool_result=result,
+        )
+    arguments = {
+        "plan_id": 3,
+        "expected_version": 4,
+        "current_day": 3,
+        "purchase_amount": "100000",
+        "account_id": account_id,
+    }
+    model = FakeModel(
+        [
+            ("", (ToolCall(name="confirm_and_rebalance_budget", arguments=arguments),)),
+            ("Xong.", ()),
+        ]
+    )
+    service = ChatService(
+        repository=repository,
+        registry=_registry(calls),
+        model=model,
+        system_prompt="system",
+    )
+    await service.run_turn(session_id=1, user_input=message)
+    (call,) = [item for item in calls if item["name"] == "confirm_and_rebalance_budget"]
+    return call["args"].account_id
+
+
+class TestAWalletChoiceBelongsToItsOffer:
+    @pytest.mark.asyncio
+    async def test_a_new_offer_clears_the_earlier_choice(self):
+        turns = [
+            ("assistant", "Chọn ví", _wallet_offer()),
+            ("user", "Dùng ví Ngân hàng (mã ví 9)", None),
+            ("assistant", "Đã mua.", None),
+            ("user", "Mua thêm giày 200k", None),
+            ("assistant", "Chọn ví", _wallet_offer()),
+        ]
+
+        assert await _confirm_after(turns, 9, "Chốt mua") is None
+
+    @pytest.mark.asyncio
+    async def test_a_name_two_wallets_share_picks_neither(self):
+        from app.api.v1.chat_tools import wallet_choice
+
+        offer = wallet_choice(
+            [{"id": 7, "name": "Tiền mặt"}, {"id": 8, "name": "Tiền mặt"}]
+        )
+        turns = [("assistant", "Chọn ví", offer)]
+
+        assert await _confirm_after(turns, 8, "tiền mặt") is None
+        # The chip still names one wallet by its id.
+        assert await _confirm_after(turns, 8, "Dùng ví Tiền mặt (mã ví 8)") == 8
+
+
+class TestTheClientAnswerFormat:
+    """The client sends a tapped chip as a numbered answer block
+    (frontend chat_message_block.dart, _buildAnswer)."""
+
+    @pytest.mark.asyncio
+    async def test_a_tapped_wallet_chip_from_the_client_is_kept(self):
+        turns = [("assistant", "Chọn ví", _wallet_offer())]
+        sent = "Trả lời:\n1. Dùng ví Ngân hàng (mã ví 9)"
+
+        assert await _confirm_after(turns, 9, sent) == 9
+
+    @pytest.mark.asyncio
+    async def test_a_typed_name_in_the_answer_block_is_kept(self):
+        turns = [("assistant", "Chọn ví", _wallet_offer())]
+
+        assert await _confirm_after(turns, 7, "Trả lời:\n1. tiền mặt") == 7
+
+    @pytest.mark.asyncio
+    async def test_another_line_naming_no_wallet_picks_nothing(self):
+        turns = [("assistant", "Chọn ví", _wallet_offer())]
+
+        assert await _confirm_after(turns, 9, "Trả lời:\n1. Chưa mua") is None
+
+
+class TestAWalletChoiceServesOnePurchase:
+    @pytest.mark.asyncio
+    async def test_a_confirmed_purchase_uses_up_the_choice(self):
+        turns = [
+            ("assistant", "Chọn ví", _wallet_offer()),
+            ("user", "Trả lời:\n1. Dùng ví Ngân hàng (mã ví 9)", None),
+            ("assistant", "Đã ghi.", {"plan_id": 3, "rebalanced": True}),
+            ("user", "Mua thêm giày 200k", None),
+        ]
+
+        assert await _confirm_after(turns, 9, "Chốt mua luôn") is None
+
+    @pytest.mark.asyncio
+    async def test_a_stored_proposal_keeps_the_choice_for_its_confirmation(self):
+        turns = [
+            ("assistant", "Chọn ví", _wallet_offer()),
+            ("user", "Trả lời:\n1. Dùng ví Ngân hàng (mã ví 9)", None),
+            ("assistant", "Phương án.", {"proposal_id": "p", "needs_account": False}),
+        ]
+
+        assert await _confirm_after(turns, 9, "Chốt mua") == 9

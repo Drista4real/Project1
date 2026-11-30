@@ -14,7 +14,7 @@ from postgrest.exceptions import APIError
 from supabase import Client
 
 from app.domain.chat import (
-    QUESTION_TOOL,
+    CHOICE_TOOLS,
     BudgetSlots,
     ChatError,
     ChatMessage,
@@ -73,7 +73,7 @@ def _message_options(row: dict[str, Any]) -> tuple[str, ...]:
     The options live in the tool result of the question tool, so they are
     restored from there instead of being stored a second time.
     """
-    if row.get("tool_name") != QUESTION_TOOL:
+    if row.get("tool_name") not in CHOICE_TOOLS:
         return ()
     result = row.get("tool_result")
     if not isinstance(result, dict):
@@ -100,7 +100,7 @@ def _message_questions(row: dict[str, Any]) -> tuple[ChatQuestion, ...]:
     it is restored from there. A message written before the batch existed
     carries a single question and is read the old way.
     """
-    if row.get("tool_name") != QUESTION_TOOL:
+    if row.get("tool_name") not in CHOICE_TOOLS:
         return ()
     result = row.get("tool_result")
     if not isinstance(result, dict):
