@@ -1168,6 +1168,13 @@ class _ToolPlans(_OnePlanRepository):
     def finance_revision(self) -> int:
         return 0
 
+    def wallet(self, account_id: int) -> dict | None:
+        owned = {"id": 7, "name": "Tiền mặt", "is_archived": False}
+        return owned if account_id == 7 else None
+
+    def wallets(self) -> list[dict]:
+        return [{"id": 7, "name": "Tiền mặt"}]
+
     def create_proposal(self, draft):
         from uuid import UUID
 
@@ -1248,7 +1255,7 @@ class TestOneEForSimulationAndProposal:
             )
         )
         proposed = await tools.run(
-            ToolCall(name="propose_rebalance", arguments=arguments)
+            ToolCall(name="propose_rebalance", arguments={**arguments, "account_id": 7})
         )
         assert simulated.ok, simulated.error
         assert proposed.ok, proposed.error

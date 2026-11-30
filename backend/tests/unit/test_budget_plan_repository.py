@@ -816,3 +816,35 @@ class TestProposals:
             repository.create_proposal(self._draft())
 
         assert caught.value.status == 409
+
+
+class TestSourceWallet:
+    """The wallet of a purchase is read for its owner only (ADR 0014)."""
+
+    def test_a_wallet_is_read_for_the_owner_only(self):
+        row = {"id": 7, "name": "Tiền mặt", "is_archived": True}
+        query = _Query(result=_result([row]))
+        repository = SupabaseBudgetPlanRepository(_Client([query]), USER)
+
+        wallet = repository.wallet(7)
+
+        assert wallet == {"id": 7, "name": "Tiền mặt", "is_archived": True}
+        assert ("user_id", USER) in query.filters
+        assert ("id", 7) in query.filters
+
+    def test_another_users_wallet_is_none(self):
+        repository = SupabaseBudgetPlanRepository(
+            _Client([_Query(result=_result([]))]), USER
+        )
+
+        assert repository.wallet(99) is None
+
+    def test_only_the_owners_wallets_in_use_are_offered(self):
+        query = _Query(result=_result([{"id": 7, "name": "Tiền mặt"}]))
+        client = _Client([query])
+        repository = SupabaseBudgetPlanRepository(client, USER)
+
+        assert repository.wallets() == [{"id": 7, "name": "Tiền mặt"}]
+        assert client.requested == ["accounts"]
+        assert ("user_id", USER) in query.filters
+        assert ("is_archived", False) in query.filters

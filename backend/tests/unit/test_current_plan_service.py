@@ -112,6 +112,10 @@ class _Repository:
         # No write lands while a test reads, so the revision never moves.
         return 0
 
+    def wallet(self, account_id: int) -> dict | None:
+        owned = {"id": 7, "name": "Tiền mặt", "is_archived": False}
+        return owned if account_id == 7 else None
+
     def rebalance(self, request):
         self.rebalanced.append(request)
         raise AssertionError("a refused plan must never be rebalanced")
@@ -765,6 +769,7 @@ class TestTheConfirmToolReadsItsInputsStably:
                 "expected_version": 1,
                 "current_day": 3,
                 "purchase_amount": "100000",
+                "account_id": 7,
                 "idempotency_key": str(uuid4()),
             },
         )

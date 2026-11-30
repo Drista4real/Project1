@@ -32,7 +32,7 @@ from app.domain.budget_plan import (
     current_moment,
     local_date,
 )
-from app.domain.chat import PlacesSearch
+from app.domain.chat import MAX_QUESTION_OPTIONS, PlacesSearch
 from app.domain.transactions import TransactionError
 from app.infrastructure.ai.chat.gemini_chat import (
     SYSTEM_PROMPT,
@@ -60,7 +60,9 @@ _PROPOSE_DESCRIPTION = (
     "dùng muốn xem phương án. Chỉ đọc dữ liệu tài chính, không ghi giao dịch "
     "hay sửa kế hoạch; chỉ lưu một bản đề xuất để người dùng xác nhận sau. "
     "Trả về trước/sau, cảnh báo, lý do không khả thi, tiền chưa phân bổ và "
-    "các lựa chọn để người dùng bấm."
+    "các lựa chọn để người dùng bấm. account_id chỉ lấy từ ví mà công cụ đã "
+    "đưa ra (mã ví trong lựa chọn người dùng bấm); chưa có thì bỏ trống để "
+    "công cụ hỏi ví."
 )
 
 _PLACES_DESCRIPTION = (
@@ -70,7 +72,9 @@ _PLACES_DESCRIPTION = (
 
 _REBALANCE_DESCRIPTION = (
     "Ghi nhận khoản mua đã được người dùng xác nhận và chia lại hạn mức của "
-    "những ngày còn lại. Chỉ gọi khi người dùng xác nhận dự định mua."
+    "những ngày còn lại. Chỉ gọi khi người dùng xác nhận dự định mua. "
+    "account_id chỉ lấy từ ví mà công cụ đã đưa ra; chưa có thì bỏ trống để "
+    "công cụ hỏi ví, không tự đoán."
 )
 
 _ASK_DESCRIPTION = (
@@ -241,9 +245,44 @@ def _propose_rebalance_handler(client, user_id: str):
             account_id=arguments.account_id,
             category_id=arguments.category_id,
         )
-        return proposal_payload(review, stored)
+        payload = proposal_payload(review, stored)
+        # A feasible purchase without a wallet is stored once the user picks one.
+        needs_account = review.proposal is not None and arguments.account_id is None
+        payload["needs_account"] = needs_account
+        if needs_account:
+            payload.update(wallet_choice(repository.wallets()))
+        return payload
 
     return handler
+
+
+#: The question that asks which wallet pays for a purchase.
+WALLET_QUESTION = "Bạn trả bằng ví nào?"
+
+
+def wallet_choice(wallets: Sequence[dict]) -> dict:
+    """The owner's wallets in use as chips, read from the database (ADR 0014).
+
+    The model never lists a wallet: each chip names a wallet the server read,
+    and the id it carries is checked again when the model sends it back. The
+    chips stop at the client's limit; every wallet is still in ``wallets``.
+    """
+    listed = [{"account_id": item["id"], "name": item["name"]} for item in wallets]
+    options = [
+        {
+            "label": item["name"],
+            "amount": None,
+            "exclusive": False,
+            "answer": f"Dùng ví {item['name']} (mã ví {item['account_id']})",
+        }
+        for item in listed[:MAX_QUESTION_OPTIONS]
+    ]
+    questions = (
+        [{"question": WALLET_QUESTION, "multi_select": False, "options": options}]
+        if options
+        else []
+    )
+    return {"needs_account": True, "wallets": listed, "questions": questions}
 
 
 def proposal_payload(review, stored) -> dict:
@@ -322,6 +361,7 @@ def _confirm_rebalance_handler(client, user_id: str):
         from app.application.budget_plan import (
             BudgetPlanService,
             rebalance,
+            require_usable_wallet,
         )
         from app.infrastructure.repositories.plan_balance import (
             SupabasePlanBalanceSource,
@@ -342,6 +382,12 @@ def _confirm_rebalance_handler(client, user_id: str):
             arguments.current_day,
             arguments.purchase_amount,
         )
+        # The plan is checked first: a refused plan asks for no wallet. The RPC
+        # needs the wallet, and its trigger alone checks only the owner.
+        if arguments.purchase_amount > 0:
+            if arguments.account_id is None:
+                return wallet_choice(repository.wallets())
+            require_usable_wallet(repository, arguments.account_id)
         allocations = tuple(
             PlanAllocation(
                 group_key=item.group_key,
