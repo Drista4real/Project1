@@ -21,7 +21,9 @@ BEGIN
     IF has_function_privilege('anon', v_fn, 'EXECUTE') THEN
       v_failures := v_failures || ('anon can execute ' || v_fn::text);
     END IF;
-    IF NOT has_function_privilege('service_role', v_fn, 'EXECUTE') THEN
+    -- rebalance_plan is closed to service_role too (ADR 0016).
+    IF NOT has_function_privilege('service_role', v_fn, 'EXECUTE')
+       AND v_fn <> 'public.rebalance_plan(bigint, int, jsonb, jsonb, uuid)'::regprocedure THEN
       v_failures := v_failures || ('service_role cannot execute ' || v_fn::text);
     END IF;
   END LOOP;
@@ -30,10 +32,10 @@ BEGIN
   END IF;
   RAISE NOTICE 'B13 scanned % SECURITY DEFINER functions in public', v_scanned;
 
-  -- The app still calls these two as a signed-in user.
+  -- The app still calls this one as a signed-in user; rebalance_plan is
+  -- closed to every client (rebalance_plan_closed_test.sql).
   FOREACH v_fn IN ARRAY ARRAY[
-    'public.validate_envelope_capacity(uuid, date)',
-    'public.rebalance_plan(bigint, int, jsonb, jsonb, uuid)'
+    'public.validate_envelope_capacity(uuid, date)'
   ]::regprocedure[] LOOP
     IF NOT has_function_privilege('authenticated', v_fn, 'EXECUTE') THEN
       v_failures := v_failures || ('authenticated cannot execute ' || v_fn::text);

@@ -62,7 +62,7 @@ void main() {
     expect(
       financeApiErrorMessage(
         422,
-        '/budget-plans/7/rebalance',
+        '/budget-plans',
         'Total income must exceed fixed expenses plus savings target',
       ),
       contains('biểu mẫu'),

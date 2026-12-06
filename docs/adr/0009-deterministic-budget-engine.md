@@ -29,7 +29,9 @@ version and the audit event are applied by one database function,
 `rebalance_plan`, in a single transaction. A version conflict is rejected and a
 repeated idempotency key returns the stored result, so a partial allocation
 cannot be left behind. This closes the gap recorded in ADR 0005, where
-rebalancing still used several API writes.
+rebalancing still used several API writes. (Since ADR 0016, clients cannot
+call `rebalance_plan`; a purchase is applied by
+`confirm_budget_plan_proposal`.)
 
 The version conflict is raised with the PostgREST error code `PT409`, not with
 the SQLSTATE `40001`. `40001` means `serialization_failure`, which PostgREST

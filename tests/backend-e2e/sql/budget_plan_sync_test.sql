@@ -2,34 +2,39 @@
 -- with every failure so one run shows the whole picture.
 --
 -- A fresh stack applies every migration, so this passes from the start. It
--- guards against a later migration bringing back the 40001 body or dropping
--- the array checks; drift on the live database is caught by
--- backend/scripts/check_function_drift.py instead.
+-- guards against a later migration bringing back a 40001 raise in the
+-- functions that apply a proposal, or dropping the array checks; drift on the
+-- live database is caught by backend/scripts/check_function_drift.py instead.
+-- rebalance_plan, which these checks used to read, is closed to every client
+-- (ADR 0016); rebalance_plan_closed_test.sql checks that.
 DO $$
 DECLARE
   v_failures text[] := '{}';
-  -- to_regprocedure returns NULL instead of raising, so a missing function is
-  -- one failure and the CHECK constraints are still inspected.
-  v_fn constant regprocedure :=
-    to_regprocedure('public.rebalance_plan(bigint, int, jsonb, jsonb, uuid)');
+  v_name text;
+  v_fn regprocedure;
   v_body text;
   v_check text;
 BEGIN
-  IF v_fn IS NULL THEN
-    v_failures := v_failures || 'missing function public.rebalance_plan(bigint, int, jsonb, jsonb, uuid)'::text;
-  ELSE
+  -- to_regprocedure returns NULL instead of raising, so a missing function is
+  -- one failure and the CHECK constraints are still inspected.
+  FOREACH v_name IN ARRAY ARRAY[
+    'public.claim_budget_plan_proposal(uuid, text, uuid, text)',
+    'public.confirm_budget_plan_proposal(uuid, text, bigint, uuid)'
+  ] LOOP
+    v_fn := to_regprocedure(v_name);
+    IF v_fn IS NULL THEN
+      v_failures := v_failures || ('missing function ' || v_name);
+      CONTINUE;
+    END IF;
     SELECT prosrc INTO v_body FROM pg_proc WHERE oid = v_fn;
-    -- The body also says "not 40001" in a comment, so match the raise itself.
-    IF position('ERRCODE = ''PT409''' IN v_body) = 0 THEN
-      v_failures := v_failures || 'rebalance_plan does not raise PT409'::text;
+    -- The bodies also say "not 40001" in a comment, so match the quoted code.
+    IF position('''PT409''' IN v_body) = 0 THEN
+      v_failures := v_failures || (v_name || ' does not raise PT409');
     END IF;
-    IF position('ERRCODE = ''40001''' IN v_body) > 0 THEN
-      v_failures := v_failures || 'rebalance_plan still raises 40001'::text;
+    IF position('''40001''' IN v_body) > 0 THEN
+      v_failures := v_failures || (v_name || ' raises 40001');
     END IF;
-    IF has_function_privilege('anon', v_fn, 'EXECUTE') THEN
-      v_failures := v_failures || ('anon can execute ' || v_fn::text);
-    END IF;
-  END IF;
+  END LOOP;
 
   FOREACH v_check IN ARRAY ARRAY[
     'budget_plan_events_proposal_array',

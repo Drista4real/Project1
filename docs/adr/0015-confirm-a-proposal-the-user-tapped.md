@@ -16,8 +16,8 @@ price, wallet, category, group, description and day come from the stored
 proposal. The handler reads nothing and computes nothing: it calls
 `confirm_budget_plan_proposal`. It no longer takes or offers a wallet, so
 ADR 0014's wallet rules now apply to `propose_rebalance` only.
-`rebalance_plan` and `POST /budget-plans/{id}/rebalance` are unchanged and
-no chat tool calls them.
+No chat tool calls `rebalance_plan` or `POST /budget-plans/{id}/rebalance`.
+ADR 0016 later removed the route and closed the function to every client.
 
 **Evidence of the tap.** The apply chip of a proposal answers
 "<label> (mã đề xuất <proposal_id>/<option_id>)", and the result carries

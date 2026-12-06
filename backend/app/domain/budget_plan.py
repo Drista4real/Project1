@@ -260,24 +260,6 @@ class PurchaseImpactResult(BaseModel):
     source_revision: int | None = None
 
 
-class RebalanceRequest(BaseModel):
-    """A confirmed rebalance request against a known plan version."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    plan_id: int
-    expected_version: int = Field(ge=1)
-    current_day: int = Field(ge=1)
-    purchase_amount: Decimal = Field(
-        default=Decimal("0"), ge=0, max_digits=15, decimal_places=2
-    )
-    allocations: tuple[PlanAllocation, ...] = Field(min_length=1)
-    idempotency_key: UUID
-    account_id: int | None = None
-    category_id: int | None = None
-    description: str | None = Field(default=None, max_length=2000)
-
-
 class RebalanceResult(BaseModel):
     """Outcome of a confirmed rebalance."""
 
@@ -427,8 +409,6 @@ class BudgetPlanRepository(Protocol):
     def events(self, plan_id: int) -> list[PlanEvent]: ...
 
     def envelope_capacity(self, month: date) -> dict[str, EnvelopeCapacity]: ...
-
-    def rebalance(self, request: RebalanceRequest) -> RebalanceResult: ...
 
     def finance_revision(self) -> int: ...
 

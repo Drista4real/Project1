@@ -4,26 +4,22 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from app.api.dependencies import UserDependency
 from app.application.budget_plan import (
     BudgetPlanService,
     PurchaseImpactService,
     SetupDefaultsService,
-    rebalance,
-    validate_rebalance_payload,
 )
 from app.domain.budget_plan import (
     BudgetPlan,
     BudgetPlanCreateInput,
     DailyAllocation,
-    PlanAllocation,
     PlanEvent,
     PlanTotals,
     PurchaseImpactRequest,
     PurchaseImpactResult,
-    RebalanceResult,
     SetupDefaults,
     current_moment,
     local_date,
@@ -128,21 +124,6 @@ class EventListResponse(BaseModel):
     items: list[PlanEvent]
 
 
-class RebalanceBody(BaseModel):
-    """The body of a confirmed rebalance."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    expected_version: int = Field(ge=1)
-    current_day: int = Field(ge=1)
-    purchase_amount: str = Field(default="0", max_length=32)
-    allocations: list[PlanAllocation] = Field(min_length=1)
-    idempotency_key: str = Field(min_length=36, max_length=36)
-    account_id: int | None = None
-    category_id: int | None = None
-    description: str | None = Field(default=None, max_length=2000)
-
-
 @router.post("", response_model=PlanResponse, status_code=201)
 def create_plan(data: BudgetPlanCreateInput, service: PlanService) -> PlanResponse:
     """Create a plan from validated inputs; no language model computes money."""
@@ -209,18 +190,6 @@ def get_allocations(plan_id: int, service: PlanService) -> AllocationListRespons
 def get_events(plan_id: int, service: PlanService) -> EventListResponse:
     """Return the audit trail of a plan."""
     return EventListResponse(items=service.events(plan_id))
-
-
-@router.post("/{plan_id}/rebalance", response_model=RebalanceResult)
-def rebalance_plan(
-    plan_id: int, body: RebalanceBody, context: UserDependency
-) -> RebalanceResult:
-    """Apply a confirmed rebalance in a single database transaction."""
-    payload = body.model_dump(mode="json")
-    payload["plan_id"] = plan_id
-    request = validate_rebalance_payload(payload)
-    repository = SupabaseBudgetPlanRepository(context.client, context.user_id)
-    return rebalance(repository, request)
 
 
 @router.post("/{plan_id}/purchase-impact", response_model=PurchaseImpactResult)

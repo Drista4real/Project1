@@ -25,10 +25,7 @@ from app.domain.budget_plan import (
     LOCAL_TIMEZONE,
     BudgetPlan,
     DailyAllocation,
-    PlanAllocation,
     PlanGroup,
-    RebalanceRequest,
-    RebalanceResult,
 )
 from app.domain.transactions import TransactionError
 from app.infrastructure.repositories.budget_plans import (
@@ -288,85 +285,6 @@ class TestConfirmProposal:
 
         assert caught.value.status == 409
         assert caught.value.message == "Đề xuất đã hết hạn, hãy xem lại phương án."
-
-
-class TestRebalanceVersionConflict:
-    """A stale version never overwrites a newer plan."""
-
-    def _request(self) -> RebalanceRequest:
-        return RebalanceRequest(
-            plan_id=42,
-            expected_version=1,
-            current_day=1,
-            purchase_amount=Decimal("0"),
-            allocations=(
-                PlanAllocation(
-                    group_key="food",
-                    pillar="needs",
-                    daily_amount=Decimal("480000"),
-                ),
-            ),
-            idempotency_key=uuid4(),
-        )
-
-    def test_a_stale_version_raises_a_conflict(self):
-        rpc = _RpcQuery(
-            error=APIError(
-                {
-                    "code": "40001",
-                    "message": "Kế hoạch đã thay đổi, hãy tải lại.",
-                }
-            )
-        )
-        client = _Client(rpc=rpc)
-        repository = SupabaseBudgetPlanRepository(client, USER)
-        request = self._request()
-
-        with pytest.raises(TransactionError) as caught:
-            repository.rebalance(request)
-
-        assert caught.value.status == 409
-        assert caught.value.message == "Kế hoạch đã thay đổi, hãy tải lại."
-
-    def test_the_rpc_receives_the_expected_version(self):
-        rpc = _RpcQuery(
-            result=_result(
-                {
-                    "plan_id": 42,
-                    "plan_version": 2,
-                    "rebalanced": True,
-                    "before": {"food": "480000.00"},
-                    "after": {"food": "400000.00"},
-                    "daily_allowance_before": "800000.00",
-                    "daily_allowance_after": "700000.00",
-                    "survival_floor": "200000.00",
-                    "transaction_id": None,
-                }
-            )
-        )
-        client = _Client(rpc=rpc)
-        repository = SupabaseBudgetPlanRepository(client, USER)
-        request = self._request()
-
-        result = repository.rebalance(request)
-
-        assert isinstance(result, RebalanceResult)
-        assert result.plan_version == 2
-        call = client.rpc_payloads[0]
-        assert call["name"] == "rebalance_plan"
-        assert call["payload"]["p_expected_version"] == 1
-        assert call["payload"]["p_idempotency_key"] == str(request.idempotency_key)
-
-    def test_an_empty_result_is_a_conflict(self):
-        rpc = _RpcQuery(result=_result(None))
-        client = _Client(rpc=rpc)
-        repository = SupabaseBudgetPlanRepository(client, USER)
-        request = self._request()
-
-        with pytest.raises(TransactionError) as caught:
-            repository.rebalance(request)
-
-        assert caught.value.status == 409
 
 
 class TestIdempotentPlanCreation:

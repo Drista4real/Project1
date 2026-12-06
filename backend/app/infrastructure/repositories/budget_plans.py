@@ -20,7 +20,6 @@ from app.domain.budget_plan import (
     PlanEvent,
     PlanGroup,
     ProposalDraft,
-    RebalanceRequest,
     RebalanceResult,
     StoredProposal,
     local_date,
@@ -297,47 +296,6 @@ class SupabaseBudgetPlanRepository:
                 entry.total_budget = total_budget
         return capacity
 
-    def rebalance(self, request: RebalanceRequest) -> RebalanceResult:
-        """Apply a rebalance through the single-transaction RPC."""
-        allocations = [
-            {
-                "group_key": item.group_key,
-                "pillar": item.pillar,
-                "daily_amount": str(item.daily_amount),
-            }
-            for item in request.allocations
-        ]
-        purchase: dict[str, Any] = {
-            "amount": str(request.purchase_amount),
-            "group_key": request.allocations[0].group_key,
-        }
-        if request.account_id is not None:
-            purchase["account_id"] = request.account_id
-        if request.category_id is not None:
-            purchase["category_id"] = request.category_id
-        if request.description:
-            purchase["description"] = request.description
-        try:
-            data: dict[str, Any] | None = (
-                self.client.rpc(
-                    "rebalance_plan",
-                    {
-                        "p_plan_id": request.plan_id,
-                        "p_expected_version": request.expected_version,
-                        "p_allocations": allocations,
-                        "p_purchase": purchase,
-                        "p_idempotency_key": str(request.idempotency_key),
-                    },
-                )
-                .execute()
-                .data
-            )
-        except APIError as error:
-            raise _rpc_error(error) from error
-        if not data:
-            raise TransactionError(409, "Rebalance was not applied")
-        return _rebalance_result(data)
-
     def confirm_proposal(
         self,
         proposal_id: UUID,
@@ -599,7 +557,7 @@ def _to_plan(record: dict[str, Any], groups: tuple[PlanGroup, ...]) -> BudgetPla
 
 
 def _rebalance_result(data: dict[str, Any]) -> RebalanceResult:
-    """Read the receipt both rebalancing RPCs return."""
+    """Read the receipt ``confirm_budget_plan_proposal`` returns."""
     return RebalanceResult(
         plan_id=int(data["plan_id"]),
         plan_version=int(data["plan_version"]),

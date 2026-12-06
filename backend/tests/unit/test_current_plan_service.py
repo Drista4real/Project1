@@ -63,7 +63,6 @@ class _Repository:
 
     def __init__(self, plans: list[BudgetPlan]) -> None:
         self.plans = {plan.id: plan for plan in plans}
-        self.rebalanced: list = []
         self.get_calls: list[int] = []
 
     def get(self, plan_id: int) -> BudgetPlan:
@@ -114,10 +113,6 @@ class _Repository:
     def wallet(self, account_id: int) -> dict | None:
         owned = {"id": 7, "name": "Tiền mặt", "is_archived": False}
         return owned if account_id == 7 else None
-
-    def rebalance(self, request):
-        self.rebalanced.append(request)
-        raise AssertionError("a refused plan must never be rebalanced")
 
 
 def _owner_plans(today: date = TODAY) -> list[BudgetPlan]:

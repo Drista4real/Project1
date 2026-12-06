@@ -107,7 +107,8 @@ Migrations are not applied automatically. Two of them are needed for the
 budget engine and the chat agent:
 
 - `supabase/migrations/202611010001_budget_plan_engine.sql` — the plan tables,
-  the RLS policies and the `rebalance_plan` RPC (ADR 0009).
+  the RLS policies and the `rebalance_plan` RPC (ADR 0009), closed to every
+  client by `202612060001_close_rebalance_plan.sql` (ADR 0016).
 - `supabase/migrations/202611010002_chat_agent_slots.sql` — the server-side
   slots and the tool-call trace (ADR 0010).
 
@@ -165,10 +166,10 @@ Apply a new migration with `apply_migrations`, then record it:
 
 ```powershell
 cd backend
-python -m scripts.apply_migrations --only 202611240001_sync_rebalance_plan.sql
+python -m scripts.apply_migrations --only 202612060001_close_rebalance_plan.sql
 cd ..
 npx --yes supabase@3.3.0 db push --workdir backend --remote --dry-run
-npx --yes supabase@3.3.0 migration repair --workdir backend --remote --status applied 202611240001 --yes
+npx --yes supabase@3.3.0 migration repair --workdir backend --remote --status applied 202612060001 --yes
 ```
 
 `db push` is used only with `--dry-run`, to list the versions still pending.
