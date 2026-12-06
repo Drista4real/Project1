@@ -25,7 +25,7 @@ Tài liệu này là bản thảo thiết kế trong repo. Quyết định miề
 |---|---|---|
 | Engine ngân sách | Tính ngân sách khả dụng, hạn mức/ngày, sàn, nhóm và đề xuất cắt giảm bằng Decimal | Đề xuất phải dùng số dư chi tiêu thực; xác định rõ tiền chưa phân bổ |
 | Purchase impact | Đọc mọi giao dịch `expense` đã ghi để tính số dư còn lại | Loại phần chi phí cố định đã khấu trừ, giữ số dư âm, dùng mốc ngày `Asia/Ho_Chi_Minh` và trả dữ liệu cho preview |
-| RPC `rebalance_plan` | Ghi phân bổ, giao dịch, phiên bản và audit trong một transaction; có `plan_version` và idempotency key | Xác minh phương án đã xem, dữ liệu nguồn, ngày, ví và nội dung retry |
+| RPC `rebalance_plan` | Ghi phân bổ, giao dịch, phiên bản và audit trong một transaction; có `plan_version` và idempotency key. Nay đã đóng với mọi client và endpoint REST đã gỡ (ADR 0016) | Đã thay bằng `confirm_budget_plan_proposal` (ADR 0015) |
 | Chat | Có tool registry, tool trace và tối đa một tool call mỗi lượt | Tool preview, chip xác nhận có tham chiếu phương án, trạng thái hủy/xác nhận |
 
 Các đề xuất dưới đây phải giữ [ADR 0005](../adr/0005-envelope-capacity-and-wallet-totals.md), [ADR 0009](../adr/0009-deterministic-budget-engine.md) và [ADR 0010](../adr/0010-conversational-home-canvas.md): LLM không tính tiền; `public.budgets` là nguồn hạn mức envelope; giao dịch và phân bổ chỉ được ghi qua thao tác người dùng xác nhận.
@@ -114,7 +114,7 @@ MVP chỉ áp dụng phương án khi người dùng xác nhận đã mua. Nếu
 
 **Quyết định lưu trữ của bản nháp:** cần bảng riêng `public.budget_plan_proposals`, không dùng `ai_chat_sessions.budget_slots`: slots là JSONB được ghi lại khi thu thập đầu vào, không có ràng buộc trạng thái và không thể khóa như một hàng proposal trong RPC. Bảng đề xuất có `id uuid`, `user_id`, `plan_id`, `chat_session_id` nullable, `status` (`ACTIVE`/`CANCELLED`/`APPLIED`/`EXPIRED`), `plan_version`, `source_revision`, `local_date`, `account_id`, `category_id`, `group_key`, `amount`, `description`, `options jsonb`, `digest`, `algorithm_version`, `floor_acknowledgement_required`, `expires_at`, `applied_event_id`, `idempotency_key`, `request_fingerprint`, `created_at`. Preview ghi snapshot nhất quán; TTL đề xuất mười phút và hết hiệu lực khi sang ngày địa phương mới.
 
-RLS đề xuất cho chủ sở hữu `SELECT`/`INSERT`; chỉ backend tạo nội dung proposal đã kiểm chứng. Chuyển trạng thái chỉ qua hàm `SECURITY DEFINER`: RPC `rebalance_plan` mở rộng để áp dụng và một hàm hủy để đặt `CANCELLED`. Token/digest đơn lẻ không đủ vô hiệu hóa proposal đã hủy. RPC phải kiểm tra nội dung đã lưu, không tin giá hoặc phân bổ gửi lại từ LLM.
+RLS đề xuất cho chủ sở hữu `SELECT`/`INSERT`; chỉ backend tạo nội dung proposal đã kiểm chứng. Chuyển trạng thái chỉ qua hàm `SECURITY DEFINER`: RPC `rebalance_plan` mở rộng để áp dụng và một hàm hủy để đặt `CANCELLED`. (Bản cuối dùng RPC riêng `confirm_budget_plan_proposal` thay vì mở rộng `rebalance_plan`, xem ADR 0015; `rebalance_plan` đã đóng với client, xem ADR 0016.) Token/digest đơn lẻ không đủ vô hiệu hóa proposal đã hủy. RPC phải kiểm tra nội dung đã lưu, không tin giá hoặc phân bổ gửi lại từ LLM.
 
 Khi xác nhận, backend kiểm tra quyền sở hữu, bằng chứng từ tương tác người dùng, trạng thái đề xuất, TTL, phiên bản kế hoạch và revision của **mọi dữ liệu phụ thuộc**. Nếu dữ liệu hoặc kết quả tính lại khác snapshot đã hiển thị, trả xung đột và yêu cầu preview mới. Không tự áp dụng kết quả mới.
 
@@ -142,7 +142,7 @@ Backend tự tạo idempotency key, lấy chủ sở hữu từ phiên xác th�
 - Chat tool xác nhận chưa có `account_id`; RPC yêu cầu ví khi `purchase_amount > 0`. Phải thu thập và kiểm tra ví trước xác nhận.
 - `transactions` chưa liên kết kế hoạch hay `recurring_transactions`; `budget_plans` chỉ lưu tổng `fixed_expenses`. Schema có `auto_create` nhưng chưa có code tự tạo giao dịch từ mục định kỳ.
 - `_spent_between` hiện cộng mọi `expense`, kể cả chi phí cố định, và lọc `TIMESTAMPTZ` bằng chuỗi ngày `YYYY-MM-DD`, không tạo ranh giới 00:00 theo `Asia/Ho_Chi_Minh`; cách diễn giải ranh giới phụ thuộc múi giờ database/session. `remaining_balance` hiện kẹp số dư âm về 0; cần bỏ kẹp để nhận ra `R < 0`.
-- `rebalance_plan` hiện dùng `CURRENT_DATE` của database cho ngày phân bổ và `actual_spent`; cần dùng ngày địa phương đã được ràng buộc trong proposal. RPC cũng cần xác minh ví thuộc chủ sở hữu.
+- `rebalance_plan` hiện dùng `CURRENT_DATE` của database cho ngày phân bổ và `actual_spent`; cần dùng ngày địa phương đã được ràng buộc trong proposal. RPC cũng cần xác minh ví thuộc chủ sở hữu. (Đã giải quyết: `confirm_budget_plan_proposal` dùng `local_date` của proposal và kiểm tra ví; `rebalance_plan` đã đóng với client, ADR 0016.)
 - `evaluate_purchase_impact` hiện trả `SAFE` khi `daily_after ≤ daily_allowance` và chưa dưới sàn; khi `daily_after > daily_allowance` thì trả `WARNING_REBALANCE_NEEDED`. Hai nhánh có vẻ ngược nghĩa theo cách diễn đạt hiện tại; cần xác minh bằng test trước khi quyết định, chưa đổi nghĩa enum.
 - `budget_plan_events` hiện ghi `PURCHASE_CONFIRMED` khi RPC có khoản mua, `REBALANCED` khi không có khoản mua. MVP giữ event `PURCHASE_CONFIRMED` và không mở nhánh mua bằng 0 cho chat.
 - `public.budgets` tiếp tục là nguồn duy nhất cho hạn mức envelope. Snapshot phục vụ xác nhận và audit, không thành nguồn hạn mức thứ hai.

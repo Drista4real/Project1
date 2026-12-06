@@ -464,6 +464,12 @@ Rebalance cần: giảm tổng phần còn lại để D_new khớp
 
 ### 6.4 RPC `rebalance_plan(...)`
 
+> **Đã đóng (ADR 0016).** `anon`, `authenticated` và `service_role` không còn
+> quyền EXECUTE; endpoint `POST /api/v1/budget-plans/{id}/rebalance` đã gỡ.
+> Mọi lần áp dụng khoản mua đi qua `confirm_budget_plan_proposal` (gọi
+> `claim_budget_plan_proposal` trước), từ đề xuất người dùng đã bấm. Phần dưới
+> giữ lại làm lịch sử.
+
 ```sql
 create or replace function public.rebalance_plan(
   p_plan_id          bigint,
@@ -767,8 +773,8 @@ Cần thêm cột `tool_name`, `tool_args` (jsonb), `tool_result` (jsonb) để 
 > Endpoint HTTP hiện có (Ticket A):
 > `POST /api/v1/budget-plans`, `GET /api/v1/budget-plans`,
 > `GET /api/v1/budget-plans/{id}[/allocations|/events]`,
-> `POST /api/v1/budget-plans/{id}/purchase-impact`,
-> `POST /api/v1/budget-plans/{id}/rebalance`.
+> `POST /api/v1/budget-plans/{id}/purchase-impact`.
+> (`POST /api/v1/budget-plans/{id}/rebalance` đã gỡ, ADR 0016.)
 > Tool registry của Ticket C sẽ gọi đúng các service này.
 
 ### 10.2 Quy tắc bắt buộc cho mọi tool
@@ -899,7 +905,8 @@ flowchart LR
 - `GET /api/v1/budget-plans` — danh sách kế hoạch của user
 - `GET /api/v1/budget-plans/{id}` / `/allocations` / `/events`
 - `POST /api/v1/budget-plans/{id}/purchase-impact` — mức cảnh báo (read-only)
-- `POST /api/v1/budget-plans/{id}/rebalance` — ghi qua 1 RPC
+- ~~`POST /api/v1/budget-plans/{id}/rebalance`~~ — đã gỡ (ADR 0016); khoản mua
+  áp dụng qua `confirm_budget_plan_proposal`
 
 **Unit test bắt buộc:**
 - Công thức `B_spendable` / `D_i` / `D_min` ✅
@@ -947,6 +954,7 @@ flowchart LR
   Key là tuỳ chọn; server tự suy ra key từ `turn_key` (id message) cho tool chat,
   nên LLM không bao giờ phải tự bịa UUID.
 - **Version conflict**: `rebalance_plan` raise `PT409` (không phải `40001`) — xem mục 6.4.
+  Nay hàm này đóng với client (ADR 0016); `claim_budget_plan_proposal` giữ cùng quy tắc `PT409`.
 - **Kết quả kiểm chứng**: pytest `791 passed`, Ruff sạch. E2E Java trên PostgreSQL 17
   thật: `68/68` test pass (`BudgetPlanIT` 11/11). SonarCloud quality gate: **OK**
   (security 1, duplication 0.28%).

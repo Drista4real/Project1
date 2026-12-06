@@ -83,7 +83,8 @@
   purchase. It reduces cuttable pillars in a fixed order (`wants`, `culture`,
   `unexpected`) and never drops a funded pillar below its existing category
   limits. The allocation, the purchase, the actual spend and the plan version
-  are written in one database transaction.
+  are written in one database transaction. A rebalance is applied only from
+  a rebalance proposal the user tapped, never from figures a client sends.
 - **Purchase impact**: the deterministic verdict for a proposed purchase:
   `SAFE`, `WARNING_REBALANCE_NEEDED`, `CRITICAL_DANGER` or `INSUFFICIENT_DATA`.
   The engine never estimates when the balance history is too short.

@@ -69,7 +69,9 @@ match a name the user types to an id the server read; there is no paging.
 The confirm tool checks the wallet before calling `rebalance_plan` in a
 separate read, so a wallet archived in between is still written to, with
 only its owner checked by the trigger. The HTTP endpoint
-`POST /budget-plans/{id}/rebalance` gains no wallet rule.
+`POST /budget-plans/{id}/rebalance` gains no wallet rule. Both limits are
+gone: ADR 0015 confirms a stored proposal instead, and ADR 0016 removed the
+endpoint and closed `rebalance_plan` to clients.
 
 Validation on 2026-11-30: the local e2e stack (Supabase PostgreSQL 17.6)
 applied every migration and ran the `sql/` checks, including
