@@ -194,6 +194,9 @@ BEGIN
   PERFORM pg_temp.check(pg_temp.confirm_error(u2, v_proposal, 'APPLY',
       pg_temp.tap(u2, v_proposal, 'APPLY'), k1) = '42501',
     'another user''s proposal is not theirs to confirm');
+  PERFORM pg_temp.check(pg_temp.confirm_error(u1, v_proposal, 'APPLY',
+      pg_temp.tap(u1, v_proposal, 'APPLY'), NULL) = '22023',
+    'a tap without an idempotency key is refused');
   PERFORM pg_temp.check(pg_temp.purchases(u1) = 0, 'a refusal writes nothing');
 
   -- The tapped chip applies the cut computed again in the database.
@@ -242,6 +245,11 @@ BEGIN
   v_again := pg_temp.confirm(u1, v_proposal, 'APPLY', pg_temp.tap(u1, v_proposal, 'APPLY'), k1);
   PERFORM pg_temp.check(v_again = v_receipt AND pg_temp.purchases(u1) = 1,
     'a replay returns the old receipt and writes nothing');
+  -- A later write moves the plan on; the key still answers with its receipt.
+  UPDATE public.budget_plans SET plan_version = plan_version + 1 WHERE id = v_plan;
+  v_again := pg_temp.confirm(u1, v_proposal, 'APPLY', pg_temp.tap(u1, v_proposal, 'APPLY'), k1);
+  PERFORM pg_temp.check(v_again = v_receipt AND pg_temp.purchases(u1) = 1,
+    'a replay answers after the plan version moved on');
   PERFORM pg_temp.check(pg_temp.confirm_error(u1, v_proposal, 'APPLY_BELOW_FLOOR',
       v_message, k1) = 'PT409',
     'the same key with another request is refused');
@@ -352,6 +360,15 @@ BEGIN
   PERFORM pg_temp.check(pg_temp.confirm_error(v_user, v_proposal, 'APPLY',
       pg_temp.tap(v_user, v_proposal, 'APPLY'), gen_random_uuid()) = '22023',
     'a wallet archived since the preview is refused');
+
+  -- A purchase proposal stored without a wallet is never applied.
+  v_user := gen_random_uuid(); v_plan := pg_temp.setup(v_user, 10000);
+  v_proposal := pg_temp.propose(v_user, v_plan, pg_temp.options('APPLY'));
+  UPDATE public.budget_plan_proposals SET account_id = NULL WHERE id = v_proposal;
+  v_code := pg_temp.confirm_error(v_user, v_proposal, 'APPLY',
+    pg_temp.tap(v_user, v_proposal, 'APPLY'), gen_random_uuid());
+  PERFORM pg_temp.check(v_code = '22023' AND pg_temp.purchases(v_user) = 0,
+    'a proposal without a wallet is refused');
 
   -- The spend lands on the row of the proposal's day, as the cut does, even
   -- when an owner's write left its day_index out of step with its date.

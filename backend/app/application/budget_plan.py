@@ -12,8 +12,6 @@ from datetime import date, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
-from pydantic import ValidationError
-
 from app.application.chat_tools import allocation_payload
 from app.domain.budget_plan import (
     OPTION_APPLY,
@@ -32,8 +30,6 @@ from app.domain.budget_plan import (
     PurchaseImpactResult,
     RebalanceInfeasible,
     RebalanceProposal,
-    RebalanceRequest,
-    RebalanceResult,
     RebalanceReview,
     RemainingBalanceSource,
     SetupDefaults,
@@ -607,23 +603,3 @@ class PurchaseImpactService:
             )
         except ValueError as error:
             raise TransactionError(422, str(error)) from error
-
-
-def validate_rebalance_payload(payload: dict) -> RebalanceRequest:
-    """Validate a rebalance payload before any write happens."""
-    try:
-        return RebalanceRequest.model_validate(payload)
-    except ValidationError as error:
-        raise TransactionError(422, "Invalid rebalance payload") from error
-
-
-def rebalance(
-    repository: BudgetPlanRepository, request: RebalanceRequest
-) -> RebalanceResult:
-    """Execute a confirmed rebalance through the single-transaction port."""
-    try:
-        return repository.rebalance(request)
-    except TransactionError:
-        raise
-    except ValueError as error:
-        raise TransactionError(422, str(error)) from error

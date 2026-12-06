@@ -118,9 +118,6 @@ class _Repository:
         )
 
     # The finance writes the tool must never reach.
-    def rebalance(self, request):
-        raise AssertionError("propose_rebalance must not rebalance")
-
     def create(self, plan, allocations):
         raise AssertionError("propose_rebalance must not create a plan")
 
