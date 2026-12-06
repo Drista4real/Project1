@@ -390,17 +390,17 @@ class StoredProposal(BaseModel):
 class BudgetPlanRepository(Protocol):
     """Persistence port for budget plans."""
 
-    def create(
-        self, plan: BudgetPlan, allocations: list[DailyAllocation]
-    ) -> BudgetPlan: ...
+    def create(self, data: BudgetPlanCreateInput) -> BudgetPlan:
+        """Store a plan; the database computes its daily rows (ADR 0017)."""
+        ...
 
     def get(self, plan_id: int) -> BudgetPlan: ...
 
-    def list_plans(
-        self, active_only: bool, limit: int, offset: int, today: date | None = None
-    ) -> dict: ...
+    def list_plans(self, active_only: bool, limit: int, offset: int) -> dict: ...
 
-    def expire_overdue(self, today: date) -> int: ...
+    def expire_overdue(self) -> int:
+        """Expire the owner's overdue open plans on the database's clock."""
+        ...
 
     def allocations(self, plan_id: int) -> list[DailyAllocation]: ...
 
@@ -715,39 +715,6 @@ def next_income_date(
         day = next(d for d in _payroll_dates(today, payroll_day) if d >= earliest)
         return NextIncome(date=day, source="payroll_day")
     return NextIncome(date=None, source="none")
-
-
-def daily_group_amounts(total_amount: Decimal, duration_days: int) -> list[Decimal]:
-    """Split a group total into per-day amounts that sum back to the total."""
-    if duration_days < 1:
-        raise ValueError("duration_days must be positive")
-    base = quantize_money(total_amount / duration_days)
-    amounts = [base] * (duration_days - 1)
-    amounts.append(quantize_money(total_amount - base * (duration_days - 1)))
-    return amounts
-
-
-def build_daily_allocations(
-    *,
-    totals: PlanTotals,
-    duration_days: int,
-    start_date: date,
-) -> list[DailyAllocation]:
-    """Materialise every group for every day of the plan."""
-    allocations: list[DailyAllocation] = []
-    for group in totals.groups:
-        amounts = daily_group_amounts(group.total_amount, duration_days)
-        for index, amount in enumerate(amounts, start=1):
-            allocations.append(
-                DailyAllocation(
-                    day_index=index,
-                    alloc_date=date.fromordinal(start_date.toordinal() + index - 1),
-                    group_key=group.group_key,
-                    pillar=group.pillar,
-                    amount=amount,
-                )
-            )
-    return allocations
 
 
 def _pillar_floors(

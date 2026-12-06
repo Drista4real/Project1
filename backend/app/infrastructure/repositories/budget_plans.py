@@ -14,6 +14,7 @@ from app.domain.budget_plan import (
     OPEN_PLAN_STATUSES,
     PLAN_GROUPS,
     BudgetPlan,
+    BudgetPlanCreateInput,
     DailyAllocation,
     EnvelopeCapacity,
     PlanAllocation,
@@ -23,7 +24,6 @@ from app.domain.budget_plan import (
     RebalanceResult,
     StoredProposal,
     local_date,
-    local_today,
     plan_end_date,
 )
 from app.domain.transactions import TransactionError
@@ -62,65 +62,46 @@ class SupabaseBudgetPlanRepository:
 
     # -- plans ---------------------------------------------------------------
 
-    def create(
-        self, plan: BudgetPlan, allocations: list[DailyAllocation]
-    ) -> BudgetPlan:
-        """Persist a plan with its daily projection in one round trip.
+    def create(self, data: BudgetPlanCreateInput) -> BudgetPlan:
+        """Store a plan through ``create_budget_plan`` (ADR 0017).
 
-        The plan carries an optional idempotency key. A repeated request with
-        the same key returns the plan that was already stored instead of
-        writing a second one, so a retried call never duplicates a plan.
+        Only the setup answers travel: the database computes the plan and
+        every daily row itself, so no client chooses an allocation. A
+        repeated idempotency key returns the plan already stored, and the
+        function answers the same way to two requests racing on one key, so
+        the groups are read back from the stored rows, never these answers.
         """
-        if plan.idempotency_key is not None:
-            existing = self._find_by_idempotency_key(plan.idempotency_key)
+        if data.idempotency_key is not None:
+            existing = self._find_by_idempotency_key(data.idempotency_key)
             if existing is not None:
                 return existing
-        payload = {
-            "user_id": self.user_id,
-            "title": plan.title,
-            "status": plan.status,
-            "total_income": str(plan.total_income),
-            "duration_days": plan.duration_days,
-            "savings_target": str(plan.savings_target),
-            "fixed_expenses": str(plan.fixed_expenses),
-            "start_date": plan.start_date.isoformat(),
-            "spendable_budget": str(plan.spendable_budget),
-            "daily_allowance": str(plan.daily_allowance),
-            "survival_floor": str(plan.survival_floor),
-            "plan_version": plan.plan_version,
-            "config_version": plan.config_version,
-            "idempotency_key": (
-                str(plan.idempotency_key)
-                if plan.idempotency_key is not None
+        params = {
+            "p_title": data.title,
+            "p_total_income": str(data.total_income),
+            "p_duration_days": data.duration_days,
+            "p_savings_target": str(data.savings_target),
+            "p_fixed_expenses": str(data.fixed_expenses),
+            "p_survival_floor_override": (
+                str(data.survival_floor_override)
+                if data.survival_floor_override is not None
                 else None
+            ),
+            "p_food_ratio": data.group_ratios.food,
+            "p_transport_ratio": data.group_ratios.transport,
+            "p_lifestyle_ratio": data.group_ratios.lifestyle,
+            "p_start_date": data.start_date.isoformat(),
+            "p_idempotency_key": (
+                str(data.idempotency_key) if data.idempotency_key is not None else None
             ),
         }
         try:
-            result = self.client.table("budget_plans").insert(payload).execute()
+            stored = self.client.rpc("create_budget_plan", params).execute().data
         except APIError as error:
-            if error.code == "23505" and plan.idempotency_key is not None:
-                existing = self._find_by_idempotency_key(plan.idempotency_key)
-                if existing is not None:
-                    return existing
             raise _rpc_error(error) from error
-        if not result.data:
+        if not stored:
             raise TransactionError(409, "Unable to create budget plan")
-        record = result.data[0]
-        rows = [
-            {
-                "plan_id": record["id"],
-                "day_index": item.day_index,
-                "alloc_date": item.alloc_date.isoformat(),
-                "group_key": item.group_key,
-                "pillar": item.pillar,
-                "amount": str(item.amount),
-                "actual_spent": str(item.actual_spent),
-            }
-            for item in allocations
-        ]
-        if rows:
-            self.client.table("daily_allocations").insert(rows).execute()
-        return _to_plan(record, plan.groups)
+        record = stored[0] if isinstance(stored, list) else stored
+        return _to_plan(record, self._created_groups(record))
 
     def get(self, plan_id: int) -> BudgetPlan:
         """Return one plan owned by the authenticated user."""
@@ -136,17 +117,14 @@ class SupabaseBudgetPlanRepository:
         record = result.data[0]
         return _to_plan(record, self._groups_from_allocations(record))
 
-    def list_plans(
-        self, active_only: bool, limit: int, offset: int, today: date | None = None
-    ) -> dict:
+    def list_plans(self, active_only: bool, limit: int, offset: int) -> dict:
         """List plans owned by the authenticated user.
 
         Open plans past their last day are expired first, so ``active_only``
-        never returns an expired plan. ``today`` is the Vietnam day and
-        defaults to now.
+        never returns an expired plan.
         """
         if active_only:
-            self.expire_overdue(today or local_today())
+            self.expire_overdue()
         query = self.client.table("budget_plans").select("*", count="exact")
         query = query.eq("user_id", self.user_id)
         if active_only:
@@ -165,38 +143,20 @@ class SupabaseBudgetPlanRepository:
             "offset": offset,
         }
 
-    def expire_overdue(self, today: date) -> int:
+    def expire_overdue(self) -> int:
         """Mark the owner's open plans past their last day as ``EXPIRED``.
 
-        Returns how many plans expired. The update repeats the status filter,
-        so a plan that changed status in between is left alone.
+        ``expire_overdue_budget_plans`` decides the day on the database's
+        Vietnam clock, so no caller expires a plan early (ADR 0017). Returns
+        how many plans expired.
         """
-        result = (
-            self.client.table("budget_plans")
-            .select("id, start_date, duration_days")
-            .eq("user_id", self.user_id)
-            .in_("status", list(OPEN_PLAN_STATUSES))
-            .execute()
-        )
-        overdue = [
-            row["id"]
-            for row in result.data
-            if today
-            > plan_end_date(
-                date.fromisoformat(row["start_date"]), int(row["duration_days"])
+        try:
+            expired = (
+                self.client.rpc("expire_overdue_budget_plans", {}).execute().data
             )
-        ]
-        if not overdue:
-            return 0
-        (
-            self.client.table("budget_plans")
-            .update({"status": "EXPIRED"})
-            .eq("user_id", self.user_id)
-            .in_("id", overdue)
-            .in_("status", list(OPEN_PLAN_STATUSES))
-            .execute()
-        )
-        return len(overdue)
+        except APIError as error:
+            raise _rpc_error(error) from error
+        return int(expired or 0)
 
     def allocations(self, plan_id: int) -> list[DailyAllocation]:
         """Return the daily projection of a plan."""
@@ -426,6 +386,35 @@ class SupabaseBudgetPlanRepository:
             return None
         record = result.data[0]
         return _to_plan(record, self._groups_from_allocations(record))
+
+    def _created_groups(self, record: dict[str, Any]) -> tuple[PlanGroup, ...]:
+        """A new plan's groups, from its first and last stored day.
+
+        Every day before the last holds the daily amount and the last day the
+        remainder, so a group's total is daily x (n - 1) + last: the figures
+        ``compute_plan_totals`` gives, read from the rows that were stored.
+        """
+        days = int(record["duration_days"])
+        result = (
+            self.client.table("daily_allocations")
+            .select("group_key, pillar, day_index, amount")
+            .eq("plan_id", record["id"])
+            .in_("day_index", sorted({1, days}))
+            .execute()
+        )
+        amounts = {
+            (row["group_key"], row["day_index"]): _decimal(row["amount"])
+            for row in result.data
+        }
+        return tuple(
+            PlanGroup(
+                group_key=key,  # type: ignore[arg-type]
+                pillar=GROUP_PILLARS[key],
+                daily_amount=amounts[(key, 1)],
+                total_amount=amounts[(key, 1)] * (days - 1) + amounts[(key, days)],
+            )
+            for key in PLAN_GROUPS
+        )
 
     def groups_on(self, plan_id: int, day: date) -> tuple[PlanGroup, ...]:
         """The plan's groups on exactly ``day``, or none when a group lacks a row.

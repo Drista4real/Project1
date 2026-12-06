@@ -82,7 +82,7 @@ class _Repository:
             if not item["is_archived"]
         ]
 
-    def list_plans(self, active_only, limit, offset, today=None) -> dict:
+    def list_plans(self, active_only, limit, offset) -> dict:
         self.calls.append("list_plans")
         items = [self.plan] if self.plan.status in OPEN_PLAN_STATUSES else []
         return {"items": items, "total": len(items), "limit": limit, "offset": offset}
@@ -118,7 +118,7 @@ class _Repository:
         )
 
     # The finance writes the tool must never reach.
-    def create(self, plan, allocations):
+    def create(self, data):
         raise AssertionError("propose_rebalance must not create a plan")
 
 

@@ -108,7 +108,7 @@ def _input(**overrides) -> BudgetPlanCreateInput:
 class _NoWriteRepository:
     """A repository that fails the test if anything is written."""
 
-    def create(self, plan, allocations):
+    def create(self, data):
         raise AssertionError("the preview must not save a plan")
 
 

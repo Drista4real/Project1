@@ -24,8 +24,7 @@ from postgrest.exceptions import APIError
 from app.domain.budget_plan import (
     LOCAL_TIMEZONE,
     BudgetPlan,
-    DailyAllocation,
-    PlanGroup,
+    BudgetPlanCreateInput,
 )
 from app.domain.transactions import TransactionError
 from app.infrastructure.repositories.budget_plans import (
@@ -42,7 +41,6 @@ class _Query:
     def __init__(self, result=None, error=None):
         self.result = result
         self.error = error
-        self.inserted: list[dict] = []
         self.filters: list[tuple] = []
 
     def select(self, columns="*", **kwargs):
@@ -58,10 +56,6 @@ class _Query:
     def range(self, *args, **kwargs):
         return self
 
-    def insert(self, payload):
-        self.inserted.append(payload)
-        return self
-
     def in_(self, column, values):
         self.filters.append((column, tuple(values)))
         return self
@@ -71,10 +65,6 @@ class _Query:
         return self
 
     def limit(self, count):
-        return self
-
-    def update(self, payload):
-        self.updated = payload
         return self
 
     def execute(self):
@@ -122,36 +112,8 @@ class _Client:
 def _result(data):
     result = Mock()
     result.data = data
-    result.count = len(data) if data else 0
+    result.count = len(data) if isinstance(data, list) else 0
     return result
-
-
-def _plan(**overrides) -> BudgetPlan:
-    payload = {
-        "id": 0,
-        "title": "Kế hoạch chi tiêu",
-        "status": "ACTIVE",
-        "total_income": Decimal("8000000"),
-        "duration_days": 7,
-        "savings_target": Decimal("1000000"),
-        "fixed_expenses": Decimal("1400000"),
-        "start_date": date(2026, 11, 1),
-        "spendable_budget": Decimal("5600000"),
-        "daily_allowance": Decimal("800000"),
-        "survival_floor": Decimal("200000"),
-        "plan_version": 1,
-        "config_version": "budget-engine-v1",
-        "groups": (
-            PlanGroup(
-                group_key="food",
-                pillar="needs",
-                daily_amount=Decimal("480000"),
-                total_amount=Decimal("3360000"),
-            ),
-        ),
-    }
-    payload.update(overrides)
-    return BudgetPlan(**payload)
 
 
 def _stored_plan(**overrides) -> dict:
@@ -178,15 +140,17 @@ def _stored_plan(**overrides) -> dict:
     return payload
 
 
-def _allocation() -> DailyAllocation:
-    return DailyAllocation(
-        day_index=1,
-        alloc_date=date(2026, 11, 1),
-        group_key="food",
-        pillar="needs",
-        amount=Decimal("480000"),
-        actual_spent=Decimal("0"),
-    )
+def _input(**overrides) -> BudgetPlanCreateInput:
+    """The setup answers of ``_stored_plan()``."""
+    payload = {
+        "total_income": Decimal("8000000"),
+        "duration_days": 7,
+        "savings_target": Decimal("1000000"),
+        "fixed_expenses": Decimal("1400000"),
+        "start_date": date(2026, 11, 1),
+    }
+    payload.update(overrides)
+    return BudgetPlanCreateInput(**payload)
 
 
 class TestRpcErrorMapping:
@@ -287,115 +251,177 @@ class TestConfirmProposal:
         assert caught.value.message == "Đề xuất đã hết hạn, hãy xem lại phương án."
 
 
-class TestIdempotentPlanCreation:
-    """A repeated idempotency key never stores a second plan."""
+def _days(first: dict, last: dict, days: int = 7) -> _Query:
+    """The first and last day's rows of a stored plan, as the read returns them."""
+    pillars = {"food": "needs", "transport": "needs", "lifestyle": "wants"}
+    return _Query(
+        result=_result(
+            [
+                {
+                    "group_key": key,
+                    "pillar": pillars[key],
+                    "day_index": day,
+                    "amount": amount,
+                }
+                for day, amounts in ((1, first), (days, last))
+                for key, amount in amounts.items()
+            ]
+        )
+    )
 
-    def test_the_key_is_written_with_the_plan(self):
+
+class TestPlanCreation:
+    """Only the setup answers reach create_budget_plan (ADR 0017)."""
+
+    def test_the_answers_reach_the_rpc_and_no_table_is_written(self):
+        rpc = _RpcQuery(result=_result(_stored_plan(id=42)))
+        days = _days(
+            {"food": "480000.00", "transport": "120000.00", "lifestyle": "200000.00"},
+            {"food": "480000.00", "transport": "120000.00", "lifestyle": "200000.00"},
+        )
+        client = _Client([days], rpc=rpc)
+
+        stored = SupabaseBudgetPlanRepository(client, USER).create(_input())
+
+        assert stored.id == 42
+        # Only the stored plan's first and last day are read; nothing is written.
+        assert client.requested == ["daily_allocations"]
+        assert ("plan_id", 42) in days.filters
+        assert ("day_index", (1, 7)) in days.filters
+        assert client.rpc_payloads == [
+            {
+                "name": "create_budget_plan",
+                "payload": {
+                    "p_title": "Kế hoạch chi tiêu",
+                    "p_total_income": "8000000",
+                    "p_duration_days": 7,
+                    "p_savings_target": "1000000",
+                    "p_fixed_expenses": "1400000",
+                    "p_survival_floor_override": None,
+                    "p_food_ratio": 60,
+                    "p_transport_ratio": 15,
+                    "p_lifestyle_ratio": 25,
+                    "p_start_date": "2026-11-01",
+                    "p_idempotency_key": None,
+                },
+            }
+        ]
+
+    def test_the_groups_are_the_stored_rows_not_the_request_s(self):
+        # Two requests raced on one key with different answers: the function
+        # returns the plan the other request stored, so its rows, not these
+        # answers, are the plan's groups.
+        rpc = _RpcQuery(result=_result(_stored_plan(id=42)))
+        days = _days(
+            {"food": "1.67", "transport": "0.83", "lifestyle": "0.83"},
+            {"food": "1.66", "transport": "0.84", "lifestyle": "0.84"},
+        )
         lookup = _Query(result=_result([]))
-        insert = _Query(result=_result([_stored_plan()]))
-        allocations = _Query(result=_result([]))
-        client = _Client([lookup, insert, allocations])
-        repository = SupabaseBudgetPlanRepository(client, USER)
+        client = _Client([lookup, days], rpc=rpc)
         key = uuid4()
 
-        repository.create(_plan(idempotency_key=key), [_allocation()])
+        stored = SupabaseBudgetPlanRepository(client, USER).create(
+            _input(idempotency_key=key)
+        )
 
-        assert insert.inserted[0]["idempotency_key"] == str(key)
+        assert [
+            (group.group_key, group.pillar, group.daily_amount, group.total_amount)
+            for group in stored.groups
+        ] == [
+            ("food", "needs", Decimal("1.67"), Decimal("11.68")),
+            ("transport", "needs", Decimal("0.83"), Decimal("5.82")),
+            ("lifestyle", "wants", Decimal("0.83"), Decimal("5.82")),
+        ]
+
+    def test_a_one_day_plan_reads_its_single_day(self):
+        rpc = _RpcQuery(result=_result(_stored_plan(id=42, duration_days=1)))
+        one_day = {"food": "300", "transport": "75", "lifestyle": "125"}
+        days = _days(one_day, one_day, days=1)
+        client = _Client([days], rpc=rpc)
+
+        stored = SupabaseBudgetPlanRepository(client, USER).create(
+            _input(duration_days=1)
+        )
+
+        assert ("day_index", (1,)) in days.filters
+        assert [(g.daily_amount, g.total_amount) for g in stored.groups] == [
+            (Decimal("300"), Decimal("300")),
+            (Decimal("75"), Decimal("75")),
+            (Decimal("125"), Decimal("125")),
+        ]
+
+    def test_the_floor_override_and_the_key_reach_the_rpc(self):
+        lookup = _Query(result=_result([]))
+        same = {"food": "1", "transport": "1", "lifestyle": "1"}
+        rpc = _RpcQuery(result=_result([_stored_plan()]))
+        client = _Client([lookup, _days(same, same)], rpc=rpc)
+        key = uuid4()
+
+        SupabaseBudgetPlanRepository(client, USER).create(
+            _input(survival_floor_override=Decimal("12345.67"), idempotency_key=key)
+        )
+
+        payload = client.rpc_payloads[0]["payload"]
+        assert payload["p_survival_floor_override"] == "12345.67"
+        assert payload["p_idempotency_key"] == str(key)
 
     def test_a_known_key_returns_the_stored_plan(self):
         lookup = _Query(result=_result([_stored_plan(id=42)]))
         groups = _Query(result=_result([]))
-        client = _Client([lookup, groups])
-        repository = SupabaseBudgetPlanRepository(client, USER)
+        client = _Client([lookup, groups], rpc=_RpcQuery())
         key = uuid4()
 
-        stored = repository.create(_plan(idempotency_key=key), [_allocation()])
-
-        assert stored.id == 42
-        # Nothing was inserted: the lookup answered first.
-        assert lookup.inserted == []
-        assert groups.inserted == []
-
-    def test_a_duplicate_race_returns_the_stored_plan(self):
-        lookup = _Query(result=_result([]))
-        insert = _Query(
-            error=APIError({"code": "23505", "message": "duplicate key"})
+        stored = SupabaseBudgetPlanRepository(client, USER).create(
+            _input(idempotency_key=key)
         )
-        race = _Query(result=_result([_stored_plan(id=42)]))
-        groups = _Query(result=_result([]))
-        client = _Client([lookup, insert, race, groups])
-        repository = SupabaseBudgetPlanRepository(client, USER)
-        key = uuid4()
-
-        stored = repository.create(_plan(idempotency_key=key), [_allocation()])
 
         assert stored.id == 42
-        assert insert.inserted[0]["idempotency_key"] == str(key)
+        # The lookup answered first: nothing reached the function.
+        assert client.rpc_payloads == []
 
-    def test_a_plan_without_a_key_is_written_as_is(self):
-        insert = _Query(result=_result([_stored_plan()]))
-        allocations = _Query(result=_result([]))
-        client = _Client([insert, allocations])
-        repository = SupabaseBudgetPlanRepository(client, USER)
+    def test_a_refused_plan_keeps_the_database_s_reason(self):
+        rpc = _RpcQuery(
+            error=APIError(
+                {"code": "22023", "message": "Group ratios must add up to 100"}
+            )
+        )
+        repository = SupabaseBudgetPlanRepository(_Client(rpc=rpc), USER)
 
-        repository.create(_plan(), [_allocation()])
+        with pytest.raises(TransactionError) as caught:
+            repository.create(_input())
 
-        assert insert.inserted[0]["idempotency_key"] is None
+        assert caught.value.status == 422
+        assert caught.value.message == "Group ratios must add up to 100"
 
 
 class TestPlanExpiry:
-    """Open plans past their last Vietnam day become ``EXPIRED``."""
+    """The database expires the owner's overdue plans on its own clock."""
 
-    def _candidates(self):
-        # Plan 1 ends on 2026-11-07, plan 2 on 2026-11-08.
-        return _Query(
-            result=_result(
-                [
-                    {"id": 1, "start_date": "2026-11-01", "duration_days": 7},
-                    {"id": 2, "start_date": "2026-11-02", "duration_days": 7},
-                ]
-            )
-        )
+    def test_expiry_is_the_database_s_and_takes_no_day(self):
+        client = _Client(rpc=_RpcQuery(result=_result(2)))
 
-    def test_only_the_plans_past_their_last_day_expire(self):
-        candidates = self._candidates()
-        update = _Query(result=_result([{"id": 1}]))
-        client = _Client([candidates, update])
-        repository = SupabaseBudgetPlanRepository(client, USER)
-
-        expired = repository.expire_overdue(date(2026, 11, 8))
-
-        assert expired == 1
-        assert ("user_id", USER) in candidates.filters
-        assert ("status", ("ACTIVE", "REBALANCED")) in candidates.filters
-        assert update.updated == {"status": "EXPIRED"}
-        assert ("user_id", USER) in update.filters
-        assert ("id", (1,)) in update.filters
-        # A plan that changed status meanwhile is not overwritten.
-        assert ("status", ("ACTIVE", "REBALANCED")) in update.filters
-
-    def test_a_plan_on_its_last_day_is_left_open(self):
-        client = _Client([self._candidates()])
-        repository = SupabaseBudgetPlanRepository(client, USER)
-
-        assert repository.expire_overdue(date(2026, 11, 7)) == 0
-        # No update is sent when nothing is overdue.
-        assert client.requested == ["budget_plans"]
+        assert SupabaseBudgetPlanRepository(client, USER).expire_overdue() == 2
+        assert client.rpc_payloads == [
+            {"name": "expire_overdue_budget_plans", "payload": {}}
+        ]
+        assert client.requested == []
 
     def test_listing_open_plans_expires_the_overdue_ones_first(self):
-        candidates = self._candidates()
-        update = _Query(result=_result([{"id": 1}]))
         listing = _Query(result=_result([_stored_plan(id=2)]))
         # The batched read of the groups, then get()'s read for a plan
         # without rows on its day.
         client = _Client(
-            [candidates, update, listing, _AllocationTable([]), _AllocationTable([])]
+            [listing, _AllocationTable([]), _AllocationTable([])],
+            rpc=_RpcQuery(result=_result(1)),
         )
         repository = SupabaseBudgetPlanRepository(client, USER)
 
-        page = repository.list_plans(True, 30, 0, today=date(2026, 11, 8))
+        page = repository.list_plans(True, 30, 0)
 
-        assert update.updated == {"status": "EXPIRED"}
+        assert [call["name"] for call in client.rpc_payloads] == [
+            "expire_overdue_budget_plans"
+        ]
+        assert ("status", ("ACTIVE", "REBALANCED")) in listing.filters
         assert [plan.id for plan in page["items"]] == [2]
 
     def test_listing_every_plan_changes_nothing(self):
@@ -403,15 +429,15 @@ class TestPlanExpiry:
         client = _Client([listing, _AllocationTable([]), _AllocationTable([])])
         repository = SupabaseBudgetPlanRepository(client, USER)
 
-        page = repository.list_plans(False, 30, 0, today=date(2026, 11, 8))
+        page = repository.list_plans(False, 30, 0)
 
-        # Only reads: the plans, then their groups; nothing is updated.
+        # Only reads: the plans, then their groups; no function is called.
         assert client.requested == [
             "budget_plans",
             "daily_allocations",
             "daily_allocations",
         ]
-        assert not hasattr(listing, "updated")
+        assert client.rpc_payloads == []
         assert page["items"][0].status == "EXPIRED"
 
 

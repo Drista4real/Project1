@@ -59,10 +59,14 @@ def _plan(plan_id: int, start_date: date, **overrides) -> BudgetPlan:
 
 
 class _Repository:
-    """An in-memory store of one owner's plans that expires like the real one."""
+    """An in-memory store of one owner's plans that expires like the real one.
 
-    def __init__(self, plans: list[BudgetPlan]) -> None:
+    The database expires on its own clock; here that clock reads ``today``.
+    """
+
+    def __init__(self, plans: list[BudgetPlan], today: date = TODAY) -> None:
         self.plans = {plan.id: plan for plan in plans}
+        self.today = today
         self.get_calls: list[int] = []
 
     def get(self, plan_id: int) -> BudgetPlan:
@@ -74,19 +78,19 @@ class _Repository:
     def groups_on(self, plan_id: int, day: date):
         return self.plans[plan_id].groups
 
-    def expire_overdue(self, today: date) -> int:
+    def expire_overdue(self) -> int:
         overdue = [
             plan
             for plan in self.plans.values()
-            if plan.status in OPEN_PLAN_STATUSES and is_plan_expired(plan, today)
+            if plan.status in OPEN_PLAN_STATUSES and is_plan_expired(plan, self.today)
         ]
         for plan in overdue:
             self.plans[plan.id] = plan.model_copy(update={"status": "EXPIRED"})
         return len(overdue)
 
-    def list_plans(self, active_only, limit, offset, today=None) -> dict:
+    def list_plans(self, active_only, limit, offset) -> dict:
         if active_only:
-            self.expire_overdue(today)
+            self.expire_overdue()
         items = [
             plan
             for plan in self.plans.values()
