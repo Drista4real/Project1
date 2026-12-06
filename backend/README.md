@@ -140,6 +140,16 @@ python -m scripts.apply_migrations --only 202611010002_chat_agent_slots.sql
 Without the migrations the chat still answers, but the collected slots and
 the tool trace are dropped, and `/api/v1/budget-plans` answers 503.
 
+The plan tables become read-only to clients in two steps (ADR 0017). An API
+older than that change writes them directly, so apply them around the deploy,
+not with the rest:
+
+```powershell
+python -m scripts.apply_migrations --only 202612060002_budget_plan_write_rpcs.sql
+# deploy the API that calls create_budget_plan, then:
+python -m scripts.apply_migrations --only 202612060003_plan_tables_read_only.sql
+```
+
 ### Track migrations with the Supabase CLI
 
 Until 2026-11-24 every migration was pasted into the SQL editor, so
