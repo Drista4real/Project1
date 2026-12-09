@@ -220,6 +220,30 @@ class ProposalConfirmIT {
         assertEquals(bank, ((Number) written.get(0).get("account_id")).longValue());
     }
 
+    @Test
+    void aRetryWithTheSameKeyReturnsTheReceiptAndAnotherRequestIsRefused() {
+        Owner owner = owner();
+        Api api = owner.api();
+        String proposal = propose(owner);
+        String key = UUID.randomUUID().toString();
+        long message = tap(api, proposal);
+        String receipt = expect(confirm(api, proposal, "APPLY", message, key), 200).asString();
+
+        // The response was lost: the client sends the same request again, or
+        // the user taps the chip again in a new message.
+        assertEquals(receipt, expect(confirm(api, proposal, "APPLY", message, key), 200).asString());
+        assertEquals(receipt, expect(confirm(api, proposal, "APPLY", tap(api, proposal), key), 200).asString());
+        // The same key for another request is refused, and so is the applied
+        // proposal under another key.
+        conflict(confirm(api, proposal, "APPLY_BELOW_FLOOR", message, key));
+        conflict(confirm(api, proposal));
+
+        assertEquals(1, purchases(api).size());
+        assertEquals(1, expect(api.databaseApi().get("/rest/v1/budget_plan_events?select=id"), 200)
+            .jsonPath().getList("$").size());
+        assertEquals(2, ((Number) plan(owner).get("plan_version")).intValue());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"transaction", "category", "envelope"})
     void aWriteElsewhereSincePreviewIsAConflictThatChangesNothing(String edit) {

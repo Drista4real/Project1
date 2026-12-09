@@ -410,6 +410,68 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- One key, twice at once
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  u uuid := gen_random_uuid();
+  v_plan bigint;
+  p uuid;
+  k uuid := gen_random_uuid();
+  v text[];
+BEGIN
+  -- A double tap: the same chip, the same key, two messages, both in flight.
+  PERFORM pg_temp.start_case();
+  COMMIT;
+  v_plan := pg_temp.setup(u);
+  p :=pg_temp.propose(u, v_plan, 1, 1500000, pg_temp.example());
+  v := ARRAY[pg_temp.confirm_sql(p, pg_temp.tap(u, p), k),
+             pg_temp.confirm_sql(p, pg_temp.tap(u, p), k)];
+  COMMIT;
+  v := pg_temp.race(pg_temp.wallet_gate(u), u, v[1], u, v[2]);
+  PERFORM pg_temp.check(pg_temp.code(v[1]) = 'OK', 'the first tap applies: ' || v[1]);
+  PERFORM pg_temp.check(v[2] = v[1], 'the second tap returns the same receipt: ' || v[2]);
+  PERFORM pg_temp.check(pg_temp.purchases(u) = 1 AND pg_temp.events(u) = 1
+    AND pg_temp.version(v_plan) = 2, 'a double tap writes once');
+
+  -- Two requests storing a proposal under one key: the second meets the
+  -- first through ON CONFLICT DO NOTHING (ADR 0013), not through its
+  -- lookup, because the first had not committed when it looked. The gate
+  -- is the revision row both lock before inserting.
+  PERFORM pg_temp.start_case();
+  COMMIT;
+  u := gen_random_uuid();
+  v_plan := pg_temp.setup(u);
+  k := gen_random_uuid();
+  v := ARRAY[pg_temp.create_sql(u, v_plan, 1, 1500000, pg_temp.example(), k, repeat('1', 64)),
+             pg_temp.create_sql(u, v_plan, 1, 1500000, pg_temp.example(), k, repeat('2', 64))];
+  COMMIT;
+  v := pg_temp.race(format('SELECT 1 FROM public.finance_revisions WHERE user_id = %L FOR UPDATE', u),
+    u, v[1], u, v[2]);
+  PERFORM pg_temp.check(pg_temp.code(v[1]) = 'OK', 'the first request stores: ' || v[1]);
+  PERFORM pg_temp.check(pg_temp.code(v[2]) = 'PT409',
+    'the same key with another request is refused: ' || v[2]);
+  PERFORM pg_temp.check((SELECT count(*) FROM public.budget_plan_proposals
+      WHERE user_id = u AND idempotency_key = k AND request_fingerprint = repeat('1', 64)) = 1
+    AND (SELECT count(*) FROM public.budget_plan_proposals WHERE user_id = u) = 1,
+    'one proposal, the first request''s');
+
+  k := gen_random_uuid();
+  v := ARRAY[pg_temp.create_sql(u, v_plan, 1, 1500000, pg_temp.example(), k, repeat('3', 64)),
+             pg_temp.create_sql(u, v_plan, 1, 1500000, pg_temp.example(), k, repeat('3', 64))];
+  COMMIT;
+  v := pg_temp.race(format('SELECT 1 FROM public.finance_revisions WHERE user_id = %L FOR UPDATE', u),
+    u, v[1], u, v[2]);
+  PERFORM pg_temp.check(pg_temp.code(v[1]) = 'OK' AND v[2] = v[1],
+    'the same request under one key returns the stored proposal: ' || v[1] || ' / ' || v[2]);
+  PERFORM pg_temp.check((SELECT count(*) FROM public.budget_plan_proposals
+      WHERE user_id = u AND idempotency_key = k) = 1, 'the repeated request stores nothing more');
+
+  RAISE NOTICE 'Proposal races: one key checks passed';
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Cleanup: the users and everything they own, then dblink
 -- ---------------------------------------------------------------------------
 DELETE FROM auth.users WHERE id IN (SELECT id FROM race_users);
