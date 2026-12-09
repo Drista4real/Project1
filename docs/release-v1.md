@@ -18,6 +18,7 @@ Blueprint tạo Web Service `kakeibo-api`, Docker runtime, Singapore, Free.
 | `CORS_ORIGINS` | `[]` cho bản Android |
 | `GEMINI_API_KEY` | Key Gemini cho phân loại nhập liệu; nhập trong Render Environment |
 | `GEMINI_MODEL` | `gemini-3.8-flash` |
+| `GEMINI_FALLBACK_MODEL` | `gemini-3.6-flash`; chat hỏi model này một lần khi model chính lỗi, để trống thì tắt |
 
 Nếu tạo **New → Web Service** thủ công, dùng:
 

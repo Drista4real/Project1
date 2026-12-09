@@ -230,3 +230,37 @@ showing the same entry twice.
 The limit is stated in the prompt and in the tool description as well, so the
 model has a reason to stay inside it. The trim is the safety net, not the
 mechanism: the tool still refuses a batch that has nothing left to show.
+
+## Amendment: a busy model is not an outage
+
+Date: 2026-12-09. Migration `202612090001_chat_message_model_name.sql`.
+
+A Gemini 3 model answers 503 under high demand while another model of the
+same family answers. The chat therefore names a second model,
+`GEMINI_FALLBACK_MODEL`, and asks it **once** per model call when the primary
+model is overloaded (503), past its deadline (504), not found for the key
+(404), out of its own quota (429, counted per model and project) or slower
+than the timeout. Any other failure, a refused request, a bad key or a
+network error, is not retried: the second model would fail the same way.
+Without the variable there is no fallback and nothing changes.
+
+The fallback receives the same text prompt and configuration. No
+`function_call` history is replayed, so neither model needs a thought
+signature.
+
+The messages above still hold when both models fail the call that answers
+the user's message: a **429** with the quota message only when both quotas
+are spent, otherwise a **503**, with the "too slow" wording when the last
+model timed out. The call that explains a tool result is unchanged: the tool
+has already run, perhaps written, so when both models fail it the turn still
+returns the raw tool result, and `model_name` names the model that chose the
+tool.
+
+The model that produced the reply is logged with every turn and stored in
+`ai_chat_messages.model_name`. That column has the same trust as `tool_name`,
+`tool_args` and `tool_result`: it is for diagnosis, not audit evidence,
+because the API writes with the owner's JWT and the session owner can
+rewrite it through PostgREST. The server log is the record to trust when
+asking which turns ran on the fallback model. Until the migration is
+applied the API stores the message without the model, and without the tool
+trace if that is missing too.

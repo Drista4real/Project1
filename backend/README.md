@@ -244,6 +244,9 @@ QWEN_MODEL=Qwen2.5-VL-7B-Instruct
 # Gemini: diễn giải chỉ số và sinh lời khuyên tài chính
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-3.8-flash
+# Chat hỏi model này một lần khi model chính quá tải, quá giờ, không có hoặc
+# hết hạn mức. Để trống thì không dùng model dự phòng.
+GEMINI_FALLBACK_MODEL=gemini-3.6-flash
 ```
 
 Điền `FPT_API_KEY` từ tài khoản [FPT Cloud Marketplace](https://marketplace.fptcloud.com/en/models/qwen2.5-vl-7b-instruct)
@@ -331,8 +334,11 @@ flutter run -d <android-device-id> --dart-define=API_BASE_URL=http://192.168.1.1
 
 APK debug mặc định dùng `http://10.0.2.2:8000` cho Android Emulator. Điện thoại
 thật cần build với IP LAN hoặc URL backend đã cập nhật code mới. Với Docker
-Compose, `GEMINI_API_KEY` và `GEMINI_MODEL` được chuyển vào container API; trên
-Render, điền key ở Environment rồi deploy phiên bản mới khi sẵn sàng.
+Compose, `GEMINI_API_KEY`, `GEMINI_MODEL` và `GEMINI_FALLBACK_MODEL` được chuyển
+vào container API; trên Render, điền key ở Environment rồi deploy phiên bản mới
+khi sẵn sàng. Mỗi lượt chat ghi model đã trả lời vào log và vào cột
+`ai_chat_messages.model_name` (migration `202612090001`); trước khi áp migration,
+API vẫn lưu tin nhắn, chỉ bỏ tên model.
 
 For the remaining management modules, also apply
 [the management guards](supabase/migrations/202610030002_management_guards.sql)
