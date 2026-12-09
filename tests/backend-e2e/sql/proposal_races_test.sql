@@ -358,6 +358,58 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------------
+-- A cancel racing a confirmation, in both orders
+-- ---------------------------------------------------------------------------
+-- The gate is the proposal row: the cancel locks only that row, and the
+-- claim locks it last, after the plan, the wallet and the revision.
+DO $$
+DECLARE
+  v_first text;
+  u uuid;
+  v_plan bigint;
+  p uuid;
+  m bigint;
+  v_revision bigint;
+  v text[];
+BEGIN
+  FOREACH v_first IN ARRAY ARRAY['confirm', 'cancel'] LOOP
+    PERFORM pg_temp.start_case();
+    COMMIT;
+    u := gen_random_uuid();
+    v_plan := pg_temp.setup(u);
+    p := pg_temp.propose(u, v_plan, 1, 1500000, pg_temp.example());
+    m := pg_temp.tap(u, p);
+    v_revision := (SELECT revision FROM public.finance_revisions WHERE user_id = u);
+    COMMIT;
+
+    IF v_first = 'confirm' THEN
+      v := pg_temp.race(format('SELECT 1 FROM public.budget_plan_proposals WHERE id = %L FOR UPDATE', p),
+        u, pg_temp.confirm_sql(p, m, gen_random_uuid()), u, pg_temp.cancel_sql(p));
+      PERFORM pg_temp.check(pg_temp.code(v[1]) = 'OK', 'the confirm queued first applies: ' || v[1]);
+      PERFORM pg_temp.check(pg_temp.code(v[2]) = 'PT409',
+        'a cancel after the confirm is a conflict: ' || v[2]);
+      PERFORM pg_temp.check(pg_temp.status(p) = 'APPLIED' AND pg_temp.purchases(u) = 1
+        AND pg_temp.events(u) = 1 AND pg_temp.version(v_plan) = 2,
+        'the proposal is applied once');
+    ELSE
+      v := pg_temp.race(format('SELECT 1 FROM public.budget_plan_proposals WHERE id = %L FOR UPDATE', p),
+        u, pg_temp.cancel_sql(p), u, pg_temp.confirm_sql(p, m, gen_random_uuid()));
+      PERFORM pg_temp.check(pg_temp.code(v[1]) = 'OK'
+        AND substr(v[1], 4)::jsonb ->> 'status' = 'CANCELLED', 'the cancel queued first wins: ' || v[1]);
+      PERFORM pg_temp.check(pg_temp.code(v[2]) = 'PT409',
+        'a confirm after the cancel is a conflict: ' || v[2]);
+      PERFORM pg_temp.check(pg_temp.status(p) = 'CANCELLED' AND pg_temp.purchases(u) = 0
+        AND pg_temp.events(u) = 0 AND pg_temp.version(v_plan) = 1
+        AND (SELECT revision FROM public.finance_revisions WHERE user_id = u) = v_revision,
+        'a cancelled proposal writes no finance data');
+    END IF;
+  END LOOP;
+
+  RAISE NOTICE 'Proposal races: cancel against confirm checks passed';
+END;
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Cleanup: the users and everything they own, then dblink
 -- ---------------------------------------------------------------------------
 DELETE FROM auth.users WHERE id IN (SELECT id FROM race_users);
