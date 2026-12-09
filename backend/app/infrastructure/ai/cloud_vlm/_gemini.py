@@ -43,6 +43,11 @@ def configured_model_name() -> str:
     return _configured_value("GEMINI_MODEL") or "gemini-2.5-flash"
 
 
+def configured_fallback_model_name() -> str | None:
+    """The chat's second model for an outage of the first; unset means none."""
+    return (_configured_value("GEMINI_FALLBACK_MODEL") or "").strip() or None
+
+
 def configured_input_model_name() -> str:
     """Use a separately configurable fast model for transaction classification."""
     return _configured_value("GEMINI_INPUT_MODEL") or "gemini-3.1-flash-lite"

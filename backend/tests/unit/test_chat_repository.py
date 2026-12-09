@@ -157,6 +157,105 @@ class TestMissingMigration:
             repository.messages(1, 50)
 
 
+def _missing(column: str) -> APIError:
+    """The error PostgREST raises when an insert names an unknown column."""
+    return APIError(
+        {
+            "code": "PGRST204",
+            "message": f"Could not find the '{column}' column of 'ai_chat_messages'",
+        }
+    )
+
+
+class _InsertQuery(_Query):
+    """An insert that fails while the payload names a column not yet there."""
+
+    def __init__(self, missing: tuple[str, ...], result):
+        super().__init__(result=result)
+        self.missing = missing
+
+    def execute(self):
+        payload = self.inserted[-1]
+        for column in self.missing:
+            if column in payload:
+                raise _missing(column)
+        return self.result
+
+
+_TRACE = {
+    "tool_name": "simulate_purchase_impact",
+    "tool_args": {"price": "100000"},
+    "tool_result": {"level": "SAFE"},
+}
+_STORED = [{"id": 9, "session_id": 1, "sender": "assistant", "content": "Ok"}]
+
+
+class TestModelName:
+    """The model that answered is stored on the assistant's message only."""
+
+    def _store(self, missing: tuple[str, ...], sender: str = "assistant"):
+        query = _InsertQuery(missing, _result(_STORED))
+        repository = SupabaseChatRepository(_Client([query, query, query]), "user-1")
+        message = repository.append_message(
+            1, sender, "Ok", model_name="gemini-3.6-flash", **_TRACE
+        )
+        return message, query.inserted
+
+    def test_the_assistant_message_carries_the_model_and_the_trace(self):
+        message, inserted = self._store(missing=())
+
+        assert message.id == 9
+        assert len(inserted) == 1
+        assert inserted[0]["model_name"] == "gemini-3.6-flash"
+        assert inserted[0]["tool_name"] == "simulate_purchase_impact"
+
+    def test_a_user_message_never_carries_a_model(self):
+        _, inserted = self._store(missing=(), sender="user")
+
+        assert "model_name" not in inserted[0]
+
+    def test_no_model_means_no_model_column(self):
+        query = _InsertQuery(("model_name",), _result(_STORED))
+        repository = SupabaseChatRepository(_Client([query]), "user-1")
+
+        repository.append_message(1, "assistant", "Ok", **_TRACE)
+
+        assert len(query.inserted) == 1
+        assert "model_name" not in query.inserted[0]
+
+    def test_without_the_model_column_the_trace_is_still_stored(self):
+        """Deployed before 202612090001: only the model is dropped."""
+        message, inserted = self._store(missing=("model_name",))
+
+        assert message.id == 9
+        assert len(inserted) == 2
+        assert "model_name" in inserted[0]
+        assert "model_name" not in inserted[1]
+        assert inserted[1]["tool_name"] == "simulate_purchase_impact"
+        assert inserted[1]["tool_result"] == {"level": "SAFE"}
+
+    def test_without_any_new_column_the_message_is_still_stored(self):
+        """Deployed before 202611010002: the model and the trace are dropped."""
+        message, inserted = self._store(
+            missing=("model_name", "tool_name", "tool_args", "tool_result")
+        )
+
+        assert message.id == 9
+        assert len(inserted) == 3
+        assert inserted[2] == {"session_id": 1, "sender": "assistant", "content": "Ok"}
+
+    def test_another_database_error_is_not_swallowed(self):
+        query = _Query(error=APIError({"code": "42501", "message": "denied"}))
+        repository = SupabaseChatRepository(_Client([query]), "user-1")
+
+        with pytest.raises(APIError):
+            repository.append_message(
+                1, "assistant", "Ok", model_name="gemini-3.6-flash", **_TRACE
+            )
+
+        assert len(query.inserted) == 1
+
+
 class TestQuestionBatchRestore:
     """A batch of questions comes back from the tool trace."""
 

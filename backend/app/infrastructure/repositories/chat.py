@@ -275,37 +275,42 @@ class SupabaseChatRepository:
         tool_name: str | None = None,
         tool_args: dict | None = None,
         tool_result: dict | None = None,
+        model_name: str | None = None,
     ) -> ChatMessage:
-        """Append one message, with its tool trace when there is one."""
-        payload: dict[str, Any] = {
+        """Append one message, with its tool trace when there is one.
+
+        An assistant message also names the model that answered (ADR 0010).
+        """
+        message: dict[str, Any] = {
             "session_id": session_id,
             "sender": sender,
             "content": content,
         }
-        if tool_name is not None:
-            payload["tool_name"] = tool_name
-        if tool_args is not None:
-            payload["tool_args"] = tool_args
-        if tool_result is not None:
-            payload["tool_result"] = tool_result
-        try:
-            result = self.client.table("ai_chat_messages").insert(payload).execute()
-        except APIError as error:
-            if not _is_missing_column(error):
-                raise
-            # The tool trace arrives with migration 202611010002. Without it
-            # the conversation still works, only the audit trail is lost.
-            result = (
-                self.client.table("ai_chat_messages")
-                .insert(
-                    {
-                        "session_id": session_id,
-                        "sender": sender,
-                        "content": content,
-                    }
-                )
-                .execute()
+        trace = {
+            key: value
+            for key, value in (
+                ("tool_name", tool_name),
+                ("tool_args", tool_args),
+                ("tool_result", tool_result),
             )
+            if value is not None
+        }
+        attempts = [{**message, **trace}]
+        if model_name is not None and sender == "assistant":
+            # The model column arrives with migration 202612090001 and the
+            # trace with 202611010002. Before either, drop only what is
+            # missing, so the conversation still works.
+            attempts.insert(0, {**message, **trace, "model_name": model_name})
+        attempts.append(message)
+        for index, payload in enumerate(attempts):
+            try:
+                result = (
+                    self.client.table("ai_chat_messages").insert(payload).execute()
+                )
+                break
+            except APIError as error:
+                if not _is_missing_column(error) or index + 1 == len(attempts):
+                    raise
         if not result.data:
             raise ChatError(503, "Không lưu được tin nhắn.")
         row = result.data[0]

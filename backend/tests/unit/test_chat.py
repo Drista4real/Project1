@@ -53,6 +53,7 @@ class FakeRepository:
             1: ChatSession(id=1, title="Test", slots=BudgetSlots())
         }
         self.stored_messages: list[ChatMessage] = []
+        self.model_names: list[str | None] = []
         self.saved_slots: list[BudgetSlots] = []
         self._next_id = 100
 
@@ -87,8 +88,10 @@ class FakeRepository:
         tool_name: str | None = None,
         tool_args: dict | None = None,
         tool_result: dict | None = None,
+        model_name: str | None = None,
     ) -> ChatMessage:
         self._next_id += 1
+        self.model_names.append(model_name)
         message = ChatMessage(
             id=self._next_id,
             session_id=session_id,
@@ -880,6 +883,137 @@ class TestQuotaExhaustion:
             await service.run_turn(session_id=1, user_input="Xin chao")
         assert failure.value.status == 503
         assert failure.value.code == "unavailable"
+
+
+class AnsweringModel(FakeModel):
+    """A scripted model that names the model behind every reply.
+
+    `None` in the script stands for a call that failed: the model raises,
+    as the Gemini adapter does when both of its models failed.
+    """
+
+    def __init__(self, replies, answered: list[str | None]) -> None:
+        super().__init__(replies)
+        self.answered = answered
+        self.answered_by: str | None = None
+
+    async def complete(self, **kwargs):
+        self.answered_by = self.answered.pop(0)
+        if self.answered_by is None:
+            raise RuntimeError("both models failed")
+        return await super().complete(**kwargs)
+
+
+_IMPACT_CALL = ToolCall(
+    name="simulate_purchase_impact",
+    arguments={
+        "plan_id": 42,
+        "current_day": 3,
+        "item_name": "Giay dep",
+        "price": "800000",
+    },
+)
+
+
+class TestAnsweringModel:
+    """The trace and the log name the model that answered the turn."""
+
+    async def _turn(self, model, repository=None):
+        repository = repository or FakeRepository()
+        service = ChatService(
+            repository=repository,
+            registry=_registry([]),
+            model=model,
+            system_prompt="system",
+        )
+        await service.run_turn(session_id=1, user_input="Xin chao")
+        return repository
+
+    @pytest.mark.asyncio
+    async def test_a_text_turn_records_its_model_on_the_reply_only(self):
+        model = AnsweringModel([("Chao ban", ())], ["gemini-3.6-flash"])
+
+        repository = await self._turn(model)
+
+        assert [m.sender for m in repository.stored_messages] == ["user", "assistant"]
+        assert repository.model_names == [None, "gemini-3.6-flash"]
+
+    @pytest.mark.asyncio
+    async def test_a_tool_turn_records_the_model_that_explained_it(self):
+        model = AnsweringModel(
+            [("", (_IMPACT_CALL,)), ("Ban mua duoc", ())],
+            ["gemini-3.8-flash", "gemini-3.6-flash"],
+        )
+
+        repository = await self._turn(model)
+
+        assert repository.stored_messages[-1].content == "Ban mua duoc"
+        assert repository.model_names[-1] == "gemini-3.6-flash"
+
+    @pytest.mark.asyncio
+    async def test_a_failed_explanation_records_the_model_that_chose_the_tool(self):
+        model = AnsweringModel([("", (_IMPACT_CALL,))], ["gemini-3.8-flash", None])
+
+        repository = await self._turn(model)
+
+        assert repository.stored_messages[-1].tool_name == "simulate_purchase_impact"
+        assert repository.model_names[-1] == "gemini-3.8-flash"
+
+    @pytest.mark.asyncio
+    async def test_a_model_that_names_no_model_records_none(self):
+        repository = await self._turn(FakeModel([("Chao ban", ())]))
+
+        assert repository.model_names == [None, None]
+
+    @pytest.mark.asyncio
+    async def test_the_turn_is_logged_with_its_model_and_without_the_message(
+        self, caplog
+    ):
+        import logging
+
+        model = AnsweringModel([("Chao ban", ())], ["gemini-3.6-flash"])
+
+        with caplog.at_level(logging.INFO, logger="app.application.chat"):
+            await self._turn(model)
+
+        logged = "\n".join(record.getMessage() for record in caplog.records)
+        assert "gemini-3.6-flash" in logged
+        assert "Xin chao" not in logged
+
+    @pytest.mark.asyncio
+    async def test_the_gemini_fallback_reaches_the_trace(self, monkeypatch):
+        """The real adapter, its primary down, through the whole turn."""
+        from types import SimpleNamespace
+
+        from google.genai import errors
+
+        from app.infrastructure.ai.chat.gemini_chat import GeminiChatModel
+
+        class BusyPrimaryClient:
+            def __init__(self) -> None:
+                self.aio = self
+                self.models = self
+                self.models_called: list[str] = []
+
+            async def generate_content(self, *, model, contents, config):
+                self.models_called.append(model)
+                if model == "gemini-3.8-flash":
+                    raise errors.ServerError(
+                        503, {"error": {"code": 503, "status": "UNAVAILABLE"}}
+                    )
+                return SimpleNamespace(candidates=[], text="Chao ban")
+
+        model = GeminiChatModel(
+            model_name="gemini-3.8-flash", fallback_model_name="gemini-3.6-flash"
+        )
+        client = BusyPrimaryClient()
+        model._client = client  # type: ignore[assignment]
+
+        repository = await self._turn(model)
+
+        assert client.models_called == ["gemini-3.8-flash", "gemini-3.6-flash"]
+        assert repository.stored_messages[-1].content == "Chao ban"
+        assert repository.model_names == [None, "gemini-3.6-flash"]
 
 
 class TestPromptSeparation:

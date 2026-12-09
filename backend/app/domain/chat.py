@@ -292,6 +292,7 @@ class ChatRepository(Protocol):
         tool_name: str | None = None,
         tool_args: dict | None = None,
         tool_result: dict | None = None,
+        model_name: str | None = None,
     ) -> ChatMessage: ...
 
     def save_slots(self, session_id: int, slots: BudgetSlots) -> None: ...

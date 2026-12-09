@@ -49,6 +49,7 @@ class FakeChatRepository:
         tool_name: str | None = None,
         tool_args: dict | None = None,
         tool_result: dict | None = None,
+        model_name: str | None = None,
     ):
         from app.domain.chat import ChatMessage
 
