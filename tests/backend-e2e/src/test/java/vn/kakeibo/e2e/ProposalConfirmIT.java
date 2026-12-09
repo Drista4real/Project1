@@ -1,9 +1,12 @@
 package vn.kakeibo.e2e;
 
 import io.restassured.response.Response;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -30,6 +33,7 @@ class ProposalConfirmIT {
     private static final String PROPOSALS = "/rest/v1/budget_plan_proposals";
     private static final String REVISIONS = "/rest/v1/finance_revisions";
     private static final String ROWS = "/rest/v1/transactions";
+    private static final String EVENTS = "/rest/v1/budget_plan_events";
     private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final String PRICE = "1500000.00";
     /** The engine's cut for PRICE: food, transport, allowance after, unallocated. */
@@ -239,9 +243,40 @@ class ProposalConfirmIT {
         conflict(confirm(api, proposal));
 
         assertEquals(1, purchases(api).size());
-        assertEquals(1, expect(api.databaseApi().get("/rest/v1/budget_plan_events?select=id"), 200)
+        assertEquals(1, expect(api.databaseApi().get(EVENTS + "?select=id"), 200)
             .jsonPath().getList("$").size());
         assertEquals(2, ((Number) plan(owner).get("plan_version")).intValue());
+    }
+
+    @Test
+    void aForgedEventIsRefusedAndTheConfirmWritesItsOwnReceipt() throws Exception {
+        // B18: an event under the key and fingerprint a confirm would look up
+        // would be replayed as its receipt, so a client must not write one.
+        Owner owner = owner();
+        Api api = owner.api();
+        String proposal = propose(owner);
+        String key = UUID.randomUUID().toString();
+        String fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+            .digest(("PURCHASE|" + proposal + "|APPLY").getBytes(StandardCharsets.UTF_8)));
+        Map<String, Object> forged = new HashMap<>();
+        forged.put("plan_id", owner.plan());
+        forged.put("user_id", api.userId);
+        forged.put("event_type", "PURCHASE_CONFIRMED");
+        forged.put("proposal", List.of());
+        forged.put("accepted", List.of());
+        forged.put("idempotency_key", key);
+        forged.put("request_fingerprint", fingerprint);
+        forged.put("result", Map.of("forged", true, "transaction_id", 1));
+        Response refused = expect(api.databaseApi().body(forged).post(EVENTS), 403);
+        assertEquals("42501", refused.jsonPath().getString("code"));
+        assertEquals(List.of(), expect(api.databaseApi().get(EVENTS + "?select=id"), 200).jsonPath().getList("$"));
+
+        Response receipt = expect(confirm(api, proposal, "APPLY", tap(api, proposal), key), 200);
+        assertNull(receipt.jsonPath().get("forged"), receipt::asString);
+        assertEquals(((Number) purchases(api).get(0).get("id")).longValue(),
+            receipt.jsonPath().getLong("transaction_id"));
+        assertEquals(List.of(fingerprint), expect(api.databaseApi()
+            .get(EVENTS + "?select=request_fingerprint"), 200).jsonPath().getList("request_fingerprint"));
     }
 
     @ParameterizedTest
