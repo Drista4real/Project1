@@ -992,3 +992,33 @@ class TestTheDatabaseCutMatchesTheEngine:
 
         with pytest.raises(RebalanceInfeasible):
             self._cut("1800000")
+
+
+class TestTheProposalDayIsTheVietnamDay:
+    """The tool binds the proposal to the Vietnam day of its one moment.
+
+    From 00:00 to 06:59 in Vietnam the UTC date is the day before, and the
+    database refuses a proposal for any day but its own Vietnam day.
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("moment", "day"),
+        [
+            (datetime(2026, 11, 4, 16, 30, tzinfo=UTC), date(2026, 11, 4)),
+            (datetime(2026, 11, 4, 16, 59, 59, tzinfo=UTC), date(2026, 11, 4)),
+            (datetime(2026, 11, 4, 17, 0, tzinfo=UTC), date(2026, 11, 5)),
+            (datetime(2026, 11, 4, 17, 30, tzinfo=UTC), date(2026, 11, 5)),
+            (datetime(2026, 11, 4, 23, 59, 59, tzinfo=UTC), date(2026, 11, 5)),
+        ],
+        ids=["23:30", "23:59:59", "00:00", "00:30", "06:59:59"],
+    )
+    async def test_the_draft_carries_the_vietnam_day(self, monkeypatch, moment, day):
+        repository = _Repository()
+        tools = _tools(monkeypatch, repository)
+        monkeypatch.setattr(chat_tools, "current_moment", lambda: moment)
+
+        outcome = await tools.run(_propose_call(account_id=7))
+
+        assert outcome.ok, outcome.error
+        assert [draft.local_date for draft in repository.drafts] == [day]
