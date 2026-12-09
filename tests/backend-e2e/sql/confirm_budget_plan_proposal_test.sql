@@ -152,6 +152,26 @@ CREATE FUNCTION pg_temp.purchases(p_user uuid) RETURNS bigint LANGUAGE sql AS $$
   SELECT count(*) FROM public.transactions WHERE user_id = p_user AND amount = 1500000
 $$;
 
+-- Everything a confirmation could write for the user, as one comparable value.
+CREATE FUNCTION pg_temp.snapshot(p_user uuid) RETURNS text LANGUAGE sql AS $$
+  SELECT concat_ws(' | ',
+    (SELECT string_agg(concat_ws(',', id, account_id, amount, transaction_type, transaction_date),
+                       ';' ORDER BY id)
+       FROM public.transactions WHERE user_id = p_user),
+    (SELECT string_agg(concat_ws(',', a.id, a.day_index, a.alloc_date, a.group_key,
+                                 a.amount, a.actual_spent), ';' ORDER BY a.id)
+       FROM public.daily_allocations a
+       JOIN public.budget_plans p ON p.id = a.plan_id
+      WHERE p.user_id = p_user),
+    (SELECT string_agg(concat_ws(',', id, plan_version, daily_allowance, status), ';' ORDER BY id)
+       FROM public.budget_plans WHERE user_id = p_user),
+    (SELECT string_agg(concat_ws(',', id, balance), ';' ORDER BY id)
+       FROM public.accounts WHERE user_id = p_user),
+    (SELECT count(*) FROM public.budget_plan_events WHERE user_id = p_user),
+    (SELECT string_agg(concat_ws(',', id, status), ';' ORDER BY id)
+       FROM public.budget_plan_proposals WHERE user_id = p_user))
+$$;
+
 DO $$
 DECLARE
   u1 constant uuid := gen_random_uuid();
@@ -400,6 +420,51 @@ BEGIN
     'the spend follows the proposal''s date, not a day index');
 
   RAISE NOTICE 'Confirm proposal: refusal checks passed';
+END;
+$$;
+
+-- Below the survival floor (100,000 = the initial daily allowance) nothing
+-- is written without the user's tap on the floor chip. The proposal offers
+-- the plain apply as well, which the backend never stores, so the floor
+-- consent itself is what refuses it, not a missing option.
+DO $$
+DECLARE
+  v_user constant uuid := gen_random_uuid();
+  v_plan bigint;
+  v_proposal uuid;
+  v_before text;
+BEGIN
+  v_plan := pg_temp.setup(v_user, 100000);
+  v_proposal := pg_temp.propose(v_user, v_plan,
+    pg_temp.options('APPLY_BELOW_FLOOR') || jsonb_build_array(pg_temp.options('APPLY') -> 0),
+    true);
+  v_before := pg_temp.snapshot(v_user);
+
+  PERFORM pg_temp.check(pg_temp.confirm_error(v_user, v_proposal, 'APPLY',
+      pg_temp.tap(v_user, v_proposal, 'APPLY'), gen_random_uuid()) = '22023'
+    AND pg_temp.snapshot(v_user) = v_before,
+    'below the floor a tapped plain apply writes nothing');
+  PERFORM pg_temp.check(pg_temp.confirm_error(v_user, v_proposal, 'APPLY_BELOW_FLOOR',
+      pg_temp.message(v_user, 'Đã mua, ghi giao dịch và áp dụng dù dưới sàn sống'),
+      gen_random_uuid()) = '22023'
+    AND pg_temp.snapshot(v_user) = v_before,
+    'the floor chip without its token writes nothing');
+  PERFORM pg_temp.check(pg_temp.confirm_error(v_user, v_proposal, 'APPLY_BELOW_FLOOR',
+      pg_temp.tap(v_user, v_proposal, 'APPLY'), gen_random_uuid()) = '22023'
+    AND pg_temp.snapshot(v_user) = v_before,
+    'the floor chip with the plain chip''s token writes nothing');
+  PERFORM pg_temp.check(pg_temp.confirm_error(v_user, v_proposal, 'APPLY_BELOW_FLOOR',
+      NULL, gen_random_uuid()) = '22023'
+    AND pg_temp.snapshot(v_user) = v_before,
+    'the floor chip without any message writes nothing');
+
+  -- The tap on the floor chip is the consent, and it does write.
+  PERFORM pg_temp.check(pg_temp.confirm_error(v_user, v_proposal, 'APPLY_BELOW_FLOOR',
+      pg_temp.tap(v_user, v_proposal, 'APPLY_BELOW_FLOOR'), gen_random_uuid()) = 'OK'
+    AND pg_temp.snapshot(v_user) <> v_before AND pg_temp.purchases(v_user) = 1,
+    'the tapped floor chip applies');
+
+  RAISE NOTICE 'Confirm proposal: floor consent checks passed';
 END;
 $$;
 
