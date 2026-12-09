@@ -95,10 +95,11 @@ event with the key and fingerprint; the proposal `APPLIED` with
 chat never reaches the `purchase_amount = 0` branch of `rebalance_plan`.
 
 **Direct writes (B18).** `budget_plan_events` was already closed to
-clients (ADR 0013). `budget_plans` and `daily_allocations` stay writable by
-their owner, because plan creation and `expire_overdue` write them with the
-user's JWT; a direct write there raises the finance revision, so a
-proposal read before it is `PT409`.
+clients (ADR 0013). `budget_plans` and `daily_allocations` were left
+writable by their owner, because plan creation and `expire_overdue` wrote
+them with the user's JWT. ADR 0017 closed them too: those two writes are now
+checked functions. A write to either table still raises the finance
+revision, so a proposal read before it is `PT409`.
 
 **The prompt (B8).** An intent to buy ("mua luôn", "chốt mua", "dự định
 mua") calls `propose_rebalance`. The confirm tool is called only when the

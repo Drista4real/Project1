@@ -695,6 +695,11 @@ create table public.budget_plan_events (
 
 ### 9.2 RLS (bắt buộc)
 
+> Đã thay bởi ADR 0017: client chỉ còn `SELECT` trên ba bảng, qua chính sách
+> `*_select_own FOR SELECT TO authenticated`; mọi lệnh ghi đi qua hàm
+> `SECURITY DEFINER` (`create_budget_plan`, `expire_overdue_budget_plans`,
+> `confirm_budget_plan_proposal`). Khối dưới đây là thiết kế ban đầu.
+
 ```sql
 alter table public.budget_plans       enable row level security;
 alter table public.daily_allocations  enable row level security;
@@ -949,8 +954,9 @@ flowchart LR
 
 - **Idempotency khi tạo kế hoạch**: `budget_plans.idempotency_key` đã có unique
   `(user_id, idempotency_key)` nhưng `create()` bỏ sót field này khỏi payload insert.
-  Nay key được truyền xuyên domain → service → repository; khi trùng unique
-  (`23505`) repository trả lại plan đã có thay vì tạo thêm plan và thêm daily allocations.
+  Nay key được truyền xuyên domain → service → repository → RPC
+  `create_budget_plan` (ADR 0017); khi key đã có, hàm trả lại plan đã lưu thay vì
+  tạo thêm plan và thêm daily allocations, kể cả khi hai request tranh nhau một key.
   Key là tuỳ chọn; server tự suy ra key từ `turn_key` (id message) cho tool chat,
   nên LLM không bao giờ phải tự bịa UUID.
 - **Version conflict**: `rebalance_plan` raise `PT409` (không phải `40001`) — xem mục 6.4.

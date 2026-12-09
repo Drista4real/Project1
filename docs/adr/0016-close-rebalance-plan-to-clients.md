@@ -46,12 +46,10 @@ wallet) are checked on the confirm path by
 `confirm_budget_plan_proposal_test.sql`.
 
 **Known limits.** Re-running an older migration that grants it, such as
-`202611240001_sync_rebalance_plan.sql`, reopens it. `budget_plans` and
-`daily_allocations` stay writable by their owner (ADR 0015, B18). Plan
-creation and `expire_overdue` write them with the user's JWT, so a client
-can still edit its own projection directly. Such a write raises the finance
-revision, so it never confirms a proposal and makes every pending one
-`PT409`. Closing those tables is a separate decision.
+`202611240001_sync_rebalance_plan.sql`, reopens it. When this ADR was
+written, `budget_plans` and `daily_allocations` were still writable by their
+owner, so a client could edit its own projection directly. ADR 0017 closed
+them: clients now only read them.
 
 Validation on 2026-12-06: the local e2e stack (Supabase PostgreSQL 17.6)
 applied every migration and ran the `sql/` checks, then the Java suite (83

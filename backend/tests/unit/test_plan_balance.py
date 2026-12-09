@@ -767,7 +767,7 @@ class _OnePlanRepository:
     def groups_on(self, plan_id: int, day: date):
         return self.plan.groups
 
-    def list_plans(self, active_only, limit, offset, today=None) -> dict:
+    def list_plans(self, active_only, limit, offset) -> dict:
         return {"items": [self.plan], "total": 1}
 
     def finance_revision(self) -> int:
@@ -841,7 +841,7 @@ class _OpenPlans(_OnePlanRepository):
     def groups_on(self, plan_id: int, day: date):
         return self.plans[plan_id].groups
 
-    def list_plans(self, active_only, limit, offset, today=None) -> dict:
+    def list_plans(self, active_only, limit, offset) -> dict:
         return {"items": list(self.plans.values()), "total": len(self.plans)}
 
 

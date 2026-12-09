@@ -85,17 +85,23 @@ class FixedExpenseMarkerIT {
             .patch(REST + "?id=eq." + marked));
     }
 
+    /**
+     * ADR 0017: no client deletes a plan, so the marker stays. That deleting a
+     * plan clears it is proven where a plan can still be deleted, by the
+     * database itself, in sql/plan_tables_read_only_test.sql.
+     */
     @Test
-    void deletingThePlanClearsTheMarker() {
+    void aClientCannotDeleteThePlanAnExpenseIsMarkedWith() {
         Api owner = Api.newUser();
         long plan = plan(owner);
         long wallet = owner.account("Ví", "5000000");
         long marked = expect(insert(owner, row(owner, wallet, "expense", plan)), 201)
             .jsonPath().getLong("[0].id");
-        expect(owner.databaseApi().delete("/rest/v1/budget_plans?id=eq." + plan), 204);
+        Response refused = expect(owner.databaseApi().delete("/rest/v1/budget_plans?id=eq." + plan), 403);
+        assertEquals("42501", refused.jsonPath().getString("code"));
         Response after = expect(owner.databaseApi().get(REST + "?id=eq." + marked), 200);
-        assertNull(after.jsonPath().get("[0]." + MARKER));
-        money(expect(owner.get(TRANSACTIONS + "/" + marked), 200), "amount", "2500000");
+        assertEquals(plan, after.jsonPath().getLong("[0]." + MARKER));
+        expect(owner.get("/api/v1/budget-plans/" + plan), 200);
     }
 
     @Test

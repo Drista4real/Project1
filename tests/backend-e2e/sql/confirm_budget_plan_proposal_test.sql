@@ -310,12 +310,12 @@ BEGIN
       pg_temp.tap(v_user, v_proposal, 'APPLY_BELOW_FLOOR'), gen_random_uuid()) = 'OK',
     'below the floor the floor chip applies');
 
-  -- B18: a direct write to a tracked table is seen through the revision.
+  -- B18: a write to a tracked table is seen through the revision. Clients
+  -- cannot write daily_allocations (ADR 0017), so the database writes it.
   v_user := gen_random_uuid(); v_plan := pg_temp.setup(v_user, 10000);
   v_proposal := pg_temp.propose(v_user, v_plan, pg_temp.options('APPLY'));
   PERFORM pg_temp.as_user(v_user);
   SET LOCAL ROLE authenticated;
-  UPDATE public.daily_allocations SET amount = amount WHERE plan_id = v_plan AND day_index = 30;
   BEGIN
     INSERT INTO public.budget_plan_events (plan_id, user_id, event_type, proposal, accepted)
     VALUES (v_plan, v_user, 'PURCHASE_CONFIRMED', '[]', '[]');
@@ -325,6 +325,7 @@ BEGIN
   END;
   RESET ROLE;
   PERFORM pg_temp.check(v_code = '42501', 'a client cannot write an event');
+  UPDATE public.daily_allocations SET amount = amount WHERE plan_id = v_plan AND day_index = 30;
   PERFORM pg_temp.check(pg_temp.confirm_error(v_user, v_proposal, 'APPLY',
       pg_temp.tap(v_user, v_proposal, 'APPLY'), gen_random_uuid()) = 'PT409',
     'a direct allocation write since the preview is a conflict');

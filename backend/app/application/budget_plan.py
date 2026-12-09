@@ -36,7 +36,6 @@ from app.domain.budget_plan import (
     SetupDefaultsSource,
     SetupFixedExpense,
     StoredProposal,
-    build_daily_allocations,
     compute_plan_totals,
     evaluate_purchase_impact,
     local_today,
@@ -143,7 +142,7 @@ def find_current_plan(
     """
     plans: list[BudgetPlan] = []
     while True:
-        page = repository.list_plans(True, _OPEN_PLAN_PAGE, len(plans), today)
+        page = repository.list_plans(True, _OPEN_PLAN_PAGE, len(plans))
         plans.extend(page["items"])
         if not page["items"] or len(plans) >= page["total"]:
             return select_current_plan(plans, today)
@@ -202,9 +201,10 @@ class BudgetPlanService:
         self.today = today
 
     def create(self, data: BudgetPlanCreateInput) -> BudgetPlan:
-        """Build the allocation from validated inputs and persist it."""
+        """Check the setup answers, then store the plan the database computes."""
+        # The engine's refusal keeps the API's 422 message for an unfunded plan.
         try:
-            totals = compute_plan_totals(
+            compute_plan_totals(
                 total_income=data.total_income,
                 fixed_expenses=data.fixed_expenses,
                 savings_target=data.savings_target,
@@ -214,29 +214,7 @@ class BudgetPlanService:
             )
         except ValueError as error:
             raise TransactionError(422, str(error)) from error
-        allocations = build_daily_allocations(
-            totals=totals,
-            duration_days=data.duration_days,
-            start_date=data.start_date,
-        )
-        plan = BudgetPlan(
-            id=0,
-            title=data.title,
-            status="ACTIVE",
-            total_income=data.total_income,
-            duration_days=data.duration_days,
-            savings_target=data.savings_target,
-            fixed_expenses=data.fixed_expenses,
-            start_date=data.start_date,
-            spendable_budget=totals.spendable_budget,
-            daily_allowance=totals.daily_allowance,
-            survival_floor=totals.survival_floor,
-            plan_version=1,
-            config_version="budget-engine-v1",
-            groups=totals.groups,
-            idempotency_key=data.idempotency_key,
-        )
-        return self.repository.create(plan, allocations)
+        return self.repository.create(data)
 
     def preview(self, data: BudgetPlanCreateInput) -> PlanTotals:
         """Run the engine on the setup answers without saving a plan."""
@@ -258,7 +236,7 @@ class BudgetPlanService:
 
     def list_plans(self, active_only: bool, limit: int, offset: int) -> dict:
         """List plans owned by the authenticated user."""
-        return self.repository.list_plans(active_only, limit, offset, self.today())
+        return self.repository.list_plans(active_only, limit, offset)
 
     def current_plan(self) -> BudgetPlan | None:
         """Return the owner's current plan after expiring the overdue ones."""

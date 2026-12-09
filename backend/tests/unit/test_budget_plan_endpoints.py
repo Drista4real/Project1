@@ -59,9 +59,7 @@ class FakeBudgetPlanRepository:
     def get(self, plan_id: int) -> BudgetPlan:
         return self.plans[plan_id]
 
-    def list_plans(
-        self, active_only: bool, limit: int, offset: int, today=None
-    ) -> dict:
+    def list_plans(self, active_only: bool, limit: int, offset: int) -> dict:
         items = list(self.plans.values())
         if active_only:
             items = [plan for plan in items if plan.status in {"ACTIVE", "REBALANCED"}]

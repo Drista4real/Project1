@@ -10,9 +10,7 @@ from app.domain.budget_plan import (
     EnvelopeCapacity,
     GroupRatios,
     RebalanceInfeasible,
-    build_daily_allocations,
     compute_plan_totals,
-    daily_group_amounts,
     evaluate_purchase_impact,
     propose_rebalance,
 )
@@ -81,41 +79,6 @@ class TestPlanTotals:
     def test_ratios_must_sum_to_100(self):
         with pytest.raises(ValueError, match="add up to 100"):
             GroupRatios(food=50, transport=20, lifestyle=25)
-
-
-class TestDailyAllocations:
-    """Per-day projection."""
-
-    def test_daily_amounts_sum_back_to_the_total(self):
-        amounts = daily_group_amounts(Decimal("1000000.00"), 30)
-        assert len(amounts) == 30
-        assert sum(amounts) == Decimal("1000000.00")
-
-    def test_allocations_cover_every_group_and_day(self):
-        totals = _totals()
-        allocations = build_daily_allocations(
-            totals=totals, duration_days=30, start_date=date(2026, 11, 1)
-        )
-        assert len(allocations) == 90
-        assert {item.group_key for item in allocations} == {
-            "food",
-            "transport",
-            "lifestyle",
-        }
-        assert allocations[0].alloc_date == date(2026, 11, 1)
-
-    def test_allocation_totals_match_the_plan(self):
-        totals = _totals()
-        allocations = build_daily_allocations(
-            totals=totals, duration_days=30, start_date=date(2026, 11, 1)
-        )
-        for group in totals.groups:
-            spent = sum(
-                item.amount
-                for item in allocations
-                if item.group_key == group.group_key
-            )
-            assert spent == group.total_amount
 
 
 def _plan(**overrides) -> BudgetPlan:
