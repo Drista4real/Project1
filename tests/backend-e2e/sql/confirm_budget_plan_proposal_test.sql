@@ -78,7 +78,8 @@ $$;
 
 -- Stores a purchase proposal as the user, at the user's current revision.
 CREATE FUNCTION pg_temp.propose(
-  p_user uuid, p_plan bigint, p_options jsonb, p_below boolean DEFAULT false
+  p_user uuid, p_plan bigint, p_options jsonb, p_below boolean DEFAULT false,
+  p_amount numeric DEFAULT 1500000
 ) RETURNS uuid LANGUAGE plpgsql AS $$
 DECLARE
   v_row public.budget_plan_proposals;
@@ -88,7 +89,7 @@ BEGIN
   SELECT * INTO v_row FROM public.create_budget_plan_proposal(
     'PURCHASE', p_plan, 1,
     (SELECT revision FROM public.finance_revisions WHERE user_id = p_user),
-    pg_temp.today(), 1500000, p_options, repeat('a', 64), 'rebalance-proposal-v1',
+    pg_temp.today(), p_amount, p_options, repeat('a', 64), 'rebalance-proposal-v1',
     p_below, gen_random_uuid(), repeat('f', 64),
     pg_temp.wallet(p_user), NULL, 'lifestyle', 'Tai nghe', NULL);
   RESET ROLE;
@@ -150,6 +151,18 @@ $$;
 
 CREATE FUNCTION pg_temp.purchases(p_user uuid) RETURNS bigint LANGUAGE sql AS $$
   SELECT count(*) FROM public.transactions WHERE user_id = p_user AND amount = 1500000
+$$;
+
+-- The SQLSTATE and message of a confirmation, or OK.
+CREATE FUNCTION pg_temp.confirm_reason(
+  p_user uuid, p_proposal uuid, p_option text, p_message bigint, p_key uuid
+) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_temp.confirm(p_user, p_proposal, p_option, p_message, p_key);
+  RETURN 'OK';
+EXCEPTION WHEN OTHERS THEN
+  RETURN SQLSTATE || ' ' || SQLERRM;
+END;
 $$;
 
 -- Everything a confirmation could write for the user, as one comparable value.
@@ -465,6 +478,32 @@ BEGIN
     'the tapped floor chip applies');
 
   RAISE NOTICE 'Confirm proposal: floor consent checks passed';
+END;
+$$;
+
+-- A < 0: a stored purchase of 2,700,000 against R = 2,600,000. The backend
+-- never stores it (INFEASIBLE), so the database refuses it by its own A and
+-- writes no allocation, negative or not.
+DO $$
+DECLARE
+  v_user constant uuid := gen_random_uuid();
+  v_plan bigint;
+  v_proposal uuid;
+  v_before text;
+BEGIN
+  v_plan := pg_temp.setup(v_user, 10000);
+  v_proposal := pg_temp.propose(v_user, v_plan, pg_temp.options('APPLY_BELOW_FLOOR'), true, 2700000);
+  v_before := pg_temp.snapshot(v_user);
+  PERFORM pg_temp.check(pg_temp.confirm_reason(v_user, v_proposal, 'APPLY_BELOW_FLOOR',
+      pg_temp.tap(v_user, v_proposal, 'APPLY_BELOW_FLOOR'), gen_random_uuid())
+      = 'PT409 Khoản mua vượt số tiền còn lại, hãy xem lại.',
+    'a purchase above R is refused for its negative A');
+  PERFORM pg_temp.check(pg_temp.snapshot(v_user) = v_before
+    AND NOT EXISTS (SELECT 1 FROM public.daily_allocations
+                     WHERE plan_id = v_plan AND (amount < 0 OR actual_spent < 0)),
+    'a negative A writes nothing and no negative allocation');
+
+  RAISE NOTICE 'Confirm proposal: negative A checks passed';
 END;
 $$;
 
