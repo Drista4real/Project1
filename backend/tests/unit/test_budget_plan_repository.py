@@ -598,6 +598,80 @@ class TestCurrentAllocation:
         assert self._amounts(repository.get(42))["lifestyle"] == Decimal("50000.00")
 
 
+class _FilteredTable(_Query):
+    """A table double that answers only the rows its filters select."""
+
+    def __init__(self, rows: list[dict]):
+        super().__init__()
+        self.rows = rows
+
+    def execute(self):
+        rows = self.rows
+        for column, *value in self.filters:
+            if len(value) == 1:
+                wanted = value[0]
+                rows = [
+                    row
+                    for row in rows
+                    if (row[column] in wanted if isinstance(wanted, tuple)
+                        else row[column] == wanted)
+                ]
+        return _result(rows)
+
+
+OTHER_USER = "22222222-2222-4222-8222-222222222222"
+
+
+class TestEnvelopeCapacityIsMonthly:
+    """Envelope limits are read for one month only, the month given."""
+
+    @staticmethod
+    def _repository() -> SupabaseBudgetPlanRepository:
+        def budget(month: str, amount: str, user: str = USER) -> dict:
+            return {
+                "user_id": user,
+                "category_id": 1,
+                "pillar": None,
+                "limit_amount": amount,
+                "month_year": month,
+            }
+
+        budgets = [
+            budget("2026-10-01", "900000.00"),
+            budget("2026-11-01", "1800000.00"),
+            budget("2026-12-01", "600000.00"),
+            budget("2026-11-01", "5000000.00", user=OTHER_USER),
+        ]
+        categories = [{"id": 1, "pillar": "needs"}]
+        return SupabaseBudgetPlanRepository(
+            _Client([_FilteredTable(budgets), _FilteredTable(categories)]), USER
+        )
+
+    @pytest.mark.parametrize(
+        ("day", "limit"),
+        [
+            (date(2026, 11, 1), Decimal("1800000.00")),
+            (date(2026, 11, 30), Decimal("1800000.00")),
+            (date(2026, 12, 5), Decimal("600000.00")),
+        ],
+        ids=["first-day", "last-day", "next-month"],
+    )
+    def test_only_the_month_of_the_day_given_counts(self, day, limit):
+        capacity = self._repository().envelope_capacity(day)
+
+        assert capacity["needs"].category_limit_total == limit
+        assert capacity["needs"].funded is True
+        assert all(
+            capacity[pillar].category_limit_total == 0
+            for pillar in ("wants", "culture", "unexpected")
+        )
+
+    def test_a_month_without_limits_funds_nothing(self):
+        capacity = self._repository().envelope_capacity(date(2027, 1, 15))
+
+        assert not any(entry.funded for entry in capacity.values())
+
+
 class TestGroupsOfOneDay:
     """The engine reads one day's allocation, complete or not at all."""
 

@@ -1039,12 +1039,12 @@ class TestSimulationAndProposalReadOneLedgerE:
         assert database.reads == []
 
     def test_a_negative_r_is_kept_and_currently_not_infeasible(self, monkeypatch):
-        """Lock the current answer to R < 0; INFEASIBLE is not implemented yet.
+        """Lock the answer of the older propose() path to R < 0.
 
-        README §6 asks for INFEASIBLE when R < 0. Until the proposal adds it,
-        the simulation keeps R negative and says CRITICAL_DANGER, and the
-        proposal hands the negative R to the engine, which refuses with a
-        plain 422 that carries no impact code.
+        The simulation keeps R negative and says CRITICAL_DANGER. propose()
+        hands the negative R to the engine, which refuses with a plain 422
+        that carries no impact code. The propose_rebalance tool answers
+        INFEASIBLE instead (ADR 0013); see TestOneEForSimulationAndProposal.
         """
         # E = 3,500,000 unmarked, so R = 3,000,000 - 3,500,000 = -500,000.
         database = UtcSessionPostgrest(
@@ -1230,14 +1230,15 @@ class TestOneEForSimulationAndProposal:
             },
         ]
 
-    async def _both(self, monkeypatch, price: str):
+    async def _both(self, monkeypatch, price: str, ledger: list[dict] | None = None):
         from unittest.mock import Mock
 
         import app.api.v1.chat_tools as chat_tools
         from app.domain.chat import ToolCall
 
-        database = UtcSessionPostgrest(self._ledger())
+        database = UtcSessionPostgrest(self._ledger() if ledger is None else ledger)
         repository = _ToolPlans(_plan())
+        self.repository = repository
         monkeypatch.setattr(
             chat_tools, "SupabaseBudgetPlanRepository", lambda *a, **k: repository
         )
@@ -1277,6 +1278,26 @@ class TestOneEForSimulationAndProposal:
         assert Decimal(proposed["remaining_balance"]) == Decimal("1500000.00")
         simulated_short = Decimal(simulated["remaining_balance"]) < Decimal(price)
         assert simulated_short == (proposed["level"] == "INFEASIBLE") == infeasible
+
+    @pytest.mark.asyncio
+    async def test_a_negative_r_is_critical_to_simulate_and_infeasible_to_propose(
+        self, monkeypatch
+    ):
+        # E = 3,500,000 inside the window: R = 3,000,000 - 3,500,000 = -500,000.
+        ledger = [_expense("2026-11-02T03:00:00+00:00", "3500000.00")]
+
+        simulated, proposed = await self._both(monkeypatch, "100000", ledger)
+
+        assert simulated["level"] == "CRITICAL_DANGER"
+        assert simulated["remaining_balance"] == "-500000.00"
+        assert proposed["level"] == "INFEASIBLE"
+        assert proposed["remaining_balance"] == "-500000.00"
+        assert proposed["infeasible_reason"] == (
+            "Khoản mua vượt số tiền còn lại của kế hoạch."
+        )
+        assert proposed["chips"] == []
+        assert proposed["proposal_id"] is None
+        assert self.repository.drafts == []
 
 
 class TestAMissingRevisionTableIsAReadable503:

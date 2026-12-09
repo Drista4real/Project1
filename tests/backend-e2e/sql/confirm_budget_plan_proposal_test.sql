@@ -78,7 +78,8 @@ $$;
 
 -- Stores a purchase proposal as the user, at the user's current revision.
 CREATE FUNCTION pg_temp.propose(
-  p_user uuid, p_plan bigint, p_options jsonb, p_below boolean DEFAULT false
+  p_user uuid, p_plan bigint, p_options jsonb, p_below boolean DEFAULT false,
+  p_amount numeric DEFAULT 1500000
 ) RETURNS uuid LANGUAGE plpgsql AS $$
 DECLARE
   v_row public.budget_plan_proposals;
@@ -88,7 +89,7 @@ BEGIN
   SELECT * INTO v_row FROM public.create_budget_plan_proposal(
     'PURCHASE', p_plan, 1,
     (SELECT revision FROM public.finance_revisions WHERE user_id = p_user),
-    pg_temp.today(), 1500000, p_options, repeat('a', 64), 'rebalance-proposal-v1',
+    pg_temp.today(), p_amount, p_options, repeat('a', 64), 'rebalance-proposal-v1',
     p_below, gen_random_uuid(), repeat('f', 64),
     pg_temp.wallet(p_user), NULL, 'lifestyle', 'Tai nghe', NULL);
   RESET ROLE;
@@ -150,6 +151,38 @@ $$;
 
 CREATE FUNCTION pg_temp.purchases(p_user uuid) RETURNS bigint LANGUAGE sql AS $$
   SELECT count(*) FROM public.transactions WHERE user_id = p_user AND amount = 1500000
+$$;
+
+-- The SQLSTATE and message of a confirmation, or OK.
+CREATE FUNCTION pg_temp.confirm_reason(
+  p_user uuid, p_proposal uuid, p_option text, p_message bigint, p_key uuid
+) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM pg_temp.confirm(p_user, p_proposal, p_option, p_message, p_key);
+  RETURN 'OK';
+EXCEPTION WHEN OTHERS THEN
+  RETURN SQLSTATE || ' ' || SQLERRM;
+END;
+$$;
+
+-- Everything a confirmation could write for the user, as one comparable value.
+CREATE FUNCTION pg_temp.snapshot(p_user uuid) RETURNS text LANGUAGE sql AS $$
+  SELECT concat_ws(' | ',
+    (SELECT string_agg(concat_ws(',', id, account_id, amount, transaction_type, transaction_date),
+                       ';' ORDER BY id)
+       FROM public.transactions WHERE user_id = p_user),
+    (SELECT string_agg(concat_ws(',', a.id, a.day_index, a.alloc_date, a.group_key,
+                                 a.amount, a.actual_spent), ';' ORDER BY a.id)
+       FROM public.daily_allocations a
+       JOIN public.budget_plans p ON p.id = a.plan_id
+      WHERE p.user_id = p_user),
+    (SELECT string_agg(concat_ws(',', id, plan_version, daily_allowance, status), ';' ORDER BY id)
+       FROM public.budget_plans WHERE user_id = p_user),
+    (SELECT string_agg(concat_ws(',', id, balance), ';' ORDER BY id)
+       FROM public.accounts WHERE user_id = p_user),
+    (SELECT count(*) FROM public.budget_plan_events WHERE user_id = p_user),
+    (SELECT string_agg(concat_ws(',', id, status), ';' ORDER BY id)
+       FROM public.budget_plan_proposals WHERE user_id = p_user))
 $$;
 
 DO $$
@@ -400,6 +433,122 @@ BEGIN
     'the spend follows the proposal''s date, not a day index');
 
   RAISE NOTICE 'Confirm proposal: refusal checks passed';
+END;
+$$;
+
+-- Below the survival floor (100,000 = the initial daily allowance) nothing
+-- is written without the user's tap on the floor chip. The proposal offers
+-- the plain apply as well, which the backend never stores, so the floor
+-- consent itself is what refuses it, not a missing option.
+DO $$
+DECLARE
+  v_user constant uuid := gen_random_uuid();
+  v_plan bigint;
+  v_proposal uuid;
+  v_before text;
+BEGIN
+  v_plan := pg_temp.setup(v_user, 100000);
+  v_proposal := pg_temp.propose(v_user, v_plan,
+    pg_temp.options('APPLY_BELOW_FLOOR') || jsonb_build_array(pg_temp.options('APPLY') -> 0),
+    true);
+  v_before := pg_temp.snapshot(v_user);
+
+  PERFORM pg_temp.check(pg_temp.confirm_error(v_user, v_proposal, 'APPLY',
+      pg_temp.tap(v_user, v_proposal, 'APPLY'), gen_random_uuid()) = '22023'
+    AND pg_temp.snapshot(v_user) = v_before,
+    'below the floor a tapped plain apply writes nothing');
+  PERFORM pg_temp.check(pg_temp.confirm_error(v_user, v_proposal, 'APPLY_BELOW_FLOOR',
+      pg_temp.message(v_user, 'Đã mua, ghi giao dịch và áp dụng dù dưới sàn sống'),
+      gen_random_uuid()) = '22023'
+    AND pg_temp.snapshot(v_user) = v_before,
+    'the floor chip without its token writes nothing');
+  PERFORM pg_temp.check(pg_temp.confirm_error(v_user, v_proposal, 'APPLY_BELOW_FLOOR',
+      pg_temp.tap(v_user, v_proposal, 'APPLY'), gen_random_uuid()) = '22023'
+    AND pg_temp.snapshot(v_user) = v_before,
+    'the floor chip with the plain chip''s token writes nothing');
+  PERFORM pg_temp.check(pg_temp.confirm_error(v_user, v_proposal, 'APPLY_BELOW_FLOOR',
+      NULL, gen_random_uuid()) = '22023'
+    AND pg_temp.snapshot(v_user) = v_before,
+    'the floor chip without any message writes nothing');
+
+  -- The tap on the floor chip is the consent, and it does write.
+  PERFORM pg_temp.check(pg_temp.confirm_error(v_user, v_proposal, 'APPLY_BELOW_FLOOR',
+      pg_temp.tap(v_user, v_proposal, 'APPLY_BELOW_FLOOR'), gen_random_uuid()) = 'OK'
+    AND pg_temp.snapshot(v_user) <> v_before AND pg_temp.purchases(v_user) = 1,
+    'the tapped floor chip applies');
+
+  RAISE NOTICE 'Confirm proposal: floor consent checks passed';
+END;
+$$;
+
+-- A < 0: a stored purchase of 2,700,000 against R = 2,600,000. The backend
+-- never stores it (INFEASIBLE), so the database refuses it by its own A and
+-- writes no allocation, negative or not.
+DO $$
+DECLARE
+  v_user constant uuid := gen_random_uuid();
+  v_plan bigint;
+  v_proposal uuid;
+  v_before text;
+BEGIN
+  v_plan := pg_temp.setup(v_user, 10000);
+  v_proposal := pg_temp.propose(v_user, v_plan, pg_temp.options('APPLY_BELOW_FLOOR'), true, 2700000);
+  v_before := pg_temp.snapshot(v_user);
+  PERFORM pg_temp.check(pg_temp.confirm_reason(v_user, v_proposal, 'APPLY_BELOW_FLOOR',
+      pg_temp.tap(v_user, v_proposal, 'APPLY_BELOW_FLOOR'), gen_random_uuid())
+      = 'PT409 Khoản mua vượt số tiền còn lại, hãy xem lại.',
+    'a purchase above R is refused for its negative A');
+  PERFORM pg_temp.check(pg_temp.snapshot(v_user) = v_before
+    AND NOT EXISTS (SELECT 1 FROM public.daily_allocations
+                     WHERE plan_id = v_plan AND (amount < 0 OR actual_spent < 0)),
+    'a negative A writes nothing and no negative allocation');
+
+  RAISE NOTICE 'Confirm proposal: negative A checks passed';
+END;
+$$;
+
+-- Envelope limits are monthly: public.budgets holds one limit per category
+-- and month. The same 1,800,000 needs limit that B6 shows blocking the cut
+-- in the plan's month blocks nothing in the month before or after it.
+-- Seeded by the database, as the rest of the fixture.
+DO $$
+DECLARE
+  v_month text;
+  v_user uuid;
+  v_plan bigint;
+  v_proposal uuid;
+  v_before text;
+  v_code text;
+BEGIN
+  FOREACH v_month IN ARRAY ARRAY['plan', 'before', 'after'] LOOP
+    v_user := gen_random_uuid(); v_plan := pg_temp.setup(v_user, 10000);
+    INSERT INTO public.categories (user_id, name, pillar)
+    VALUES (v_user, 'Thiết yếu', 'needs');
+    INSERT INTO public.budgets (user_id, category_id, month_year, limit_amount)
+    SELECT v_user, c.id,
+           (date_trunc('month', pg_temp.today() - 4) + CASE v_month
+              WHEN 'before' THEN interval '-1 month'
+              WHEN 'after' THEN interval '1 month'
+              ELSE interval '0' END)::date,
+           1800000
+      FROM public.categories c WHERE c.user_id = v_user AND c.name = 'Thiết yếu';
+    v_proposal := pg_temp.propose(v_user, v_plan, pg_temp.options('APPLY'));
+    v_before := pg_temp.snapshot(v_user);
+    v_code := pg_temp.confirm_error(v_user, v_proposal, 'APPLY',
+      pg_temp.tap(v_user, v_proposal, 'APPLY'), gen_random_uuid());
+    IF v_month = 'plan' THEN
+      PERFORM pg_temp.check(v_code = 'PT409' AND pg_temp.snapshot(v_user) = v_before,
+        'a limit of the plan''s month blocks the cut and writes nothing');
+    ELSE
+      PERFORM pg_temp.check(v_code = 'OK' AND pg_temp.purchases(v_user) = 1
+        AND (SELECT amount FROM public.daily_allocations
+              WHERE plan_id = v_plan AND alloc_date = pg_temp.today()
+                AND group_key = 'food') = 33846.15,
+        format('a limit of the month %s the plan does not block the cut', v_month));
+    END IF;
+  END LOOP;
+
+  RAISE NOTICE 'Confirm proposal: monthly envelope checks passed';
 END;
 $$;
 

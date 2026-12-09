@@ -249,6 +249,52 @@ class TestTheResult:
         assert payload["after"]["daily_allowance"] == "800000.00"
         assert payload["unallocated_amount"] == "400000.00"
 
+    @pytest.mark.parametrize(
+        ("price", "expensive"),
+        [("560000", True), ("559999.99", False)],
+        ids=["large", "just-below-large"],
+    )
+    def test_the_large_label_changes_nothing_the_user_can_do(self, price, expensive):
+        # 10% x B_spendable = 560,000. A = 3,440,000 still covers the floor
+        # over 5 days, so either price is a plain cut.
+        service, repository = _service("4000000")
+
+        payload = chat_tools.proposal_payload(*_propose(service, price))
+
+        assert payload["is_expensive"] is expensive
+        assert payload["level"] == "SAFE"
+        assert payload["infeasible_reason"] is None
+        assert [chip["option_id"] for chip in payload["chips"]] == ["APPLY", "CANCEL"]
+        assert repository.calls.count("create_proposal") == 1
+
+    @pytest.mark.parametrize(
+        ("remaining", "level", "chips", "shortfall"),
+        [
+            # On pace, R = n x D = 4,000,000: one cent more is below the floor.
+            ("4000000", "CRITICAL_DANGER", ["APPLY_BELOW_FLOOR", "CANCEL"], "0.01"),
+            # A = n x floor exactly is still on the floor.
+            ("4000000.01", "SAFE", ["APPLY", "CANCEL"], "0"),
+        ],
+        ids=["one-cent-below", "on-the-floor"],
+    )
+    def test_a_floor_equal_to_the_allowance_warns_but_stays_feasible(
+        self, remaining, level, chips, shortfall
+    ):
+        service, repository = _service(remaining)
+        repository.plan = repository.plan.model_copy(
+            update={"survival_floor": repository.plan.daily_allowance}
+        )
+
+        payload = chat_tools.proposal_payload(*_propose(service, "0.01"))
+
+        assert payload["level"] == level
+        assert payload["infeasible_reason"] is None
+        assert Decimal(payload["floor_shortfall"]) == Decimal(shortfall)
+        assert [chip["option_id"] for chip in payload["chips"]] == chips
+        assert repository.drafts[0].floor_acknowledgement_required is (
+            level == "CRITICAL_DANGER"
+        )
+
     def test_below_the_floor_the_apply_chip_has_its_own_id(self):
         # A = 500,000 < 1,000,000, the floor over 5 days: 500,000 short.
         service, repository = _service("1000000")
