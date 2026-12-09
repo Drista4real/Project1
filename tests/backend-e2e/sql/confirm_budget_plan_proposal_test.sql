@@ -507,4 +507,49 @@ BEGIN
 END;
 $$;
 
+-- Envelope limits are monthly: public.budgets holds one limit per category
+-- and month. The same 1,800,000 needs limit that B6 shows blocking the cut
+-- in the plan's month blocks nothing in the month before or after it.
+-- Seeded by the database, as the rest of the fixture.
+DO $$
+DECLARE
+  v_month text;
+  v_user uuid;
+  v_plan bigint;
+  v_proposal uuid;
+  v_before text;
+  v_code text;
+BEGIN
+  FOREACH v_month IN ARRAY ARRAY['plan', 'before', 'after'] LOOP
+    v_user := gen_random_uuid(); v_plan := pg_temp.setup(v_user, 10000);
+    INSERT INTO public.categories (user_id, name, pillar)
+    VALUES (v_user, 'Thiết yếu', 'needs');
+    INSERT INTO public.budgets (user_id, category_id, month_year, limit_amount)
+    SELECT v_user, c.id,
+           (date_trunc('month', pg_temp.today() - 4) + CASE v_month
+              WHEN 'before' THEN interval '-1 month'
+              WHEN 'after' THEN interval '1 month'
+              ELSE interval '0' END)::date,
+           1800000
+      FROM public.categories c WHERE c.user_id = v_user AND c.name = 'Thiết yếu';
+    v_proposal := pg_temp.propose(v_user, v_plan, pg_temp.options('APPLY'));
+    v_before := pg_temp.snapshot(v_user);
+    v_code := pg_temp.confirm_error(v_user, v_proposal, 'APPLY',
+      pg_temp.tap(v_user, v_proposal, 'APPLY'), gen_random_uuid());
+    IF v_month = 'plan' THEN
+      PERFORM pg_temp.check(v_code = 'PT409' AND pg_temp.snapshot(v_user) = v_before,
+        'a limit of the plan''s month blocks the cut and writes nothing');
+    ELSE
+      PERFORM pg_temp.check(v_code = 'OK' AND pg_temp.purchases(v_user) = 1
+        AND (SELECT amount FROM public.daily_allocations
+              WHERE plan_id = v_plan AND alloc_date = pg_temp.today()
+                AND group_key = 'food') = 33846.15,
+        format('a limit of the month %s the plan does not block the cut', v_month));
+    END IF;
+  END LOOP;
+
+  RAISE NOTICE 'Confirm proposal: monthly envelope checks passed';
+END;
+$$;
+
 ROLLBACK;
