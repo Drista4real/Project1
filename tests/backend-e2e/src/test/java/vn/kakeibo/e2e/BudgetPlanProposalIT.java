@@ -120,7 +120,13 @@ class BudgetPlanProposalIT {
     void anonCannotCallTheProposalFunctions() {
         for (Response response : List.of(
                 anon().body(proposal(1, 1, 0, "PURCHASE", UUID.randomUUID().toString(), HEX)).post(CREATE),
-                anon().body(Map.of("p_proposal_id", UUID.randomUUID().toString())).post(CANCEL))) {
+                anon().body(Map.of("p_proposal_id", UUID.randomUUID().toString())).post(CANCEL),
+                anon().body(Map.of("p_proposal_id", UUID.randomUUID().toString(), "p_option_id", "APPLY",
+                    "p_confirmation_message_id", 1, "p_idempotency_key", UUID.randomUUID().toString()))
+                    .post("/rest/v1/rpc/confirm_budget_plan_proposal"),
+                anon().body(Map.of("p_proposal_id", UUID.randomUUID().toString(), "p_kind", "PURCHASE",
+                    "p_idempotency_key", UUID.randomUUID().toString(), "p_request_fingerprint", HEX))
+                    .post("/rest/v1/rpc/claim_budget_plan_proposal"))) {
             expect(response, 401);
             assertEquals("42501", response.jsonPath().getString("code"));
             // The grant, not the function body, must stop the call.

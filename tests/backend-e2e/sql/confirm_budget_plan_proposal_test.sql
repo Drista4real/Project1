@@ -330,6 +330,19 @@ BEGIN
       pg_temp.tap(v_user, v_proposal, 'APPLY'), gen_random_uuid()) = 'PT409',
     'a direct allocation write since the preview is a conflict');
 
+  -- A plan row written elsewhere without a new version is seen the same way,
+  -- and the refusal writes nothing.
+  v_user := gen_random_uuid(); v_plan := pg_temp.setup(v_user, 10000);
+  v_proposal := pg_temp.propose(v_user, v_plan, pg_temp.options('APPLY'));
+  UPDATE public.budget_plans SET daily_allowance = daily_allowance WHERE id = v_plan;
+  v_code := pg_temp.confirm_error(v_user, v_proposal, 'APPLY',
+    pg_temp.tap(v_user, v_proposal, 'APPLY'), gen_random_uuid());
+  PERFORM pg_temp.check(v_code = 'PT409' AND pg_temp.purchases(v_user) = 0
+    AND (SELECT plan_version = 1 AND daily_allowance = 100000 AND status = 'ACTIVE'
+           FROM public.budget_plans WHERE id = v_plan)
+    AND (SELECT status FROM public.budget_plan_proposals WHERE id = v_proposal) = 'ACTIVE',
+    'a plan write that keeps its version is a conflict that writes nothing');
+
   -- A plan version, an expiry, a cancel or a wallet that changed since.
   v_user := gen_random_uuid(); v_plan := pg_temp.setup(v_user, 10000);
   v_proposal := pg_temp.propose(v_user, v_plan, pg_temp.options('APPLY'));
