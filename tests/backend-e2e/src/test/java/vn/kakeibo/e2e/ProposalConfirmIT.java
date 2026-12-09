@@ -316,4 +316,40 @@ class ProposalConfirmIT {
         expect(confirm(api, propose(owner)), 200);
         assertEquals(1, purchases(api).size());
     }
+
+    @Test
+    void aPurchaseNoCutCanAbsorbIsRecordedOnItsOwnAndTheWarningStays() {
+        // README section 6: with no feasible rebalance a purchase already made
+        // is recorded through the plain transaction path. 2,700,000 exceeds
+        // R = 2,600,000, so propose_rebalance answers INFEASIBLE and stores
+        // nothing (pinned by the unit tests); the plan must not move either.
+        Owner owner = owner();
+        Api api = owner.api();
+        String allocations = "/rest/v1/daily_allocations?plan_id=eq." + owner.plan() + "&order=id";
+        String events = EVENTS + "?plan_id=eq." + owner.plan() + "&order=id";
+        Map<String, Object> plan = plan(owner);
+        String allocationRows = expect(api.databaseApi().get(allocations), 200).asString();
+        String eventRows = expect(api.databaseApi().get(events), 200).asString();
+        String proposalRows = expect(api.databaseApi().get(PROPOSALS + "?order=id"), 200).asString();
+
+        long recorded = api.transaction(Map.of("account_id", owner.wallet(), "amount", "2700000.00",
+            "transaction_type", "expense", "raw_description", "Tai nghe",
+            "transaction_date", java.time.ZonedDateTime.now(VIETNAM).minusMinutes(1)
+                .toOffsetDateTime().toString()));
+
+        money(expect(api.get(TRANSACTIONS + "/" + recorded), 200), "amount", "2700000.00");
+        assertEquals(plan, plan(owner));
+        assertEquals(allocationRows, expect(api.databaseApi().get(allocations), 200).asString());
+        assertEquals(eventRows, expect(api.databaseApi().get(events), 200).asString());
+        assertEquals(proposalRows, expect(api.databaseApi().get(PROPOSALS + "?order=id"), 200).asString());
+
+        // The warning stays: R = 3,000,000 - 400,000 - 2,700,000 is kept
+        // negative, and the next purchase is below the floor.
+        Response impact = expect(api.post(PLANS + "/" + owner.plan() + "/purchase-impact",
+            Map.of("plan_id", owner.plan(), "current_day", 5, "amount", "100000.00")), 200);
+        assertEquals("CRITICAL_DANGER", impact.jsonPath().getString("level"), impact::asString);
+        assertEquals("BELOW_FLOOR", impact.jsonPath().getString("risk_level"));
+        money(impact, "remaining_balance", "-100000.00");
+        money(impact, "daily_allowance_after", "-7692.31");
+    }
 }
