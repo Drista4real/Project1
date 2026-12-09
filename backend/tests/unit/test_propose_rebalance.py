@@ -249,6 +249,24 @@ class TestTheResult:
         assert payload["after"]["daily_allowance"] == "800000.00"
         assert payload["unallocated_amount"] == "400000.00"
 
+    @pytest.mark.parametrize(
+        ("price", "expensive"),
+        [("560000", True), ("559999.99", False)],
+        ids=["large", "just-below-large"],
+    )
+    def test_the_large_label_changes_nothing_the_user_can_do(self, price, expensive):
+        # 10% x B_spendable = 560,000. A = 3,440,000 still covers the floor
+        # over 5 days, so either price is a plain cut.
+        service, repository = _service("4000000")
+
+        payload = chat_tools.proposal_payload(*_propose(service, price))
+
+        assert payload["is_expensive"] is expensive
+        assert payload["level"] == "SAFE"
+        assert payload["infeasible_reason"] is None
+        assert [chip["option_id"] for chip in payload["chips"]] == ["APPLY", "CANCEL"]
+        assert repository.calls.count("create_proposal") == 1
+
     def test_below_the_floor_the_apply_chip_has_its_own_id(self):
         # A = 500,000 < 1,000,000, the floor over 5 days: 500,000 short.
         service, repository = _service("1000000")

@@ -212,9 +212,11 @@ class TestPurchaseImpactDetails:
         ("amount", "daily_allowance", "expensive"),
         [
             # 3 x D_current = 150,000 is below 10% x B_spendable = 300,000.
+            pytest.param("150000.01", "50000", True, id="just-above-3x-daily"),
             pytest.param("150000", "50000", True, id="equal-to-3x-daily"),
             pytest.param("149999.99", "50000", False, id="just-below-3x-daily"),
             # 10% x B_spendable = 300,000 is below 3 x D_current = 600,000.
+            pytest.param("300000.01", "200000", True, id="just-above-10pct-budget"),
             pytest.param("300000", "200000", True, id="equal-to-10pct-budget"),
             pytest.param("299999.99", "200000", False, id="just-below-10pct-budget"),
         ],
