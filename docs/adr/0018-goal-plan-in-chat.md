@@ -549,6 +549,81 @@ computed independently with exact fractions. Rules this ADR left open:
   significant digits and the function divides at scale 20 on
   `numeric(60, 20)`; neither rounds before the cent.
 
+## Addendum (2026-12-10): the database
+
+`202612110001_goal_plan_proposals.sql` adds the goal columns and the new
+`create_budget_plan_proposal`; `202612110002_confirm_goal_plan_proposal.sql`
+adds `current_budget_plan_id` and `confirm_goal_plan_proposal`. Rules this ADR
+left open or that change it:
+
+- **The reviewed goal.** A proposal stores `goal_id` (`ON DELETE SET NULL`,
+  as on `budget_plans`), `goal_is_new`, the name, `target_amount`,
+  `current_amount`, `target_date`, `goal_sets_target_date` and
+  `goal_saved_amount` (X). A CHECK ties the fields to the kind: none on a
+  purchase, all but `goal_id` and X on a goal proposal. The earlier function
+  stored goal proposals without a goal; the migration closes the open ones,
+  and the CHECK accepts such a row only closed and with no goal field, so
+  deleting its wallet, category or chat session still clears them on it.
+  No CHECK requires
+  `goal_id` for an existing goal: deleting the goal clears it, and such a
+  CHECK would make the delete fail. The functions check it instead: the
+  proposal function refuses an existing goal that is not the caller's or not
+  `in_progress` with `22023`, and the confirmation refuses a goal id gone
+  NULL with `PT409`.
+- **A deadline the goal lacked.** This amends "insert the new goal, or add
+  `X` to the existing one" above for a goal without a `target_date`. The
+  proposal records that the goal had none (`goal_sets_target_date`) and the
+  date the user gave. The confirmation writes that date only while the goal
+  still has none; a date set meanwhile, even the same one, is `PT409`. A
+  goal's existing date is never replaced: a proposal with another date is
+  `PT409` when it is stored.
+- **X.** The proposal function accepts X only when the proposal's plan names
+  the goal and X is that plan's `savings_target`, `22023` otherwise; the
+  confirmation checks it again, `PT409`. X is never offered for a new goal.
+- **What the option holds.** The apply option stores the whole review of the
+  engine and R. The confirmation compares the review it recomputes as `jsonb`
+  and R as a number, and requires the proposal's amount to be the review's
+  `savings_target` and its floor flag the review's `below_floor`. A review
+  that is not applicable or `INFEASIBLE` applies nothing, `22023`.
+- **The inputs at confirmation.** R is read as `confirm_budget_plan_proposal`
+  reads it, up to the claim's moment. M, the marked fixed expenses, counts
+  only inside the plan's window, as E does. Today's spending is the expenses
+  dated today in that window less those marked against the plan. The
+  category limits are the category budgets of the month of tomorrow; a pillar
+  budget without a category is ignored, as ADR 0015 reads limits.
+- **The current plan in SQL.** `current_budget_plan_id(user, day)` is ADR
+  0012's rule: an open plan that has started and not passed its last day, the
+  latest `start_date`, then the larger id. It is `SECURITY INVOKER` and
+  internal, executable by neither `anon` nor `authenticated`, for any
+  `SECURITY DEFINER` function that has already checked its caller.
+- **Locks.** The confirmation locks an existing goal, then runs the claim,
+  whose order is unchanged. A goal edit or delete locks the goal first and
+  then, through the cascade, the plans and proposals that name it, so the
+  two queue instead of deadlocking.
+- **The new plan.** Its title is `Mục tiêu: <name>` cut to 120 characters,
+  its `config_version` is `goal-plan-v1` (nothing constrains or branches on
+  the column), and its `idempotency_key` is the confirmation's key. A key a
+  plan already holds, such as one `create_budget_plan` used, is `PT409`, not
+  a unique violation. The `GOAL_APPLIED` event belongs to the new plan; the
+  old plan's id, version and R are in its `before_state`, and its `proposal`
+  and `accepted` hold the review's groups, since both columns must be an
+  allocation list (`202611010003`).
+- **The event type check.** The CHECK on `budget_plan_events.event_type` was
+  declared inline, so its name is PostgreSQL's
+  `budget_plan_events_event_type_check`. The migration drops that name and
+  any other CHECK on `event_type` alone before adding the new one.
+
+Known limits:
+
+- The API stores proposals without `chat_session_id`, as the purchase flow
+  does, so a tap is any message of the owner, in any session, that carries
+  the chip's whole token.
+- The check for an open plan starting after today holds at the
+  confirmation only. `create_budget_plan` checks no overlap (ADR 0012), so a
+  plan it makes afterwards, or while the confirmation runs, can start later
+  and become the current plan on its first day. Both orders end the same
+  way; preventing it means an overlap rule for `create_budget_plan`.
+
 ## Left for later
 
 - The goal slots, the deadline question and the system prompt of the goal
