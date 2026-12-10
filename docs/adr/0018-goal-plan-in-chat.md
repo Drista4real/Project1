@@ -460,13 +460,102 @@ has no validity period of its own; the fetch date is shown with it.
   end a cent short of the goal.
 - **Grounding in the MVP**, a **price table** and **prices parsed into
   structured data**: blocked by the two gates above.
+- **A later deadline as an engine option**, and an expected date, the
+  unallocated money or a daily savings figure in the engine's result. A
+  later deadline is a new proposal the user asks for; the expected date is
+  always `T`, and nothing is left unallocated, since the groups sum to
+  `spendable_new`.
+
+## Addendum (2026-12-10): the engine
+
+The engine is `review_goal_plan` in `backend/app/domain/goal_plan.py`.
+`public.goal_plan_allocation` (`202612100001_goal_plan_allocation.sql`)
+computes the same result as `jsonb`, with the same keys and the same text for
+every amount, for the confirming RPC to recompute. Both are checked against
+`backend/tests/fixtures/goal_plan_cases.json`, whose expected outputs were
+computed independently with exact fractions. Rules this ADR left open:
+
+- **Not applicable is not infeasible.** When the current plan ends today
+  (`n ≤ 0`), the target date is today or earlier (`D < 1`) or `G ≤ 0`, the
+  result carries a `not_applicable_reason` (`NO_DAYS_LEFT`,
+  `DEADLINE_NOT_AFTER_TODAY`, `GOAL_REACHED`) and no money figures. It is a
+  field, not an exception, so the database function returns the same `jsonb`.
+  `INFEASIBLE` has its own reasons: `NO_SPENDABLE_MONEY`,
+  `BELOW_CATEGORY_LIMITS` and `TOO_SMALL_TO_SPLIT`.
+- **Floors over `n` days.** The envelope floors are
+  `_pillar_floors(capacity, n)`, as a purchase rebalance of the goal plan
+  will read them. Known limit: a plan shorter than a month gets a strict
+  floor, since the daily floor times `n` is close to the whole monthly
+  limit. The purchase flow already has this for any short plan.
+- **A group below its floor is raised to it first.** Today's allocation of
+  the old plan was never checked against floors over `n` days, so a group
+  can start under its new floor. It is raised to the floor before the level
+  is decided, so no level leaves a group under its envelope. A pillar with a
+  limit but no allocation today has no share to spread its floor by, so its
+  first group (food for needs) holds the whole floor: a funded pillar at 0 is
+  what a purchase rebalance refuses.
+- **The needs split.** `CUT_NEEDS` puts lifestyle at its floor and splits
+  the rest between food and transport in their baseline ratio, half away
+  from zero to the cent, with food clamped to
+  `[food floor, needs − transport floor]` and transport taking the rest.
+  With no needs baseline, food takes its floor.
+- **A negative last day is infeasible.** The last day takes the remainder
+  of its group, as in `create_budget_plan`. A group total too small to split,
+  such as 0.15 over 21 days (0.01 a day, −0.05 on the last day), would break
+  `daily_allocations.amount >= 0`, so it is `INFEASIBLE` with
+  `TOO_SMALL_TO_SPLIT`; the rounding is not changed. `create_budget_plan` has
+  the same latent fault for a tiny group total; it is not changed here. For
+  the same reason the last day can fall under the floor the earlier days keep,
+  such as 21.11 over 21 days at a floor of 1.00 (1.01 a day, 0.91 on the last
+  day): a pillar whose last day is under its daily floor is `INFEASIBLE` with
+  `BELOW_CATEGORY_LIMITS`, since no day of the plan may break the category
+  limits.
+- **The floor flag.** `below_floor` is `spendable_new < survival_floor × n`,
+  where `survival_floor` is the daily floor `create_budget_plan` stores,
+  `fixed_new / n` to the cent (`daily_survival_floor`). It is the purchase
+  verdict's `A < survival_floor × n` on the plan's first day with nothing
+  spent, so a plan applied without `APPLY_BELOW_FLOOR` is never below its
+  floor from its first day. Comparing with `fixed_new` unrounded would not
+  be: with 21 days, `fixed_new` 21.11 and `spendable_new` 21.15, the stored
+  floor is 1.01 and 1.01 × 21 = 21.21. Equal is not below. The result keeps
+  the cut level and the flag, and its `level` is `BELOW_FLOOR` when the flag
+  is set.
+- **Pillars without a plan group.** Only needs and wants hold a plan group,
+  so the engine ignores culture and unexpected limits. The purchase
+  rebalance does not: `propose_rebalance` and the rebalance in
+  `202611300002_confirm_budget_plan_proposal.sql` refuse a plan when a
+  funded culture or unexpected pillar, which has no group, holds less than
+  its floor, which is always. Any plan, the goal plan included, inherits
+  this existing fault: a user with a culture or unexpected category limit
+  cannot rebalance a purchase. It is fixed apart from the goal plan, by
+  skipping a pillar that holds no group.
+- **Inputs.** `today_spent` is the expenses dated today less those marked
+  against the current plan. The engine reads nothing: the service of the
+  proposal reads R, today's allocation and spending, the marked fixed
+  expenses and the category limits of the month of tomorrow.
+- **Inputs consistent with the source plan.** The engine assumes its inputs
+  come from the running plan and does not check the columns a plan is
+  stored in. Then `carry ≤ R ≤ spendable_old` and `fixed_new ≤ fixed_old`,
+  so `total_income = carry + fixed_new ≤ total_income_old`, which already
+  fits `NUMERIC(15, 2)`. This rests on `E ≥ 0`: E is total − min(M, fixed),
+  and M sums the same rows as the total
+  (`backend/app/infrastructure/repositories/plan_balance.py:142-152`,
+  `exempt_fixed_expenses` in `backend/app/domain/budget_plan.py:442-451`),
+  each above zero (`frontend/supabase/schema.sql:90`,
+  `CHECK (amount > 0)`). The reader of the inputs (DAN-24) checks them
+  against the source plan; inputs made up otherwise, such as R above the
+  plan's spendable budget, can give a plan its table cannot store.
+- **Precision.** Amounts reach 13 digits, so the engine computes with 60
+  significant digits and the function divides at scale 20 on
+  `numeric(60, 20)`; neither rounds before the cent.
 
 ## Left for later
 
 - The goal slots, the deadline question and the system prompt of the goal
-  flow (DAN-21), the engine with its cross-check test (DAN-23), the
-  proposal, migration and confirming RPC (DAN-24), and the tests (DAN-25)
-  work with typed amounts and need no price search.
+  flow (DAN-21); the engine, `goal_plan_allocation` and their cross-check
+  test (DAN-23); the reads of the engine's inputs, the table and column
+  migration, the proposal and the confirming RPC (DAN-24); and the tests of
+  the flow (DAN-25) work with typed amounts and need no price search.
 - `estimate_goal_cost` (DAN-22) is a post-MVP feature, waiting on both
   gates.
 - A goal plan at the start of a period, built from a newly declared income
