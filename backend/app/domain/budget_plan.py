@@ -375,6 +375,14 @@ class ProposalDraft(BaseModel):
     group_key: GroupKey | None = None
     description: str | None = None
     chat_session_id: int | None = None
+    # A GOAL proposal's goal as the user reviewed it (ADR 0018); no goal id
+    # for a goal the confirmation creates.
+    goal_id: int | None = None
+    goal_name: str | None = None
+    goal_target_amount: Decimal | None = None
+    goal_current_amount: Decimal | None = None
+    goal_target_date: date | None = None
+    goal_saved_amount: Decimal | None = None
 
 
 class StoredProposal(BaseModel):

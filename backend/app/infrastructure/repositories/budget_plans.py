@@ -360,6 +360,21 @@ class SupabaseBudgetPlanRepository:
             "p_description": draft.description,
             "p_chat_session_id": draft.chat_session_id,
         }
+        if draft.kind == "GOAL":
+            # Only a goal proposal names them, so a purchase sends the
+            # parameters every version of the function takes.
+            goal = draft.model_dump(
+                mode="json",
+                include={
+                    "goal_id",
+                    "goal_name",
+                    "goal_target_amount",
+                    "goal_current_amount",
+                    "goal_target_date",
+                    "goal_saved_amount",
+                },
+            )
+            params |= {f"p_{name}": value for name, value in goal.items()}
         try:
             data = (
                 self.client.rpc("create_budget_plan_proposal", params).execute().data
