@@ -91,6 +91,7 @@ services:
       - ../../frontend/supabase/schema.sql:/schema.sql:ro
       - ../../backend/supabase/migrations:/migrations:ro
       - ./sql:/sql-tests:ro
+      - ../../backend/tests/fixtures:/fixtures:ro
       - ./docker/migrate.sh:/migrate.sh:ro
     entrypoint: [sh, /migrate.sh]
 
