@@ -124,6 +124,9 @@ class BudgetPlanProposalIT {
                 anon().body(Map.of("p_proposal_id", UUID.randomUUID().toString(), "p_option_id", "APPLY",
                     "p_confirmation_message_id", 1, "p_idempotency_key", UUID.randomUUID().toString()))
                     .post("/rest/v1/rpc/confirm_budget_plan_proposal"),
+                anon().body(Map.of("p_proposal_id", UUID.randomUUID().toString(), "p_option_id", "APPLY",
+                    "p_confirmation_message_id", 1, "p_idempotency_key", UUID.randomUUID().toString()))
+                    .post("/rest/v1/rpc/confirm_goal_plan_proposal"),
                 anon().body(Map.of("p_proposal_id", UUID.randomUUID().toString(), "p_kind", "PURCHASE",
                     "p_idempotency_key", UUID.randomUUID().toString(), "p_request_fingerprint", HEX))
                     .post("/rest/v1/rpc/claim_budget_plan_proposal"))) {
