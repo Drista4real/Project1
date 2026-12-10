@@ -1,0 +1,1986 @@
+{
+  "note": "Goal plan cases shared by the engine test (backend/tests/unit/test_goal_plan.py) and the database test (tests/backend-e2e/sql/goal_plan_allocation_test.sql). Every expected output was computed independently of both, with exact fractions.Fraction arithmetic from ADR 0018's rules: n = last day - tomorrow + 1, D = target - tomorrow + 1, G = target - current - saved; savings = G when D <= n, else G*n/D rounded up to the cent; carry = R - max(0, sum(today's allocation) - today's spending); fixed_new = max(0, fixed - marked); spendable = carry - savings; pillar floor = limit/n half away from zero to the cent, spread over its groups by today's share (the last group takes the rest; with no share today the first group takes it all), times n; groups below their floor are raised to it; FITS puts the surplus on lifestyle, CUT_WANTS cuts lifestyle, CUT_NEEDS puts lifestyle at its floor and splits the rest food:transport in the baseline ratio, clamped to the floors; each day is total/n half away from zero, the last day takes the remainder and a negative last day is TOO_SMALL_TO_SPLIT; a pillar whose last day falls under its daily floor is BELOW_CATEGORY_LIMITS; below_floor is spendable < round(fixed_new / n) * n, the stored daily floor times n as the purchase verdict compares. Amounts are strings in cents.",
+  "cases": [
+    {
+      "name": "adr_example",
+      "why": "ADR 0018's example: D 111, n 21, savings 1,891,891.90, spendable 3,928,108.10",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "5820000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "6820000.00",
+        "spendable_budget": "3928108.10",
+        "survival_floor": "47619.05",
+        "infeasible_reason": null,
+        "cut_level": "CUT_NEEDS",
+        "below_floor": false,
+        "daily_allowance": "187052.77",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "3142486.48",
+            "daily_amount": "149642.21",
+            "last_day_amount": "149642.28"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "785621.62",
+            "daily_amount": "37410.55",
+            "last_day_amount": "37410.62"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          }
+        ],
+        "level": "CUT_NEEDS"
+      }
+    },
+    {
+      "name": "fits",
+      "why": "spendable covers the baseline; the surplus goes to lifestyle",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "12000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {
+          "culture": "1000000.00"
+        }
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "11820000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "12820000.00",
+        "spendable_budget": "9928108.10",
+        "survival_floor": "47619.05",
+        "infeasible_reason": null,
+        "cut_level": "FITS",
+        "below_floor": false,
+        "daily_allowance": "472767.05",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "3780000.00",
+            "daily_amount": "180000.00",
+            "last_day_amount": "180000.00"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "945000.00",
+            "daily_amount": "45000.00",
+            "last_day_amount": "45000.00"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "5203108.10",
+            "daily_amount": "247767.05",
+            "last_day_amount": "247767.10"
+          }
+        ],
+        "level": "FITS"
+      }
+    },
+    {
+      "name": "cut_wants",
+      "why": "lifestyle absorbs the shortfall",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "8000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "7820000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "8820000.00",
+        "spendable_budget": "5928108.10",
+        "survival_floor": "47619.05",
+        "infeasible_reason": null,
+        "cut_level": "CUT_WANTS",
+        "below_floor": false,
+        "daily_allowance": "282290.86",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "3780000.00",
+            "daily_amount": "180000.00",
+            "last_day_amount": "180000.00"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "945000.00",
+            "daily_amount": "45000.00",
+            "last_day_amount": "45000.00"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "1203108.10",
+            "daily_amount": "57290.86",
+            "last_day_amount": "57290.90"
+          }
+        ],
+        "level": "CUT_WANTS"
+      }
+    },
+    {
+      "name": "cut_needs_with_floors",
+      "why": "lifestyle at its floor, needs split 180:45 above their floors",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {
+          "needs": "3000000.00",
+          "wants": "500000.00"
+        }
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "5820000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "6820000.00",
+        "spendable_budget": "3928108.10",
+        "survival_floor": "47619.05",
+        "infeasible_reason": null,
+        "cut_level": "CUT_NEEDS",
+        "below_floor": false,
+        "daily_allowance": "187052.77",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "2742486.54",
+            "daily_amount": "130594.60",
+            "last_day_amount": "130594.54"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "685621.64",
+            "daily_amount": "32648.65",
+            "last_day_amount": "32648.64"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "499999.92",
+            "daily_amount": "23809.52",
+            "last_day_amount": "23809.52"
+          }
+        ],
+        "level": "CUT_NEEDS"
+      }
+    },
+    {
+      "name": "below_floor",
+      "why": "spendable 9,928,108.10 below fixed_new 12,000,000",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "12000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "12000000.00",
+        "marked_fixed": "0.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "11820000.00",
+        "fixed_new": "12000000.00",
+        "total_income": "23820000.00",
+        "spendable_budget": "9928108.10",
+        "survival_floor": "571428.57",
+        "infeasible_reason": null,
+        "cut_level": "FITS",
+        "below_floor": true,
+        "daily_allowance": "472767.05",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "3780000.00",
+            "daily_amount": "180000.00",
+            "last_day_amount": "180000.00"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "945000.00",
+            "daily_amount": "45000.00",
+            "last_day_amount": "45000.00"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "5203108.10",
+            "daily_amount": "247767.05",
+            "last_day_amount": "247767.10"
+          }
+        ],
+        "level": "BELOW_FLOOR"
+      }
+    },
+    {
+      "name": "floor_equal_is_not_below",
+      "why": "spendable 3,928,108.17 == stored floor 187,052.77 * 21 is not below",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.07",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3928108.10",
+        "marked_fixed": "0.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "5820000.07",
+        "fixed_new": "3928108.10",
+        "total_income": "9748108.17",
+        "spendable_budget": "3928108.17",
+        "survival_floor": "187052.77",
+        "infeasible_reason": null,
+        "cut_level": "CUT_NEEDS",
+        "below_floor": false,
+        "daily_allowance": "187052.77",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "3142486.54",
+            "daily_amount": "149642.22",
+            "last_day_amount": "149642.14"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "785621.63",
+            "daily_amount": "37410.55",
+            "last_day_amount": "37410.63"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          }
+        ],
+        "level": "CUT_NEEDS"
+      }
+    },
+    {
+      "name": "floor_a_cent_above_is_below",
+      "why": "spendable 3,928,108.16 a cent under 187,052.77 * 21 is below, though above fixed_new",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.06",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3928108.10",
+        "marked_fixed": "0.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "5820000.06",
+        "fixed_new": "3928108.10",
+        "total_income": "9748108.16",
+        "spendable_budget": "3928108.16",
+        "survival_floor": "187052.77",
+        "infeasible_reason": null,
+        "cut_level": "CUT_NEEDS",
+        "below_floor": true,
+        "daily_allowance": "187052.77",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "3142486.53",
+            "daily_amount": "149642.22",
+            "last_day_amount": "149642.13"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "785621.63",
+            "daily_amount": "37410.55",
+            "last_day_amount": "37410.63"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          }
+        ],
+        "level": "BELOW_FLOOR"
+      }
+    },
+    {
+      "name": "floor_rounded_up_is_below",
+      "why": "fixed_new 21.11 < spendable 21.15 < stored floor 1.01 * 21 = 21.21: below",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "1021.15",
+        "today_allocation": {
+          "food": "0.00",
+          "transport": "0.00",
+          "lifestyle": "1.00"
+        },
+        "today_spent": "1.00",
+        "fixed_expenses": "21.11",
+        "marked_fixed": "0.00",
+        "target_amount": "1000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2026-12-20",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 10,
+        "goal_remaining": "1000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1000.00",
+        "carry": "1021.15",
+        "fixed_new": "21.11",
+        "total_income": "1042.26",
+        "spendable_budget": "21.15",
+        "survival_floor": "1.01",
+        "infeasible_reason": null,
+        "cut_level": "FITS",
+        "below_floor": true,
+        "daily_allowance": "1.01",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "0.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "0.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "1.00",
+            "total_amount": "21.15",
+            "daily_amount": "1.01",
+            "last_day_amount": "0.95"
+          }
+        ],
+        "level": "BELOW_FLOOR"
+      }
+    },
+    {
+      "name": "no_spendable_money",
+      "why": "carry below the savings target",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "2000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "1820000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "2820000.00",
+        "spendable_budget": "-71891.90",
+        "survival_floor": "47619.05",
+        "infeasible_reason": "NO_SPENDABLE_MONEY",
+        "cut_level": null,
+        "below_floor": null,
+        "daily_allowance": null,
+        "groups": [],
+        "level": "INFEASIBLE"
+      }
+    },
+    {
+      "name": "negative_carry",
+      "why": "R below zero is kept, not clamped",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "-500000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "-680000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "320000.00",
+        "spendable_budget": "-2571891.90",
+        "survival_floor": "47619.05",
+        "infeasible_reason": "NO_SPENDABLE_MONEY",
+        "cut_level": null,
+        "below_floor": null,
+        "daily_allowance": null,
+        "groups": [],
+        "level": "INFEASIBLE"
+      }
+    },
+    {
+      "name": "spendable_zero",
+      "why": "carry == savings: spendable 0 is infeasible",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "1180000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "1000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2026-12-20",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 10,
+        "goal_remaining": "1000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1000000.00",
+        "carry": "1000000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "2000000.00",
+        "spendable_budget": "0.00",
+        "survival_floor": "47619.05",
+        "infeasible_reason": "NO_SPENDABLE_MONEY",
+        "cut_level": null,
+        "below_floor": null,
+        "daily_allowance": null,
+        "groups": [],
+        "level": "INFEASIBLE"
+      }
+    },
+    {
+      "name": "below_category_limits",
+      "why": "the needs floor alone exceeds spendable",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {
+          "needs": "5000000.00"
+        }
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "5820000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "6820000.00",
+        "spendable_budget": "3928108.10",
+        "survival_floor": "47619.05",
+        "infeasible_reason": "BELOW_CATEGORY_LIMITS",
+        "cut_level": null,
+        "below_floor": null,
+        "daily_allowance": null,
+        "groups": [],
+        "level": "INFEASIBLE"
+      }
+    },
+    {
+      "name": "too_small_to_split",
+      "why": "lifestyle cut to 0.15 over 21 days: the last day would be -0.05",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "5725000.15",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "300000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "1000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2026-12-20",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 10,
+        "goal_remaining": "1000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1000000.00",
+        "carry": "5725000.15",
+        "fixed_new": "1000000.00",
+        "total_income": "6725000.15",
+        "spendable_budget": "4725000.15",
+        "survival_floor": "47619.05",
+        "infeasible_reason": "TOO_SMALL_TO_SPLIT",
+        "cut_level": null,
+        "below_floor": null,
+        "daily_allowance": null,
+        "groups": [],
+        "level": "INFEASIBLE"
+      }
+    },
+    {
+      "name": "deadline_equals_n",
+      "why": "D == n: the whole remainder",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "2000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2026-12-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 21,
+        "goal_remaining": "2000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "2000000.00",
+        "carry": "5820000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "6820000.00",
+        "spendable_budget": "3820000.00",
+        "survival_floor": "47619.05",
+        "infeasible_reason": null,
+        "cut_level": "CUT_NEEDS",
+        "below_floor": false,
+        "daily_allowance": "181904.76",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "3056000.00",
+            "daily_amount": "145523.81",
+            "last_day_amount": "145523.80"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "764000.00",
+            "daily_amount": "36380.95",
+            "last_day_amount": "36381.00"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          }
+        ],
+        "level": "CUT_NEEDS"
+      }
+    },
+    {
+      "name": "deadline_inside_plan",
+      "why": "D < n: the whole remainder",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "2000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2026-12-20",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 10,
+        "goal_remaining": "2000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "2000000.00",
+        "carry": "5820000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "6820000.00",
+        "spendable_budget": "3820000.00",
+        "survival_floor": "47619.05",
+        "infeasible_reason": null,
+        "cut_level": "CUT_NEEDS",
+        "below_floor": false,
+        "daily_allowance": "181904.76",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "3056000.00",
+            "daily_amount": "145523.81",
+            "last_day_amount": "145523.80"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "764000.00",
+            "daily_amount": "36380.95",
+            "last_day_amount": "36381.00"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          }
+        ],
+        "level": "CUT_NEEDS"
+      }
+    },
+    {
+      "name": "one_day_plan",
+      "why": "n = 1: savings = ceil(G / 111)",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-11",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 1,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "90090.10",
+        "carry": "5820000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "6820000.00",
+        "spendable_budget": "5729909.90",
+        "survival_floor": "1000000.00",
+        "infeasible_reason": null,
+        "cut_level": "FITS",
+        "below_floor": false,
+        "daily_allowance": "5729909.90",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "180000.00",
+            "daily_amount": "180000.00",
+            "last_day_amount": "180000.00"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "45000.00",
+            "daily_amount": "45000.00",
+            "last_day_amount": "45000.00"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "5504909.90",
+            "daily_amount": "5504909.90",
+            "last_day_amount": "5504909.90"
+          }
+        ],
+        "level": "FITS"
+      }
+    },
+    {
+      "name": "no_days_left",
+      "why": "the current plan ends today",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-10",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 0,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": "NO_DAYS_LEFT",
+        "savings_target": null,
+        "carry": null,
+        "fixed_new": null,
+        "total_income": null,
+        "spendable_budget": null,
+        "survival_floor": null,
+        "infeasible_reason": null,
+        "cut_level": null,
+        "below_floor": null,
+        "daily_allowance": null,
+        "groups": [],
+        "level": null
+      }
+    },
+    {
+      "name": "deadline_today",
+      "why": "T == today: D = 0",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2026-12-10",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 0,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": "DEADLINE_NOT_AFTER_TODAY",
+        "savings_target": null,
+        "carry": null,
+        "fixed_new": null,
+        "total_income": null,
+        "spendable_budget": null,
+        "survival_floor": null,
+        "infeasible_reason": null,
+        "cut_level": null,
+        "below_floor": null,
+        "daily_allowance": null,
+        "groups": [],
+        "level": null
+      }
+    },
+    {
+      "name": "goal_reached",
+      "why": "current_amount == target_amount",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "10000000.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "0.00",
+        "not_applicable_reason": "GOAL_REACHED",
+        "savings_target": null,
+        "carry": null,
+        "fixed_new": null,
+        "total_income": null,
+        "spendable_budget": null,
+        "survival_floor": null,
+        "infeasible_reason": null,
+        "cut_level": null,
+        "below_floor": null,
+        "daily_allowance": null,
+        "groups": [],
+        "level": null
+      }
+    },
+    {
+      "name": "goal_reached_by_saved_amount",
+      "why": "X closes the gap",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "9000000.00",
+        "saved_amount": "1000000.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "0.00",
+        "not_applicable_reason": "GOAL_REACHED",
+        "savings_target": null,
+        "carry": null,
+        "fixed_new": null,
+        "total_income": null,
+        "spendable_budget": null,
+        "survival_floor": null,
+        "infeasible_reason": null,
+        "cut_level": null,
+        "below_floor": null,
+        "daily_allowance": null,
+        "groups": [],
+        "level": null
+      }
+    },
+    {
+      "name": "saved_amount_lowers_g",
+      "why": "X lowers G before the pace",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "2000000.00",
+        "saved_amount": "1000000.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "7000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1324324.33",
+        "carry": "5820000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "6820000.00",
+        "spendable_budget": "4495675.67",
+        "survival_floor": "47619.05",
+        "infeasible_reason": null,
+        "cut_level": "CUT_NEEDS",
+        "below_floor": false,
+        "daily_allowance": "214079.79",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "3596540.54",
+            "daily_amount": "171263.84",
+            "last_day_amount": "171263.74"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "899135.13",
+            "daily_amount": "42815.96",
+            "last_day_amount": "42815.93"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          }
+        ],
+        "level": "CUT_NEEDS"
+      }
+    },
+    {
+      "name": "overspent_today",
+      "why": "spending above today's allocation reserves nothing",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "500000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "6000000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "7000000.00",
+        "spendable_budget": "4108108.10",
+        "survival_floor": "47619.05",
+        "infeasible_reason": null,
+        "cut_level": "CUT_NEEDS",
+        "below_floor": false,
+        "daily_allowance": "195624.20",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "3286486.48",
+            "daily_amount": "156499.36",
+            "last_day_amount": "156499.28"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "821621.62",
+            "daily_amount": "39124.84",
+            "last_day_amount": "39124.82"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          }
+        ],
+        "level": "CUT_NEEDS"
+      }
+    },
+    {
+      "name": "marked_above_fixed",
+      "why": "fixed_new never below zero",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2500000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "5820000.00",
+        "fixed_new": "500000.00",
+        "total_income": "6320000.00",
+        "spendable_budget": "3928108.10",
+        "survival_floor": "23809.52",
+        "infeasible_reason": null,
+        "cut_level": "CUT_NEEDS",
+        "below_floor": false,
+        "daily_allowance": "187052.77",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "3142486.48",
+            "daily_amount": "149642.21",
+            "last_day_amount": "149642.28"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "785621.62",
+            "daily_amount": "37410.55",
+            "last_day_amount": "37410.62"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          }
+        ],
+        "level": "CUT_NEEDS"
+      }
+    },
+    {
+      "name": "raised_to_floor",
+      "why": "needs baseline below the n-day floor is raised, then fits",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "12000000.00",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {
+          "needs": "5000000.00"
+        }
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "11820000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "12820000.00",
+        "spendable_budget": "9928108.10",
+        "survival_floor": "47619.05",
+        "infeasible_reason": null,
+        "cut_level": "FITS",
+        "below_floor": false,
+        "daily_allowance": "472767.05",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "3999999.99",
+            "daily_amount": "190476.19",
+            "last_day_amount": "190476.19"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "1000000.05",
+            "daily_amount": "47619.05",
+            "last_day_amount": "47619.05"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "4928108.06",
+            "daily_amount": "234671.81",
+            "last_day_amount": "234671.86"
+          }
+        ],
+        "level": "FITS"
+      }
+    },
+    {
+      "name": "large_amounts",
+      "why": "13-digit amounts over 7 days: divisions must not round twice; R 9,000,000,000,000 fits a source plan of fixed 777,777,777,777.77, so total_income 9,500,000,001,100.01 fits NUMERIC(15, 2)",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-17",
+        "remaining_balance": "9000000000000.00",
+        "today_allocation": {
+          "food": "123456789012.34",
+          "transport": "98765432109.87",
+          "lifestyle": "55555555555.55"
+        },
+        "today_spent": "0.00",
+        "fixed_expenses": "777777777777.77",
+        "marked_fixed": "0.00",
+        "target_amount": "9876543210987.65",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 7,
+        "days_to_target": 111,
+        "goal_remaining": "9876543210987.65",
+        "not_applicable_reason": null,
+        "savings_target": "622845067359.59",
+        "carry": "8722222223322.24",
+        "fixed_new": "777777777777.77",
+        "total_income": "9500000001100.01",
+        "spendable_budget": "8099377155962.65",
+        "survival_floor": "111111111111.11",
+        "infeasible_reason": null,
+        "cut_level": "FITS",
+        "below_floor": false,
+        "daily_allowance": "1157053879423.24",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "123456789012.34",
+            "total_amount": "864197523086.38",
+            "daily_amount": "123456789012.34",
+            "last_day_amount": "123456789012.34"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "98765432109.87",
+            "total_amount": "691358024769.09",
+            "daily_amount": "98765432109.87",
+            "last_day_amount": "98765432109.87"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "55555555555.55",
+            "total_amount": "6543821608107.18",
+            "daily_amount": "934831658301.03",
+            "last_day_amount": "934831658301.00"
+          }
+        ],
+        "level": "FITS"
+      }
+    },
+    {
+      "name": "large_cut_needs",
+      "why": "13-digit needs split: the product needs more than 28 digits",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-17",
+        "remaining_balance": "9999999999999.99",
+        "today_allocation": {
+          "food": "1234567890123.45",
+          "transport": "987654321098.77",
+          "lifestyle": "0.00"
+        },
+        "today_spent": "0.00",
+        "fixed_expenses": "0.00",
+        "marked_fixed": "0.00",
+        "target_amount": "7777777777777.77",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 7,
+        "days_to_target": 111,
+        "goal_remaining": "7777777777777.77",
+        "not_applicable_reason": null,
+        "savings_target": "490490490490.49",
+        "carry": "7777777788777.77",
+        "fixed_new": "0.00",
+        "total_income": "7777777788777.77",
+        "spendable_budget": "7287287298287.28",
+        "survival_floor": "0.00",
+        "infeasible_reason": null,
+        "cut_level": "CUT_NEEDS",
+        "below_floor": false,
+        "daily_allowance": "1041041042612.47",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "1234567890123.45",
+            "total_amount": "4048492927096.52",
+            "daily_amount": "578356132442.36",
+            "last_day_amount": "578356132442.36"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "987654321098.77",
+            "total_amount": "3238794371190.76",
+            "daily_amount": "462684910170.11",
+            "last_day_amount": "462684910170.10"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "0.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          }
+        ],
+        "level": "CUT_NEEDS"
+      }
+    },
+    {
+      "name": "needs_baseline_zero",
+      "why": "no needs allocation today but a needs limit: food holds the needs floor",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6000000.00",
+        "today_allocation": {
+          "food": "0.00",
+          "transport": "0.00",
+          "lifestyle": "300000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {
+          "needs": "420000.00",
+          "wants": "2100000.00"
+        }
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "5820000.00",
+        "fixed_new": "1000000.00",
+        "total_income": "6820000.00",
+        "spendable_budget": "3928108.10",
+        "survival_floor": "47619.05",
+        "infeasible_reason": null,
+        "cut_level": "CUT_WANTS",
+        "below_floor": false,
+        "daily_allowance": "187052.77",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "0.00",
+            "total_amount": "420000.00",
+            "daily_amount": "20000.00",
+            "last_day_amount": "20000.00"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "0.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "300000.00",
+            "total_amount": "3508108.10",
+            "daily_amount": "167052.77",
+            "last_day_amount": "167052.70"
+          }
+        ],
+        "level": "CUT_WANTS"
+      }
+    },
+    {
+      "name": "lifestyle_baseline_zero",
+      "why": "no lifestyle allocation today but a wants limit: spendable 5,000,000 keeps lifestyle at its 630,000 floor and cuts needs",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "6891891.90",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "0.00"
+        },
+        "today_spent": "225000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {
+          "wants": "630000.00"
+        }
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "6891891.90",
+        "fixed_new": "1000000.00",
+        "total_income": "7891891.90",
+        "spendable_budget": "5000000.00",
+        "survival_floor": "47619.05",
+        "infeasible_reason": null,
+        "cut_level": "CUT_NEEDS",
+        "below_floor": false,
+        "daily_allowance": "238095.24",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "3496000.00",
+            "daily_amount": "166476.19",
+            "last_day_amount": "166476.20"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "874000.00",
+            "daily_amount": "41619.05",
+            "last_day_amount": "41619.00"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "0.00",
+            "total_amount": "630000.00",
+            "daily_amount": "30000.00",
+            "last_day_amount": "30000.00"
+          }
+        ],
+        "level": "CUT_NEEDS"
+      }
+    },
+    {
+      "name": "last_day_under_floor",
+      "why": "lifestyle 21.11 over 21 days: 1.01 a day, 0.91 on the last day, floor 1.00",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "1021.11",
+        "today_allocation": {
+          "food": "0.00",
+          "transport": "0.00",
+          "lifestyle": "1.00"
+        },
+        "today_spent": "1.00",
+        "fixed_expenses": "0.00",
+        "marked_fixed": "0.00",
+        "target_amount": "1000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2026-12-20",
+        "category_limits": {
+          "wants": "21.00"
+        }
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 10,
+        "goal_remaining": "1000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1000.00",
+        "carry": "1021.11",
+        "fixed_new": "0.00",
+        "total_income": "1021.11",
+        "spendable_budget": "21.11",
+        "survival_floor": "0.00",
+        "infeasible_reason": "BELOW_CATEGORY_LIMITS",
+        "cut_level": null,
+        "below_floor": null,
+        "daily_allowance": null,
+        "groups": [],
+        "level": "INFEASIBLE"
+      }
+    },
+    {
+      "name": "last_day_above_floor",
+      "why": "lifestyle 21.10 over 21 days: 1.00 a day, 1.10 on the last day, floor 1.00",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "1021.10",
+        "today_allocation": {
+          "food": "0.00",
+          "transport": "0.00",
+          "lifestyle": "1.00"
+        },
+        "today_spent": "1.00",
+        "fixed_expenses": "0.00",
+        "marked_fixed": "0.00",
+        "target_amount": "1000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2026-12-20",
+        "category_limits": {
+          "wants": "21.00"
+        }
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 10,
+        "goal_remaining": "1000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1000.00",
+        "carry": "1021.10",
+        "fixed_new": "0.00",
+        "total_income": "1021.10",
+        "spendable_budget": "21.10",
+        "survival_floor": "0.00",
+        "infeasible_reason": null,
+        "cut_level": "FITS",
+        "below_floor": false,
+        "daily_allowance": "1.00",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "0.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "0.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "1.00",
+            "total_amount": "21.10",
+            "daily_amount": "1.00",
+            "last_day_amount": "1.10"
+          }
+        ],
+        "level": "FITS"
+      }
+    },
+    {
+      "name": "cut_needs_clamped",
+      "why": "rounding the needs split lands a cent under a floor; the clamp lifts it",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-31",
+        "remaining_balance": "3891892.00",
+        "today_allocation": {
+          "food": "100001.00",
+          "transport": "33333.00",
+          "lifestyle": "0.00"
+        },
+        "today_spent": "133334.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {
+          "needs": "2000000.00"
+        }
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 21,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1891891.90",
+        "carry": "3891892.00",
+        "fixed_new": "1000000.00",
+        "total_income": "4891892.00",
+        "spendable_budget": "2000000.10",
+        "survival_floor": "47619.05",
+        "infeasible_reason": null,
+        "cut_level": "CUT_NEEDS",
+        "below_floor": false,
+        "daily_allowance": "95238.10",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "100001.00",
+            "total_amount": "1500007.53",
+            "daily_amount": "71428.93",
+            "last_day_amount": "71428.93"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "33333.00",
+            "total_amount": "499992.57",
+            "daily_amount": "23809.17",
+            "last_day_amount": "23809.17"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "0.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          }
+        ],
+        "level": "CUT_NEEDS"
+      }
+    },
+    {
+      "name": "half_cent_tie",
+      "why": "a group total / n ends in exactly half a cent: rounded up",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-14",
+        "remaining_balance": "12000000.03",
+        "today_allocation": {
+          "food": "180000.00",
+          "transport": "45000.00",
+          "lifestyle": "75000.00"
+        },
+        "today_spent": "120000.00",
+        "fixed_expenses": "3000000.00",
+        "marked_fixed": "2000000.00",
+        "target_amount": "10000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2027-03-31",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 4,
+        "days_to_target": 111,
+        "goal_remaining": "10000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "360360.37",
+        "carry": "11820000.03",
+        "fixed_new": "1000000.00",
+        "total_income": "12820000.03",
+        "spendable_budget": "11459639.66",
+        "survival_floor": "250000.00",
+        "infeasible_reason": null,
+        "cut_level": "FITS",
+        "below_floor": false,
+        "daily_allowance": "2864909.92",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "180000.00",
+            "total_amount": "720000.00",
+            "daily_amount": "180000.00",
+            "last_day_amount": "180000.00"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "45000.00",
+            "total_amount": "180000.00",
+            "daily_amount": "45000.00",
+            "last_day_amount": "45000.00"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "75000.00",
+            "total_amount": "10559639.66",
+            "daily_amount": "2639909.92",
+            "last_day_amount": "2639909.90"
+          }
+        ],
+        "level": "FITS"
+      }
+    },
+    {
+      "name": "large_split_half_cent_trap",
+      "why": "the exact needs split ends in .xx495..; a division rounded at the default scale first would round it up",
+      "inputs": {
+        "today": "2026-12-10",
+        "current_plan_last_day": "2026-12-17",
+        "remaining_balance": "9999999999998.68",
+        "today_allocation": {
+          "food": "1288390127461.17",
+          "transport": "1047712983350.93",
+          "lifestyle": "0.00"
+        },
+        "today_spent": "0.00",
+        "fixed_expenses": "0.00",
+        "marked_fixed": "0.00",
+        "target_amount": "1000000000000.00",
+        "current_amount": "0.00",
+        "saved_amount": "0.00",
+        "target_date": "2026-12-15",
+        "category_limits": {}
+      },
+      "expected": {
+        "algorithm_version": "goal-plan-v1",
+        "start_date": "2026-12-11",
+        "duration_days": 7,
+        "days_to_target": 5,
+        "goal_remaining": "1000000000000.00",
+        "not_applicable_reason": null,
+        "savings_target": "1000000000000.00",
+        "carry": "7663896889186.58",
+        "fixed_new": "0.00",
+        "total_income": "7663896889186.58",
+        "spendable_budget": "6663896889186.58",
+        "survival_floor": "0.00",
+        "infeasible_reason": null,
+        "cut_level": "CUT_NEEDS",
+        "below_floor": false,
+        "daily_allowance": "951985269883.80",
+        "groups": [
+          {
+            "group_key": "food",
+            "pillar": "needs",
+            "daily_before": "1288390127461.17",
+            "total_amount": "3675222605847.45",
+            "daily_amount": "525031800835.35",
+            "last_day_amount": "525031800835.35"
+          },
+          {
+            "group_key": "transport",
+            "pillar": "needs",
+            "daily_before": "1047712983350.93",
+            "total_amount": "2988674283339.13",
+            "daily_amount": "426953469048.45",
+            "last_day_amount": "426953469048.43"
+          },
+          {
+            "group_key": "lifestyle",
+            "pillar": "wants",
+            "daily_before": "0.00",
+            "total_amount": "0.00",
+            "daily_amount": "0.00",
+            "last_day_amount": "0.00"
+          }
+        ],
+        "level": "CUT_NEEDS"
+      }
+    }
+  ]
+}

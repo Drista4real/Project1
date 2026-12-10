@@ -88,11 +88,12 @@
 - **Purchase impact**: the deterministic verdict for a proposed purchase:
   `SAFE`, `WARNING_REBALANCE_NEEDED`, `CRITICAL_DANGER` or `INSUFFICIENT_DATA`.
   The engine never estimates when the balance history is too short.
-- **Rebalance proposal**: a stored preview of a rebalance for one purchase,
-  kind `PURCHASE` (or, later, `GOAL`). It binds the plan version, the
-  finance revision and the Vietnam day it was read at, and expires after ten
-  minutes or at the end of that day. Its options are untrusted: confirming
-  it recomputes them (ADR 0013).
+- **Rebalance proposal**: a stored preview a tap can apply. Kind `PURCHASE`
+  previews a rebalance for one purchase; kind `GOAL` previews a goal plan
+  that replaces the current plan from tomorrow (ADR 0018). It binds the plan
+  version, the finance revision and the Vietnam day it was read at, and
+  expires after ten minutes or at the end of that day. Its options are
+  untrusted: confirming it recomputes them (ADR 0013).
 - **Finance revision**: a per-user counter that only grows. Every statement
   writing the user's transactions, budgets, categories, plans or daily
   allocations, or a system category, raises it at least once, possibly by
@@ -125,6 +126,30 @@
   is the one with the latest `start_date`, then the larger id. A plan expires
   after its last day, `start_date + duration_days - 1`, in Vietnam time, and
   becomes `EXPIRED`. A plan that has not started is never current.
+- **Goal plan**: a budget plan made for one saving goal. It starts tomorrow,
+  ends on the current plan's last day and spends what the current plan has
+  left, less today's remaining allowance. It replaces the current plan from
+  its first day; the old plan is not changed, it simply stops being current
+  (ADR 0018). _Avoid_: goal version, goal rebalance.
+- **Active goal**: the saving goal the current plan names. A user has at
+  most one; other goals in progress are only tracked.
+- **Goal savings target**: the savings target of a goal plan: the goal's
+  missing amount spread evenly over the days to its deadline, taken for the
+  plan's days and rounded up to the cent, or the whole missing amount when
+  the deadline falls inside the plan. It is fixed when the user confirms the
+  plan and never follows later edits of the goal.
+- **Goal cost estimate**: a list of what a goal costs, each price tied to a
+  web source, offered as advice in the chat and never stored as data. Not
+  available yet (ADR 0018); until then a goal's amount is one the user
+  typed or a ratio of a figure the user gave. _Avoid_: price quote, goal
+  budget.
+- **Savings target**: the money one budget plan sets aside over its whole
+  window. _Avoid_: monthly savings target, target amount.
+- **Monthly savings target**: a default on the user's profile that plan
+  setup offers. It is never a plan input by itself. _Avoid_: savings target.
+- **Target amount**: the total a saving goal needs. What is still missing
+  is the target amount less the goal's current amount. _Avoid_: savings
+  target, goal budget.
 
 - **Conversational canvas**: the home screen of the app. It hosts the assistant
   conversation, the quick question suggestions and the composer. It is a view of

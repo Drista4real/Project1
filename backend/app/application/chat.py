@@ -330,7 +330,7 @@ class ChatService:
 
         user_message = self.repository.append_message(session_id, "user", message)
 
-        collected, reply, outcomes = await self._converse(
+        collected, reply, outcomes, model_name = await self._converse(
             slots=slots,
             history=history,
             message=message,
@@ -349,6 +349,12 @@ class ChatService:
             tool_name=outcomes[0].name if outcomes else None,
             tool_args=outcomes[0].arguments if outcomes else None,
             tool_result=_outcome_payload(outcomes[0]) if outcomes else None,
+            model_name=model_name,
+        )
+        # The stored model is diagnostic only: the session owner can rewrite
+        # it (ADR 0010). This line is the record to trust.
+        logger.info(
+            "Chat turn of message %s answered by %s", user_message.id, model_name
         )
         return ChatTurn(
             session_id=session_id,
@@ -367,8 +373,12 @@ class ChatService:
         message: str,
         turn_key: str,
         message_id: int,
-    ) -> tuple[BudgetSlots, str, tuple[ToolOutcome, ...]]:
-        """Ask the model, run at most one tool, and ask the model to explain."""
+    ) -> tuple[BudgetSlots, str, tuple[ToolOutcome, ...], str | None]:
+        """Ask the model, run at most one tool, and ask the model to explain.
+
+        Also returns the model that produced the reply the user reads: the
+        one that explained the tool result, else the one that chose the tool.
+        """
         declarations = self.registry.declarations()
         reply, calls = await self.model.complete(
             system_prompt=self.system_prompt,
@@ -377,8 +387,9 @@ class ChatService:
             tools=declarations,
             history=history,
         )
+        decided_by = getattr(self.model, "answered_by", None)
         if not calls:
-            return BudgetSlots(), reply, ()
+            return BudgetSlots(), reply, (), decided_by
 
         call = calls[0]
         if len(calls) > 1:
@@ -391,15 +402,16 @@ class ChatService:
         outcome = await self.registry.run(call)
         collected = await self._collect_slots(call, outcome)
         if not outcome.ok:
-            return collected, self._explain_failure(outcome), (outcome,)
+            return collected, self._explain_failure(outcome), (outcome,), decided_by
         if call.name == QUESTION_TOOL:
             # The questions themselves are the answer. Asking the model to
             # narrate them would only add words around the choices the user
             # must tap.
-            return collected, self._question_text(outcome), (outcome,)
+            return collected, self._question_text(outcome), (outcome,), decided_by
 
         explanation = await self._explain_result(outcome)
-        return collected, explanation, (outcome,)
+        explained_by = getattr(self.model, "answered_by", None)
+        return collected, explanation, (outcome,), explained_by or decided_by
 
     def _with_idempotency_key(self, call: ToolCall, turn_key: str) -> ToolCall:
         """Give a writing tool a stable idempotency key.

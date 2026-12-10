@@ -13,6 +13,7 @@ import logging
 from collections.abc import Sequence
 from typing import Any
 
+import httpx
 from pydantic import SecretStr
 
 from app.domain.chat import (
@@ -22,11 +23,28 @@ from app.domain.chat import (
     ToolCall,
 )
 from app.infrastructure.ai.cloud_vlm._gemini import (
+    configured_fallback_model_name,
     configured_model_name,
     create_client,
 )
 
 logger = logging.getLogger(__name__)
+
+try:  # The SDK treats httpx2 timeouts as transient too when it is installed.
+    import httpx2
+
+    _TIMEOUTS: tuple[type[Exception], ...] = (
+        TimeoutError,
+        httpx.TimeoutException,
+        httpx2.TimeoutException,
+    )
+except ImportError:
+    _TIMEOUTS = (TimeoutError, httpx.TimeoutException)
+
+#: Provider statuses that say the model, not the request, is the problem:
+#: overloaded, past its deadline, not found for this key, or out of its own
+#: quota (counted per model and project).
+FALLBACK_STATUS_CODES = frozenset({503, 504, 404, 429})
 
 #: Version tag of the system prompt. Bump it when the wording changes.
 SYSTEM_PROMPT_VERSION = "finance-assistant-v4"
@@ -212,6 +230,100 @@ def _quota_error(error: Exception) -> str | None:
     return QUOTA_EXHAUSTED_MESSAGE
 
 
+def _may_fall_back(error: Exception) -> bool:
+    """Whether another model may answer a request this one failed.
+
+    A timeout, an overloaded or missing model, or a spent quota (counted per
+    model) can pass on the fallback model. A refused request, a bad key or a
+    network failure would fail there the same way.
+    """
+    if isinstance(error, _TIMEOUTS):
+        return True
+    from google.genai import errors
+
+    return isinstance(error, errors.APIError) and error.code in FALLBACK_STATUS_CODES
+
+
+def _describe(error: Exception) -> str:
+    """Name an error for the log by its class and HTTP code only.
+
+    The message and the status come from the response body, which a gateway
+    controls and which may echo the input.
+    """
+    code = getattr(error, "code", None)
+    if isinstance(code, int):
+        return f"{type(error).__name__} {code}"
+    return type(error).__name__
+
+
+class AllModelsFailed(Exception):
+    """Every model asked for one request failed; `errors` in the order tried."""
+
+    def __init__(self, errors: Sequence[Exception]) -> None:
+        super().__init__(", ".join(_describe(error) for error in errors))
+        self.errors = tuple(errors)
+
+
+async def generate_with_fallback(
+    client: Any,
+    *,
+    models: Sequence[str | None],
+    contents: Any,
+    config: Any,
+    timeout_seconds: float,
+) -> tuple[Any, str]:
+    """Ask the first model, and the next one once if the first is down.
+
+    Every model gets the same contents and config, so a text prompt stays a
+    text prompt and no function call history is replayed. Returns the
+    response and the model that produced it.
+    """
+    names = tuple(dict.fromkeys(name for name in models if name))
+    failures: list[Exception] = []
+    for index, name in enumerate(names):
+        try:
+            response = await asyncio.wait_for(
+                client.aio.models.generate_content(
+                    model=name, contents=contents, config=config
+                ),
+                timeout=timeout_seconds,
+            )
+        except Exception as error:  # noqa: BLE001 - classified below
+            failures.append(error)
+            if index + 1 == len(names) or not _may_fall_back(error):
+                raise AllModelsFailed(failures) from error
+            logger.warning(
+                "Gemini model %s failed (%s); falling back to %s",
+                name,
+                _describe(error),
+                names[index + 1],
+            )
+            continue
+        return response, name
+    raise AllModelsFailed(failures)
+
+
+def _chat_unavailable(errors: Sequence[Exception]) -> ChatUnavailable:
+    """The chat's answer when no model could reply (ADR 0010).
+
+    A quota is reported only when every model asked had spent its own: then
+    waiting is the fix. Any other failure is a transient 503.
+    """
+    if all(_quota_error(error) is not None for error in errors):
+        return ChatUnavailable(QUOTA_EXHAUSTED_MESSAGE, code="quota", status=429)
+    last = errors[-1]
+    if isinstance(last, _TIMEOUTS):
+        return ChatUnavailable(
+            "Trợ lý hội thoại phản hồi quá lâu. Vui lòng thử lại.",
+            code="timeout",
+        )
+    logger.warning("Gemini chat turn failed: %s", _describe(last))
+    return ChatUnavailable(
+        "Trợ lý hội thoại tạm thời không phản hồi. Vui lòng thử lại.",
+        code="unavailable",
+    )
+
+
 def _history_line(message: ChatMessage) -> str:
     """Render one message of the conversation for the model.
 
@@ -266,10 +378,16 @@ class GeminiChatModel:
         test_mode: bool | None = None,
         timeout_seconds: float = 20.0,
         model_name: str | None = None,
+        fallback_model_name: str | None = None,
     ) -> None:
         """Use one asynchronous SDK client; tests never reach the cloud."""
         self.timeout_seconds = timeout_seconds
         self.model_name = model_name or configured_model_name()
+        self.fallback_model_name = (
+            fallback_model_name or configured_fallback_model_name()
+        )
+        #: The model that produced the last reply, or None when none did.
+        self.answered_by: str | None = None
         self._client = create_client(api_key, test_mode, timeout_seconds)
         self.is_mock = self._client is None
 
@@ -283,6 +401,7 @@ class GeminiChatModel:
         history: Sequence[ChatMessage],
     ) -> tuple[str, tuple[ToolCall, ...]]:
         """Return the reply text and the tool calls the model proposed."""
+        self.answered_by = None
         if self._client is None:
             raise ChatUnavailable(
                 "Trợ lý hội thoại chưa được cấu hình. "
@@ -297,32 +416,16 @@ class GeminiChatModel:
         )
         prompt = build_prompt(user_input=user_input, slots=slots, history=history)
         try:
-            response = await asyncio.wait_for(
-                self._client.aio.models.generate_content(
-                    model=self.model_name,
-                    contents=prompt,
-                    config=config,
-                ),
-                timeout=self.timeout_seconds,
+            response, answered_by = await generate_with_fallback(
+                self._client,
+                models=(self.model_name, self.fallback_model_name),
+                contents=prompt,
+                config=config,
+                timeout_seconds=self.timeout_seconds,
             )
-        except TimeoutError as exc:
-            raise ChatUnavailable(
-                "Trợ lý hội thoại phản hồi quá lâu. Vui lòng thử lại.",
-                code="timeout",
-            ) from exc
-        except Exception as error:  # noqa: BLE001 - provider errors are reported
-            quota = _quota_error(error)
-            if quota is not None:
-                raise ChatUnavailable(
-                    quota,
-                    code="quota",
-                    status=429,
-                ) from error
-            logger.warning("Gemini chat turn failed: %s", type(error).__name__)
-            raise ChatUnavailable(
-                "Trợ lý hội thoại tạm thời không phản hồi. Vui lòng thử lại.",
-                code="unavailable",
-            ) from error
+        except AllModelsFailed as failure:
+            raise _chat_unavailable(failure.errors) from failure
+        self.answered_by = answered_by
 
         calls: list[ToolCall] = []
         for candidate in response.candidates or ():

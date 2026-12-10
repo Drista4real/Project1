@@ -1,0 +1,562 @@
+# Goal plan in chat
+
+Date: 2026-12-10. Status: accepted.
+Builds on ADR 0005 (envelope capacity), ADR 0009 (deterministic budget
+engine), ADR 0010 (conversational canvas), ADR 0012 (current budget plan),
+ADR 0013 (proposals and finance revisions), ADR 0015 (confirm a proposal the
+user tapped) and ADR 0017 (plan tables read-only to clients).
+
+## Context
+
+A user tells the assistant a goal, such as a trip to Đà Lạt. The assistant
+asks for a deadline when there is none, settles the amount the goal needs,
+proposes how to change the spending plan to reach it on time, and, once the
+user taps to agree, starts the changed plan.
+
+The large purchase flow never touches savings: a purchase is absorbed by
+cutting the remaining allocation. The goal flow is the opposite on purpose:
+it raises `savings_target`. Every constraint of the existing flows still
+holds. The language model computes no money and every figure a user sees
+comes from a deterministic tool or from the user (ADR 0009, ADR 0010); a
+chat turn makes at most one tool call; `public.budgets` is the only source of
+envelope limits (ADR 0005); finance data is written only after the user
+confirms, through a stored proposal and a tap (ADR 0013, ADR 0015); and
+`budget_plans` and `daily_allocations` are written only by checked database
+functions (ADR 0017).
+
+What exists today, read from the repository on 2026-12-10:
+
+- `savings_target` is a column of `budget_plans`: the money a plan sets
+  aside over its whole window, not per month. `create_budget_plan`
+  (`202612060002_budget_plan_write_rpcs.sql`) computes
+  `spendable = total_income − fixed_expenses − savings_target` and refuses
+  a plan whose spendable budget is not above zero.
+- `monthly_savings_target` is a column of the user's profile. It is only a
+  default the setup screen offers (`SetupDefaults`), never a plan input.
+- `saving_goals` exists in the base schema (`frontend/supabase/schema.sql`):
+  `target_amount` (above zero), `current_amount` (default 0; `>= 0` from
+  `202610030002_management_guards.sql`), a nullable `target_date`, and
+  `status` in `in_progress`, `completed`, `cancelled`. Its owner reads and
+  writes it freely through the generic management API (`GoalInput`); no
+  migration under `backend/supabase/migrations` creates it, and the finance
+  revision does not track it. The hosted columns were not read.
+- A plan has no end date column. Its last day is always
+  `start_date + duration_days − 1` (ADR 0012). Among the functions a client
+  can reach, only `confirm_budget_plan_proposal` and
+  `expire_overdue_budget_plans` change a stored plan's status (ADR 0017).
+
+## Decision
+
+**A plan names its goal.** `budget_plans` gains a nullable `goal_id` that
+references `saving_goals(id)` `ON DELETE SET NULL`. `savings_target` stays a
+figure stored on the plan: it is computed deterministically from the goal
+when the plan is proposed, shown to the user, and written once when the user
+confirms. A plan does not follow its goal afterwards: editing, completing,
+cancelling or deleting the goal never changes a plan that already exists.
+
+- Reason: a plan is the record of what the user agreed to. Deriving
+  `savings_target` from the live goal would let a write that no proposal and
+  no tap covers change a running plan, since clients write `saving_goals`
+  freely and the finance revision does not see it.
+- `goal_id` is written only by the confirming RPC, a `SECURITY DEFINER`
+  function; it bypasses row level security, so it checks itself that the
+  goal's `user_id` is `auth.uid()` (ADR 0017's rule for every writer).
+- `ON DELETE SET NULL` keeps a goal deletable through the management API
+  while a past plan references it. The cascade updates `budget_plans` with
+  the owner's rights, as the fixed expense marker of
+  `202611280002_fixed_expense_transaction_marker.sql` does on
+  `transactions`, and it raises the finance revision like any other update
+  of the table (ADR 0013), so a proposal read before it is `PT409`.
+
+**A goal plan is a new plan from tomorrow.** Applying a goal never rewrites
+the running plan in place. The confirmation inserts a new plan whose
+`start_date` is tomorrow in Vietnam (`Asia/Ho_Chi_Minh`) and whose last day is
+the last day of the current plan, so its duration is
+`n = current plan's last day − tomorrow + 1`. The running plan "ends at the
+end of today" in exactly one sense: from 00:00 tomorrow it is no longer the
+current plan, because ADR 0012 chooses the open plan with the latest
+`start_date` that has started. This is the replacement ADR 0012 anticipated
+("a replacement starts later and wins"), and it answers the question ADR
+0012 left open: a goal does not raise the version of the old plan, it
+replaces it.
+
+- The old plan keeps its status, `ACTIVE` or `REBALANCED`, until its own
+  last day, when `expire_overdue_budget_plans` sets `EXPIRED` as for any
+  plan. No end date column is added, nothing writes `CANCELLED`, and
+  `duration_days` of the old plan is never shortened.
+- Today keeps a current plan: the old one, until midnight. There is no day
+  without a plan.
+- The confirming RPC refuses with `PT409` when the owner already has an
+  open plan (`ACTIVE` or `REBALANCED`) whose `start_date` is after today.
+  Such a plan would beat the goal plan when its day came, or tie with it
+  tomorrow.
+- When the current plan's last day is today, `n` would be 0: no goal plan
+  is proposed, and the assistant says so.
+- Open proposals of the old plan: inserting the new plan and its rows raises
+  the finance revision, so every `ACTIVE` purchase proposal read before the
+  confirmation is `PT409` (ADR 0013). A purchase previewed later today acts
+  on the old plan, which is still current, and its proposal dies at
+  midnight with its Vietnam day.
+- E, R and `B_spendable` of the purchase flow: until midnight they are the
+  old plan's. From tomorrow they are the goal plan's: `B_spendable` is the
+  new spendable budget, E counts expenses from 00:00 of tomorrow, and the
+  large purchase label of policy `large-purchase-v1` uses the new
+  `B_spendable` and daily allowance. The old plan's E still spans its whole
+  window, but nothing reads it once the plan is no longer current.
+
+**The goal plan spends what is left (carry over).** A goal plan exists only
+on top of a current plan: its money is what the current plan has left. The
+inputs are read on the proposal's Vietnam day:
+
+- `R`: the current plan's remaining budget, `B_spendable − E`, read from the
+  shared balance adapter exactly as the purchase flow reads it (ADR 0009
+  amendment, ADR 0013). Unknown R is `INSUFFICIENT_DATA` and no proposal.
+- `today_reserve = max(0, today's allocation − today's spending)`: the
+  current plan's `daily_allocations.amount` summed over the groups on
+  today's date, less the expenses dated today that E counts.
+- `carry = R − today_reserve`.
+- `fixed_new = max(0, fixed_expenses − marked)`: the current plan's
+  `fixed_expenses` less the expenses marked against it through
+  `transactions.fixed_expense_plan_id`, capped as E caps them.
+- `total_income_new = carry + fixed_new`, `fixed_expenses_new = fixed_new`,
+  `savings_target_new` from the next paragraph, so
+  `spendable_new = carry − savings_target_new`.
+
+Reason: the user has already been paid for the current window and has spent
+part of it. A plan built from a freshly declared income would count the same
+money twice in the middle of a month.
+
+**The savings target of a goal plan.** Let
+`G = target_amount − current_amount` of the goal, `s` tomorrow, `T` the
+goal's `target_date`, both Vietnam dates, `D = T − s + 1` and `n` the goal
+plan's duration.
+
+- `T` must be tomorrow or later (`D ≥ 1`); a goal without a date is asked
+  for one first. `G ≤ 0` means the goal is reached: no goal plan.
+- If `D ≤ n`, `savings_target_new = G`: the deadline falls inside the plan.
+  The plan is not cut at `T`; the money set aside is part of `carry`, which
+  the user already holds, so it is set aside from the plan's first day.
+- Otherwise `savings_target_new = ⌈G × n / D⌉`, rounded up to the cent
+  (`0.01`): the goal's even pace over the plan's days. Rounding up means a
+  chain of plans never ends short of `G` by a rounding.
+- Example, checked with Python: `G = 10,000,000.00`, `s = 2026-12-11`,
+  `T = 2027-03-31`, current plan ending `2026-12-31`: `D = 111`, `n = 21`,
+  `G × n / D = 1,891,891.8918…`, so `savings_target_new = 1,891,891.90`.
+  With `R = 6,000,000.00`, today's allocation 300,000.00 and today's
+  spending 120,000.00, `carry = 5,820,000.00`; with `fixed_expenses` of
+  3,000,000.00, of which 2,000,000.00 are marked, `fixed_new` is
+  1,000,000.00, `total_income_new` is 6,820,000.00 and `spendable_new` is
+  3,928,108.10.
+- A goal longer than one plan is reached by a chain of goal plans. Each is
+  proposed again, with `G` and `D` read afresh, so a short or long period
+  corrects the next one. No job creates the next one: when a plan ends the
+  user creates the next plan through the existing flow and then applies the
+  goal on top of it, which starts on that plan's second day.
+
+**One active goal (MVP).** The active goal is the `goal_id` of the current
+plan, nothing else. `saving_goals` may hold several `in_progress` rows, as
+the management screen already allows; no unique index is added. Applying a
+goal plan for another goal replaces the active one from tomorrow, and the
+confirmation chip names the goal it replaces. Instalment and borrowing goals
+are out of scope.
+
+**Goal life cycle.** The goal keeps its existing statuses. A goal plan can be
+proposed for an existing `in_progress` goal of the caller, or for a new goal
+that the confirmation creates, and only with `G > 0`.
+`current_amount` changes only by the user: on the management screen, or by
+the "đã để dành X" choice of the next goal plan's confirmation. There, `X` is
+the `savings_target` of the current plan when that plan's `goal_id` is the
+same goal; the server reads it, the confirmation chip states it, and the
+confirming RPC adds it to `current_amount` in the same transaction that
+inserts the new plan, before `G` is recomputed. Nothing adds money to a goal
+on its own: a plan's savings are a reservation, and the user may not have
+moved the money. A reached or cancelled goal leaves the running plan as it
+is; the user moves to an ordinary plan by the existing flow.
+
+**Feasibility.** The engine compares the goal plan with a baseline: today's
+daily allocation of each planning group of the current plan, times `n`.
+Every level below reuses the floors of the purchase rebalance
+(`_pillar_floors` and `_group_floors`, the category limits of ADR 0005 read
+as ADR 0015 reads them, for the month of the new plan's first day), so no
+level breaks an envelope limit. The cut order is `lifestyle` (pillar
+`wants`) first, then `food` and `transport` (pillar `needs`); a plan has no
+group in `culture` or `unexpected`, so the rebalance's order reduces to
+these two steps.
+
+| Level | When | Options |
+| --- | --- | --- |
+| `FITS` | `spendable_new` covers the baseline; the surplus goes to `lifestyle`, the last group, as `create_budget_plan` puts a remainder | `APPLY`, `CANCEL` |
+| `CUT_WANTS` | `lifestyle` absorbs the shortfall without going below its floor | `APPLY`, `CANCEL` |
+| `CUT_NEEDS` | `lifestyle` is at its floor and `food` and `transport` absorb the rest, each above its floor | `APPLY`, `CANCEL` |
+| `BELOW_FLOOR` | any of the three above whose daily allowance falls below the survival floor | `APPLY_BELOW_FLOOR`, `CANCEL` |
+| `INFEASIBLE` | `spendable_new ≤ 0`, or the groups at their floors still exceed it | none: no proposal row |
+
+The survival floor of the goal plan is derived as `create_budget_plan`
+derives it, `fixed_new / n`; an override on the old plan is not carried over.
+Below it only `APPLY_BELOW_FLOOR` is consent, as in ADR 0015, and the user
+decides by tapping it. `INFEASIBLE` writes nothing, as in ADR 0013; the
+assistant gives the reason and the user may enter another amount or a later
+deadline, which is a new proposal. The engine never proposes a smaller goal
+amount: that would be a target amount from a source the next paragraph does
+not allow.
+
+`create_budget_plan` takes integer group ratios, which cannot express a cut
+that spares `needs`. The goal plan's allocation is therefore computed in
+Python for the preview and again by a new SQL function at confirmation,
+with the rounding of `create_budget_plan` (half away from zero, divisions
+at scale 20, the last day taking the remainder of its group). The rules live
+in two places, as ADR 0017 already accepts for plan creation; a cross-check
+test must run both on the same set of cases, including amounts that are
+hard to round, and fail on any difference.
+
+**Where the goal amount comes from (MVP).** The MVP has no price search. A
+goal's `target_amount` comes from one of two sources:
+
+1. an amount the user typed; or
+2. `ratio × base_amount`, where `base_amount` is a figure the user gave and
+   the model copies verbatim, multiplied by the server, as in ADR 0010.
+
+The model never types an amount of its own. The confirmation chip states the
+amount, so a tap is the user's consent to it.
+
+**Proposal and confirmation.** A goal plan is previewed and applied through
+the proposal machinery of ADR 0013 and ADR 0015, not a machine of its own.
+
+- `propose_goal_plan` (a new chat tool, a name to be created) computes the
+  levels above and stores a `budget_plan_proposals` row of `kind = 'GOAL'`
+  through `create_budget_plan_proposal`, with the same TTL (ten minutes or
+  the end of its Vietnam day), `source_revision`, request fingerprint,
+  cancel function and idempotency key. It writes no plan, allocation, goal
+  or event. Its `amount` is `savings_target_new`, which the `amount > 0`
+  check of the table holds because `G > 0`.
+- `plan_id` is the current plan, so it stays `NOT NULL`, and
+  `claim_budget_plan_proposal` is reused unchanged. A user without a current
+  plan is told to create one through the existing flow first.
+- The proposal also carries the goal as the user reviewed it: the `goal_id`
+  of an existing goal or none for a new one, and in both cases the name,
+  `target_amount`, `current_amount` (0 for a new goal), `target_date` and
+  whether it records "đã để dành X" with that `X`.
+  `budget_plan_proposals` has no column for these yet, and
+  `create_budget_plan_proposal` takes none of them. A forward migration adds
+  the columns and extends that function to take the goal fields and store
+  them in the same insert, after checking that an existing goal is the
+  caller's and `in_progress`. The request fingerprint covers them, so a
+  retry with other goal fields under one key is `PT409`, as ADR 0013 rules
+  for any other field. Clients still cannot write proposals directly. The
+  confirming RPC reads the goal fields from the row, never from the client.
+- The chips and the tap evidence are ADR 0015's: an apply chip answers
+  `<label> (mã đề xuất <proposal_id>/<option_id>)`, and the server writes the
+  question from the review: the goal and the goal it replaces, the amount,
+  "đã để dành X" when chosen, `savings_target_new`, the daily allowance before
+  and after, and the floor shortfall first when there is one.
+- `confirm_goal_plan` (a new chat tool) takes only `proposal_id` and
+  `option_id` and calls a new RPC, `confirm_goal_plan_proposal`, which runs
+  the shared claim as ADR 0015 and ADR 0016 planned for the goal plan.
+- The RPC takes the server-supplied `confirmation_message_id` as
+  `confirm_budget_plan_proposal` does, and the chat service sets it to the
+  user message stored for the turn, whatever the model sent. The claim does
+  not check the tap, so the RPC repeats ADR 0015's check itself, before any
+  write: the message is the caller's, from the user, written after the
+  proposal, in the proposal's chat session when it has one, and contains
+  the whole token of the tapped option; otherwise `22023`.
+- Existing goal: the RPC reads the proposal's goal id without a lock, as the
+  claim reads the plan id, and locks that `saving_goals` row first, then
+  calls `claim_budget_plan_proposal(id, 'GOAL', key, fingerprint)`. The goal
+  is locked before the claim so the claim's clock is still read after the
+  last wait (ADR 0015). After the claim it refuses with `PT409` when the
+  goal is no longer the caller's or no longer `in_progress`, or when its
+  name, `target_amount`, `current_amount` or `target_date` differs from the
+  proposal's copy, even if every computed figure would still match: the tap
+  approved that goal, not only its amounts.
+- New goal: there is no row to lock, so the RPC calls the claim directly.
+  It checks the proposal's copy against the bounds of `GoalInput` and the
+  `saving_goals` checks (a name of 1 to 500 characters, `target_amount > 0`)
+  and a
+  `target_date` of tomorrow or later, `22023` otherwise, and inserts the
+  goal `in_progress` with `current_amount` 0 in the transaction below.
+  "đã để dành X" is never offered for a new goal, since no plan names it.
+- After the claim, in both cases, it refuses with `PT409` when the plan is
+  not the current plan, when another open plan starts after today, or when
+  anything recomputed differs from the tapped option: `R`, `carry`,
+  `fixed_new`, `G` after `X`, `savings_target_new`, the level, the floor
+  flag and every group total. A recomputed result is never applied in place
+  of the one the user saw.
+- Then, in one transaction: insert the new goal, or add `X` to the existing
+  one, insert the plan with `goal_id`, `start_date` tomorrow,
+  `duration_days = n`,
+  status `ACTIVE`, version 1, and its daily rows; write one audit event with
+  the key and fingerprint; set the proposal `APPLIED`. The event needs a new
+  `event_type` value, for example `GOAL_APPLIED`, since the check of
+  `budget_plan_events.event_type` allows only `CREATED`, `REBALANCED`,
+  `PURCHASE_CONFIRMED` and `CANCELLED`.
+- Applying twice writes once: the key is derived from the proposal id and
+  replays the stored receipt, and an `APPLIED` proposal is `PT409` whatever
+  the key (B1 of ADR 0015). A proposal goes stale like a purchase proposal,
+  by revision, version, day or expiry, and also by any change to the
+  reviewed fields of an existing goal.
+- Cancelling uses `cancel_budget_plan_proposal` and writes nothing.
+
+**Price search: Gemini grounding, after the MVP.** The future price source
+is Grounding with Google Search of the Gemini API, option A: a read-only tool
+`estimate_goal_cost` sends its own Gemini request with only the
+`google_search` tool enabled, no function declarations, through
+`generate_with_fallback`. Option B, enabling `google_search` inside the chat
+request itself, comes later still: combining built-in tools with function
+calling was reported as Preview when this flow was planned, which this ADR
+did not re-check, and it would put prices outside the tool trace. Grounding
+is enabled only when both gates below are passed:
+
+1. **Plan gate.** Grounding must be available to the project's API plan.
+   The project uses the free tier. Google's pages disagree, read on
+   2026-12-10: the per-model rows of the pricing page say "Not available"
+   in the Free Tier column for `gemini-3.8-flash` and `gemini-3.6-flash`
+   (the latter "Can be tested in Google AI Studio"), the "Pricing for
+   tools" table says "500 RPD free (limit shared for Flash and
+   Flash-Lite)", and the Additional Terms of Service describe Grounding with
+   Google Search as usable "through Google AI Studio (as an Unpaid Service),
+   and via Gemini API as a (Paid Service)". Until a test on the project's
+   key or a statement from Google settles it, grounding counts as **not
+   available** on the free tier.
+2. **Terms gate.** The section "Grounding with Google Search" of the Gemini
+   API Additional Terms of Service forbids caching, analysing or learning
+   from Grounded Results, modifying them or interspersing other content
+   with them or with Search Suggestions, and copying or storing them except,
+   among other cases, their text in an end user's chat history for up to
+   two years so the user can view it. When grounding is enabled, the app
+   therefore shows the Grounded Result as it came, with its
+   `searchEntryPoint` (Search Suggestions); the tool does not turn prices
+   into structured data and the app keeps no price table; the user types or
+   confirms the amount, which stays a typed amount. Whether even this
+   reading complies is an **unverified risk**, not a legal conclusion; it is
+   checked before enabling.
+
+The controlled exception to ADR 0009 holds only after both gates: each price
+is tied to at least one source in `groundingSupports`/`groundingChunks` and
+a price without one is dropped, the user confirms or corrects the amount,
+and every sum and the plan are computed by deterministic code. The query sent
+out holds only a description of the goal, built by the server from the
+collected goal slots, never from raw chat text: no balance, income or
+identity. A grounding 429 does not fall back to the second model, because
+the daily grounding cap is per project, shared by every model; whether the
+error tells that cap apart from a model's own quota is unverified, so the
+tool treats every grounding 429 as final. When the tool is not configured,
+not available or fails, the assistant asks the user to type the amount, as
+the places tool does without a key.
+
+For when the plan changes, read on 2026-12-10 from the pricing and grounding
+pages (high confidence on what they state): on a paid tier, grounding on
+Gemini 3 and newer models includes 5,000 free search queries a month shared
+by those models, then costs $14 per 1,000 queries; every unique non-empty
+query the model runs is billed, which can be more than
+`webSearchQueries` lists; and a default cap of 1,500 grounding requests a
+day per project applies, reset at midnight Pacific time. Tokens are billed
+on top at the model's rate.
+
+**Estimates are not stored as data.** A goal cost estimate, when it exists,
+lives only in the chat message and its tool trace, stamped with the moment
+it was fetched; there is no table of estimates or prices, which the terms
+forbid. Only the amount the user confirms becomes the goal's
+`target_amount`. An amount the user corrects is a typed amount. An estimate
+has no validity period of its own; the fetch date is shown with it.
+
+## Consequences
+
+- From the day after a confirmation the purchase simulation, the rebalance
+  and the plan screen read the goal plan; their code does not change, only
+  which plan is current (ADR 0012). Showing the active goal does need a
+  change: the `BudgetPlan` model, its repository mapping and the plan API
+  carry no `goal_id` yet.
+- The list of open plans shows the old plan until its own last day, and its
+  screen counts spending dated after the change, which the goal plan also
+  counts. The API's paths compute only with the current plan (ADR 0012); the
+  database functions do not, as the known limits below say.
+- The chat gains two tools, `propose_goal_plan` and `confirm_goal_plan`.
+  The rule of at most one tool call per turn is untouched: the flow takes at
+  least a question turn, a proposal turn and a confirmation turn.
+- New database objects are needed: `budget_plans.goal_id`, the goal columns
+  of `budget_plan_proposals` with the matching parameters of
+  `create_budget_plan_proposal`, a new `event_type` value, the allocation
+  function and `confirm_goal_plan_proposal`. `claim_budget_plan_proposal`
+  and `create_budget_plan` are not changed.
+
+## Known limits
+
+- `carry` is a snapshot taken at confirmation. Spending today beyond
+  `today_reserve` after the user confirms is not reflected in the goal plan,
+  whose money was already fixed; that money is counted twice.
+- The first day of a new period is never goal-adjusted: the goal plan
+  starts the day after the ordinary plan it replaces.
+- The old plan's survival floor override is not carried over.
+- A plan the user creates afterwards through `create_budget_plan`, which
+  accepts any start date (ADR 0017), with a start of tomorrow or later
+  replaces the goal plan by ADR 0012's rule, as any newer plan replaces an
+  older one. Nothing guards the goal plan against it in the MVP.
+- The old plan stays open after the goal plan becomes current, and
+  `create_budget_plan_proposal` and `confirm_budget_plan_proposal` require
+  an open plan, not the current one (`202611300001`); `authenticated` may
+  execute both. A user who calls them directly, with their own tap token,
+  can therefore still apply a purchase to the replaced plan. Only the API
+  refuses a plan that is not current (ADR 0012). The gap predates this ADR,
+  for any overlapping plans, but a goal plan makes an open, non-current plan
+  routine. Closing it changes the rule of ADR 0015's RPC and is not decided
+  here.
+- Between the proposal's check and the commit, a plan created concurrently
+  with a later start can still slip in; its insert raises the revision, so
+  it is caught only if it commits first.
+- The allocation rules live in Python and SQL, guarded by the cross-check
+  test only.
+- A typed amount is the user's word as the model reads it, as budget slots
+  are (ADR 0010); no check compares the tool argument with the user's text.
+  The confirmation chip shows the amount before the tap.
+- **Free tier privacy.** Under "Unpaid Services", the Additional Terms of
+  Service (effective 2026-03-23, read 2026-12-10, high confidence on what
+  they say) let Google use submitted content and responses to improve its
+  products, let human reviewers read them, and ask developers not to submit
+  sensitive, confidential or personal information. In the EEA, Switzerland
+  and the UK the paid-service terms apply instead. The pricing page answers
+  "Used to improve our products" with "Yes" for the free tier and "No" for
+  the paid tier. The goal flow runs inside the chat, so a goal, its amount
+  and its deadline reach Gemini through the chat model under those terms.
+  Whether that is acceptable is not decided here.
+- **Free tier quota.** Rate limits apply per project and vary by model; the
+  rate limits page does not publish the free tier RPM or RPD of
+  `gemini-3.8-flash` or `gemini-3.6-flash` and points to Google AI Studio,
+  so they are unverified. A 429 is likely to be more frequent than on a
+  paid tier. The chat's fallback to the second model on a 429 stays as ADR
+  0010 describes it, since each model has its own quota.
+
+## Considered and rejected
+
+- **`savings_target` derived from the active goals.** A client edit of
+  `saving_goals`, which no revision tracks, would change a running plan
+  without a proposal or a tap.
+- **A new version of the current plan.** It would rewrite the allocation of
+  days already lived or split one plan into two regimes under one
+  `B_spendable`. A new plan keeps every stored plan a single regime.
+- **Ending the old plan for real** (an end date column, `CANCELLED` at
+  midnight, a shorter `duration_days`). The first changes the rule of ADR
+  0012; `CANCELLED` today would leave today without a plan and needs a job
+  at midnight; a shorter duration would contradict its stored rows and
+  spendable budget.
+- **A goal plan without a current plan** (`plan_id` nullable for `GOAL`).
+  It needs a change to the claim and a source of money other than `R`; the
+  existing plan flow covers a user without a plan.
+- **A freshly declared income for the goal plan.** Mid-period it counts
+  money already spent.
+- **A unique index on `in_progress` goals.** Existing rows and the
+  management screen already allow several.
+- **`ON DELETE RESTRICT` on `goal_id`.** A goal referenced by any past plan
+  could never be deleted.
+- **Adding `saving_goals` to the finance revision.** Every goal edit would
+  stale purchase proposals that never read a goal. Locking the goal row and
+  comparing its reviewed fields at confirmation catches the edits that
+  matter.
+- **Adding saved money to the goal automatically at a plan's end.** It
+  writes finance data no one confirmed, about money that may not have
+  moved.
+- **A smaller goal amount as an engine option** ("reduce the target"). It
+  would be a target amount from a third source.
+- **Rounding `savings_target` half away from zero.** A chain of plans could
+  end a cent short of the goal.
+- **Grounding in the MVP**, a **price table** and **prices parsed into
+  structured data**: blocked by the two gates above.
+- **A later deadline as an engine option**, and an expected date, the
+  unallocated money or a daily savings figure in the engine's result. A
+  later deadline is a new proposal the user asks for; the expected date is
+  always `T`, and nothing is left unallocated, since the groups sum to
+  `spendable_new`.
+
+## Addendum (2026-12-10): the engine
+
+The engine is `review_goal_plan` in `backend/app/domain/goal_plan.py`.
+`public.goal_plan_allocation` (`202612100001_goal_plan_allocation.sql`)
+computes the same result as `jsonb`, with the same keys and the same text for
+every amount, for the confirming RPC to recompute. Both are checked against
+`backend/tests/fixtures/goal_plan_cases.json`, whose expected outputs were
+computed independently with exact fractions. Rules this ADR left open:
+
+- **Not applicable is not infeasible.** When the current plan ends today
+  (`n ≤ 0`), the target date is today or earlier (`D < 1`) or `G ≤ 0`, the
+  result carries a `not_applicable_reason` (`NO_DAYS_LEFT`,
+  `DEADLINE_NOT_AFTER_TODAY`, `GOAL_REACHED`) and no money figures. It is a
+  field, not an exception, so the database function returns the same `jsonb`.
+  `INFEASIBLE` has its own reasons: `NO_SPENDABLE_MONEY`,
+  `BELOW_CATEGORY_LIMITS` and `TOO_SMALL_TO_SPLIT`.
+- **Floors over `n` days.** The envelope floors are
+  `_pillar_floors(capacity, n)`, as a purchase rebalance of the goal plan
+  will read them. Known limit: a plan shorter than a month gets a strict
+  floor, since the daily floor times `n` is close to the whole monthly
+  limit. The purchase flow already has this for any short plan.
+- **A group below its floor is raised to it first.** Today's allocation of
+  the old plan was never checked against floors over `n` days, so a group
+  can start under its new floor. It is raised to the floor before the level
+  is decided, so no level leaves a group under its envelope. A pillar with a
+  limit but no allocation today has no share to spread its floor by, so its
+  first group (food for needs) holds the whole floor: a funded pillar at 0 is
+  what a purchase rebalance refuses.
+- **The needs split.** `CUT_NEEDS` puts lifestyle at its floor and splits
+  the rest between food and transport in their baseline ratio, half away
+  from zero to the cent, with food clamped to
+  `[food floor, needs − transport floor]` and transport taking the rest.
+  With no needs baseline, food takes its floor.
+- **A negative last day is infeasible.** The last day takes the remainder
+  of its group, as in `create_budget_plan`. A group total too small to split,
+  such as 0.15 over 21 days (0.01 a day, −0.05 on the last day), would break
+  `daily_allocations.amount >= 0`, so it is `INFEASIBLE` with
+  `TOO_SMALL_TO_SPLIT`; the rounding is not changed. `create_budget_plan` has
+  the same latent fault for a tiny group total; it is not changed here. For
+  the same reason the last day can fall under the floor the earlier days keep,
+  such as 21.11 over 21 days at a floor of 1.00 (1.01 a day, 0.91 on the last
+  day): a pillar whose last day is under its daily floor is `INFEASIBLE` with
+  `BELOW_CATEGORY_LIMITS`, since no day of the plan may break the category
+  limits.
+- **The floor flag.** `below_floor` is `spendable_new < survival_floor × n`,
+  where `survival_floor` is the daily floor `create_budget_plan` stores,
+  `fixed_new / n` to the cent (`daily_survival_floor`). It is the purchase
+  verdict's `A < survival_floor × n` on the plan's first day with nothing
+  spent, so a plan applied without `APPLY_BELOW_FLOOR` is never below its
+  floor from its first day. Comparing with `fixed_new` unrounded would not
+  be: with 21 days, `fixed_new` 21.11 and `spendable_new` 21.15, the stored
+  floor is 1.01 and 1.01 × 21 = 21.21. Equal is not below. The result keeps
+  the cut level and the flag, and its `level` is `BELOW_FLOOR` when the flag
+  is set.
+- **Pillars without a plan group.** Only needs and wants hold a plan group,
+  so the engine ignores culture and unexpected limits. The purchase
+  rebalance does not: `propose_rebalance` and the rebalance in
+  `202611300002_confirm_budget_plan_proposal.sql` refuse a plan when a
+  funded culture or unexpected pillar, which has no group, holds less than
+  its floor, which is always. Any plan, the goal plan included, inherits
+  this existing fault: a user with a culture or unexpected category limit
+  cannot rebalance a purchase. It is fixed apart from the goal plan, by
+  skipping a pillar that holds no group.
+- **Inputs.** `today_spent` is the expenses dated today less those marked
+  against the current plan. The engine reads nothing: the service of the
+  proposal reads R, today's allocation and spending, the marked fixed
+  expenses and the category limits of the month of tomorrow.
+- **Inputs consistent with the source plan.** The engine assumes its inputs
+  come from the running plan and does not check the columns a plan is
+  stored in. Then `carry ≤ R ≤ spendable_old` and `fixed_new ≤ fixed_old`,
+  so `total_income = carry + fixed_new ≤ total_income_old`, which already
+  fits `NUMERIC(15, 2)`. This rests on `E ≥ 0`: E is total − min(M, fixed),
+  and M sums the same rows as the total
+  (`backend/app/infrastructure/repositories/plan_balance.py:142-152`,
+  `exempt_fixed_expenses` in `backend/app/domain/budget_plan.py:442-451`),
+  each above zero (`frontend/supabase/schema.sql:90`,
+  `CHECK (amount > 0)`). The reader of the inputs (DAN-24) checks them
+  against the source plan; inputs made up otherwise, such as R above the
+  plan's spendable budget, can give a plan its table cannot store.
+- **Precision.** Amounts reach 13 digits, so the engine computes with 60
+  significant digits and the function divides at scale 20 on
+  `numeric(60, 20)`; neither rounds before the cent.
+
+## Left for later
+
+- The goal slots, the deadline question and the system prompt of the goal
+  flow (DAN-21); the engine, `goal_plan_allocation` and their cross-check
+  test (DAN-23); the reads of the engine's inputs, the table and column
+  migration, the proposal and the confirming RPC (DAN-24); and the tests of
+  the flow (DAN-25) work with typed amounts and need no price search.
+- `estimate_goal_cost` (DAN-22) is a post-MVP feature, waiting on both
+  gates.
+- A goal plan at the start of a period, built from a newly declared income
+  rather than from `carry`, is not designed.

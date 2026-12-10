@@ -451,6 +451,17 @@ def exempt_fixed_expenses(
     return total_expense - min(marked_fixed, fixed_expenses)
 
 
+def daily_survival_floor(
+    fixed_expenses: Decimal,
+    duration_days: int,
+    override: Decimal | None = None,
+) -> Decimal:
+    """The plan's stored daily floor; a purchase is below it when A < floor x n."""
+    if override is not None:
+        return quantize_money(override)
+    return quantize_money(fixed_expenses / duration_days)
+
+
 def compute_plan_totals(
     *,
     total_income: Decimal,
@@ -465,11 +476,6 @@ def compute_plan_totals(
     if spendable <= 0:
         raise ValueError("Total income must exceed fixed expenses plus savings target")
     daily_allowance = quantize_money(spendable / duration_days)
-    survival_floor = (
-        quantize_money(survival_floor_override)
-        if survival_floor_override is not None
-        else quantize_money(fixed_expenses / duration_days)
-    )
     group_totals: dict[str, Decimal] = {}
     for group_key in ("food", "transport"):
         ratio = getattr(group_ratios, group_key)
@@ -490,7 +496,9 @@ def compute_plan_totals(
     return PlanTotals(
         spendable_budget=quantize_money(spendable),
         daily_allowance=daily_allowance,
-        survival_floor=survival_floor,
+        survival_floor=daily_survival_floor(
+            fixed_expenses, duration_days, survival_floor_override
+        ),
         groups=groups,
     )
 

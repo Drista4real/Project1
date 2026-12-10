@@ -50,9 +50,11 @@ provider. Route availability must be checked independently of key validity.
 DashScope uses its compatible-mode base URL, `DASHSCOPE_API_KEY`, and native
 `qwen2.5-vl-7b-instruct` model ID. No automatic provider/model substitution occurs.
 Advisor credentials remain separate: `GEMINI_API_KEY`, with
-`GEMINI_MODEL=gemini-3.8-flash` in the current environment template. The original
-specification used 2.5 Flash; newer accounts may receive a model-unavailable
-response for that version. The demo uses `GEMINI_INPUT_MODEL` for text and
+`GEMINI_MODEL=gemini-3.8-flash` in `backend/.env.example` (the code default stays
+`gemini-2.5-flash`). The chat shares `GEMINI_MODEL` and alone reads
+`GEMINI_FALLBACK_MODEL`; the advisor and ingestion have no fallback model. The
+original specification used 2.5 Flash; newer accounts may receive a
+model-unavailable response for that version. The demo uses `GEMINI_INPUT_MODEL` for text and
 separate `GEMINI_AUDIO_MODEL`/`GEMINI_RECEIPT_MODEL` overrides for media
 (otherwise `GEMINI_INPUT_MODEL`). Model access must be checked for the account.
 
