@@ -321,6 +321,33 @@ def _with_goal_slots(
 #: The introduction of a batch of questions.
 BATCH_INTRO = "Mình cần bạn trả lời mấy câu sau:"
 
+#: The tool that previews a goal plan; the server words its answer.
+GOAL_PLAN_TOOL = "propose_goal_plan"
+
+#: The introduction of a goal plan: its terms are in the caption of the chips.
+GOAL_PLAN_INTRO = (
+    "Đây là phương án kế hoạch theo mục tiêu. "
+    "Bạn xem điều kiện bên dưới rồi chọn nhé."
+)
+
+#: When a goal plan came back with neither a reason nor a choice.
+GOAL_PLAN_UNAVAILABLE = "Mình chưa lập được phương án lúc này, bạn thử lại nhé."
+
+
+def _goal_plan_text(outcome: ToolOutcome) -> str:
+    """The server's words for a goal plan: no figure the result lacks.
+
+    A goal plan that cannot be applied is answered with its reason's own
+    sentence (``REASON_MESSAGES``); one with chips is introduced in words
+    without figures, since the caption above the chips states the terms.
+    """
+    data = outcome.data or {}
+    if data.get("reason"):
+        return str(data["reason"])
+    if data.get("questions"):
+        return GOAL_PLAN_INTRO
+    return GOAL_PLAN_UNAVAILABLE
+
 
 def _batch_text(questions: tuple[ChatQuestion, ...]) -> str:
     """Render the introduction of a batch.
@@ -465,6 +492,11 @@ class ChatService:
             # narrate them would only add words around the choices the user
             # must tap.
             return collected, self._question_text(outcome), (outcome,), decided_by
+        if call.name == GOAL_PLAN_TOOL:
+            # The terms are the server's: a refusal's own sentence, or the
+            # caption above the chips. A model's narration could quote a
+            # figure nothing checks (ADR 0018).
+            return collected, _goal_plan_text(outcome), (outcome,), decided_by
 
         explanation = await self._explain_result(outcome)
         explained_by = getattr(self.model, "answered_by", None)

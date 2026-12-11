@@ -14,6 +14,7 @@ from pydantic import ValidationError
 import app.api.v1.chat_tools as chat_tools
 from app.application.chat_tools import AskUserQuestionArgs, QuestionOptionArgs
 from app.domain.chat import ToolCall, months_later
+from app.domain.goal_plan import REASON_MESSAGES
 
 #: 03:00 UTC is 10:00 on 2026-12-10 in Vietnam.
 MOMENT = datetime(2026, 12, 10, 3, 0, tzinfo=UTC)
@@ -469,3 +470,78 @@ class TestStoredSlotsAreReadKeyByKey:
         )
 
         assert '"goal": {"name": "Đi Huế"}' in prompt
+
+
+# -- a goal plan in the server's words -------------------------------------------
+
+
+class TestAGoalPlanInTheServersWords:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("code", sorted(REASON_MESSAGES))
+    async def test_every_reason_is_said_word_for_word(self, monkeypatch, code):
+        service, _, model = _chat(
+            monkeypatch, [("Bạn cần để dành 99.999.999đ mỗi ngày.", (_propose(),))]
+        )
+        monkeypatch.setattr(
+            service.registry,
+            "run",
+            _ok(
+                "propose_goal_plan",
+                {
+                    "level": "INFEASIBLE" if code in _INFEASIBLE else None,
+                    "reason_code": code,
+                    "reason": REASON_MESSAGES[code],
+                    "chips": [],
+                    "questions": [],
+                },
+            ),
+        )
+
+        turn = await service.run_turn(session_id=1, user_input="Đi Huế")
+
+        assert turn.reply == REASON_MESSAGES[code]
+        assert model.explained == []
+
+    @pytest.mark.asyncio
+    async def test_a_past_deadline_is_refused_in_the_engine_s_sentence(
+        self, monkeypatch
+    ):
+        service, _, model = _chat(
+            monkeypatch, [("", (_propose(target_date="2026-12-09"),))]
+        )
+
+        turn = await service.run_turn(session_id=1, user_input="hạn hôm qua")
+
+        assert turn.reply == REASON_MESSAGES["DEADLINE_NOT_AFTER_TODAY"]
+        assert turn.questions == ()
+        assert model.explained == []
+
+    @pytest.mark.asyncio
+    async def test_a_proposal_is_introduced_without_any_figure(self, monkeypatch):
+        service, _, model = _chat(
+            monkeypatch, [("Bạn cần 99.999.999đ, hạn mức 1đ/ngày.", (_propose(),))]
+        )
+
+        turn = await service.run_turn(session_id=1, user_input="Đi Huế")
+
+        assert not any(character.isdigit() for character in turn.reply)
+        assert model.explained == []
+        (question,) = turn.questions
+        assert question.question.startswith("Mục tiêu Đi Huế 10.000.000đ")
+        assert "99.999.999" not in question.question
+
+    @pytest.mark.asyncio
+    async def test_the_receipt_of_a_confirmation_is_still_explained(
+        self, monkeypatch
+    ):
+        from test_goal_plan_tools import _confirm
+
+        service, _, model = _chat(monkeypatch, [("", (_confirm(),))])
+
+        await service.run_turn(session_id=1, user_input="Áp dụng")
+
+        assert len(model.explained) == 1
+
+
+#: The reasons of an infeasible goal plan; the others make it not applicable.
+_INFEASIBLE = {"NO_SPENDABLE_MONEY", "BELOW_CATEGORY_LIMITS", "TOO_SMALL_TO_SPLIT"}
