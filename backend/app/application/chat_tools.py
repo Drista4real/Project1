@@ -31,6 +31,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from app.domain.budget_plan import GroupKey, PlanAllocation
 from app.domain.chat import (
@@ -184,6 +185,9 @@ class ProposeGoalPlanArgs(BaseModel):
     target_date: str | None = Field(default=None, min_length=10, max_length=10)
     #: The user said they set aside the current plan's savings for this goal.
     saved_previous_target: bool = False
+    #: The user tapped "Tạo mục tiêu mới": the chat service sets it from the
+    #: tap, never the model, so the goal chips are not offered again.
+    new_goal: SkipJsonSchema[bool] = False
 
     @field_validator("name")
     @classmethod
@@ -209,12 +213,21 @@ class ProposeGoalPlanArgs(BaseModel):
 
     @model_validator(mode="after")
     def validate_amount_source(self):
-        """At most one amount source, and exactly one for a new goal."""
+        """At most one amount source, and exactly one for a new goal.
+
+        A call that names no goal at all asks which goal the user means: the
+        tool answers with the goal chips (ADR 0018).
+        """
         if (self.ratio is None) != (self.base_amount is None):
             raise ValueError("A ratio needs its base amount")
         if self.target_amount is not None and self.ratio is not None:
             raise ValueError("Give target_amount or ratio with base_amount, not both")
-        if self.goal_id is None:
+        describes_a_new_goal = (
+            self.name is not None
+            or self.target_amount is not None
+            or self.ratio is not None
+        )
+        if self.goal_id is None and describes_a_new_goal:
             if self.name is None:
                 raise ValueError("A new goal needs a name")
             if self.target_amount is None and self.ratio is None:

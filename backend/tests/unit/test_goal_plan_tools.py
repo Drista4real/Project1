@@ -65,6 +65,10 @@ class _ToolRepository(_Repository):
         }
         self.error: Exception | None = None
 
+    def goals_in_progress(self) -> list[dict]:
+        # No goal is listed, so a new goal named like one is not offered chips.
+        return []
+
     def confirm_goal_proposal(self, proposal_id, option_id, message_id, key):
         self.calls.append("confirm_goal_proposal")
         if self.error is not None:
@@ -315,13 +319,19 @@ class _Model:
         return "Đã xong.", ()
 
 
-async def _turn(monkeypatch, call: ToolCall, repository=None, chat=None):
+async def _turn(
+    monkeypatch,
+    call: ToolCall,
+    repository=None,
+    chat=None,
+    user_input="Trả lời:\n1. Áp dụng",
+):
     tools = _tools(monkeypatch, repository)
     chat = chat or _ChatRepository()
     service = ChatService(
         repository=chat, registry=tools, model=_Model(call), system_prompt="system"
     )
-    turn = await service.run_turn(session_id=1, user_input="Trả lời:\n1. Áp dụng")
+    turn = await service.run_turn(session_id=1, user_input=user_input)
     return turn, chat
 
 
@@ -330,7 +340,10 @@ class TestAChatTurn:
     async def test_the_proposal_turn_shows_the_server_s_caption_and_chips(
         self, monkeypatch
     ):
-        turn, _ = await _turn(monkeypatch, _propose())
+        # The deadline is the one the user typed: the server reads it (ADR 0018).
+        turn, _ = await _turn(
+            monkeypatch, _propose(), user_input="Đà Lạt 10 triệu, hạn 31/03/2027"
+        )
 
         (question,) = turn.questions
         assert question.question.startswith(

@@ -145,6 +145,23 @@ class GoalPlanService:
             return preview
         return replace(preview, stored=self._store(preview, revision))
 
+    def current_plan(self) -> BudgetPlan:
+        """The plan a goal plan would replace (ADR 0018).
+
+        Without a current plan there is nothing to spend from, and an open
+        plan that starts after today would beat the goal plan: both are 409.
+        The goal chips check it first, so a user without a plan is never
+        asked to pick a goal.
+        """
+        today = self.today()
+        plans = open_plans(self.repository)
+        plan = select_current_plan(plans, today)
+        if plan is None:
+            raise TransactionError(409, GOAL_NEEDS_A_PLAN_MESSAGE)
+        if any(other.start_date > today for other in plans):
+            raise TransactionError(409, FUTURE_PLAN_MESSAGE)
+        return plan
+
     def _review(
         self,
         goal_id: int | None,
@@ -155,12 +172,7 @@ class GoalPlanService:
     ) -> GoalPlanPreview:
         """``create_proposal``'s review for one read of its inputs."""
         today = self.today()
-        plans = open_plans(self.repository)
-        plan = select_current_plan(plans, today)
-        if plan is None:
-            raise TransactionError(409, GOAL_NEEDS_A_PLAN_MESSAGE)
-        if any(other.start_date > today for other in plans):
-            raise TransactionError(409, FUTURE_PLAN_MESSAGE)
+        plan = self.current_plan()
         # Today's allocation, never another day's; without it data is missing.
         plan = plan.model_copy(
             update={"groups": self.repository.groups_on(plan.id, today)}

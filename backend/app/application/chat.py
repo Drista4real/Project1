@@ -13,6 +13,7 @@ import logging
 import re
 import uuid
 from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from app.application.chat_tools import ToolRegistry
@@ -20,7 +21,11 @@ from app.domain.budget_plan import BudgetPlanCreateInput, GroupRatios
 from app.domain.chat import (
     CHOICE_TOOLS,
     CONFIRM_TOOLS,
+    DEADLINE_TOKEN,
+    GOAL_NEW,
+    GOAL_NEW_SAME_NAME,
     GOAL_SLOTS,
+    GOAL_TOKEN,
     WALLET_TOOLS,
     BudgetSlots,
     ChatError,
@@ -35,6 +40,7 @@ from app.domain.chat import (
     PlaceSuggestion,
     ToolCall,
     ToolOutcome,
+    same_goal_name,
     wallet_answer,
 )
 from app.domain.transactions import TransactionError
@@ -242,6 +248,238 @@ def _with_chosen_wallet(
     return ToolCall(name=call.name, arguments=arguments)
 
 
+def _chosen_goal(history: Sequence[ChatMessage], message: str) -> dict | None:
+    """The goal the user picked from the latest goal offer of the server.
+
+    A pick is the token of a goal chip, "(mã mục tiêu <id>…)", that the
+    latest offer holds, or the answer of its "Tạo mục tiêu mới" chip. A new
+    offer or a confirmed goal plan starts a new choice (ADR 0018, as ADR
+    0014 for wallets). The pick stays until then, so the questions that
+    follow it do not offer the chips again.
+    """
+    offered: list = []
+    chosen: dict | None = None
+    turns = [(item.sender, item.content, item.tool_name, item.tool_result)
+             for item in history]
+    news = {GOAL_NEW.casefold(), GOAL_NEW_SAME_NAME.casefold()}
+    for sender, content, tool, result in [*turns, ("user", message, None, None)]:
+        if sender != "user":
+            choices = result.get("goal_choices") if isinstance(result, dict) else None
+            if isinstance(choices, list):
+                offered, chosen = choices, None
+            confirmed = (
+                tool == "confirm_goal_plan"
+                and isinstance(result, dict)
+                and result.get("ok") is not False
+            )
+            # A plan proposed from the pick used it up: "Hoãn lại" or another
+            # goal after it starts from a new offer.
+            proposed = (
+                tool == GOAL_PLAN_TOOL
+                and isinstance(result, dict)
+                and bool(result.get("chips"))
+            )
+            if confirmed or proposed:
+                offered, chosen = [], None
+            continue
+        for match in GOAL_TOKEN.finditer(content):
+            saved = {"đã": True, "chưa": False}.get(match[2])
+            for item in offered:
+                if (
+                    isinstance(item, dict)
+                    and item.get("goal_id") == int(match[1])
+                    and item.get("saved") == saved
+                ):
+                    chosen = item
+        offers_new = any(isinstance(item, dict) and item.get("new") for item in offered)
+        if offers_new and _answers(content) & news:
+            chosen = {"new": True}
+    return chosen
+
+
+#: Anything shaped like a date: a full date, a day and month, or a month
+#: and year, with or without a word before it. Only a full, real date
+#: counts; any other shape makes the deadline ambiguous, "1/2" included.
+DATE_SHAPED = re.compile(
+    r"\b\d{1,2}/\d{1,2}/\d{2,4}\b"
+    r"|\b\d{4}-\d{1,2}-\d{1,2}\b"
+    r"|\b\d{1,2}/\d{1,4}\b(?!/\d)"
+)
+
+#: A deadline put relative to today, which the server never resolves. The
+#: list is of common forms only (ADR 0018, known limits).
+RELATIVE_DATE = re.compile(
+    r"\b\d+\s*(?:ngày|tuần|tháng|năm)\s*(?:nữa|tới|sau)\b"
+    r"|\bsau\s+\d+\s*(?:ngày|tuần|tháng|năm)\b"
+    r"|\b(?:tuần|tháng|năm)\s+(?:sau|tới|này|nay|kia)\b"
+    r"|\b(?:cuối|đầu|giữa)\s+(?:tuần|tháng|năm)\b"
+    r"|\bsang\s+năm\b|\btết\b"
+    r"|\bhôm\s+(?:nay|qua|kia)\b|\bngày\s+(?:mai|kia)\b|\bmai\b"
+)
+
+
+def _calendar_date(text: str) -> str | None:
+    """A full, real date as ISO, or None for any other date shape."""
+    for pattern, order in (
+        (r"(\d{1,2})/(\d{1,2})/(\d{4})", (3, 2, 1)),
+        (r"(\d{4})-(\d{1,2})-(\d{1,2})", (1, 2, 3)),
+    ):
+        found = re.fullmatch(pattern, text)
+        if found:
+            year, month, day = (int(found[index]) for index in order)
+            try:
+                return date(year, month, day).isoformat()
+            except ValueError:
+                return None
+    return None
+
+
+def _latest_deadline_offer(history: Sequence[ChatMessage]) -> set[str]:
+    """The answers of the deadline chips still on offer, case-folded.
+
+    A goal offer or a proposed plan closes the offer before it.
+    """
+    offered: set[str] = set()
+    for item in history:
+        data = item.tool_result if isinstance(item.tool_result, dict) else {}
+        answers = {
+            str(option.get("answer") or "").casefold()
+            for question in data.get("questions") or []
+            if isinstance(question, dict)
+            for option in question.get("options") or []
+            if isinstance(option, dict)
+        }
+        deadlines = {answer for answer in answers if DEADLINE_TOKEN.fullmatch(answer)}
+        if item.tool_name == QUESTION_TOOL and deadlines:
+            offered = deadlines
+        if isinstance(data.get("goal_choices"), list) or (
+            item.tool_name == GOAL_PLAN_TOOL and data.get("chips")
+        ):
+            offered = set()
+    return offered
+
+
+def _goal_identity(fields: dict):
+    """Which goal some goal fields are about: its id, else its name."""
+    if fields.get("goal_id") is not None:
+        return ("id", fields["goal_id"])
+    if fields.get("name") is not None:
+        return ("name", " ".join(str(fields["name"]).split()).casefold())
+    return None
+
+
+def _message_deadline(history: Sequence[ChatMessage], message: str) -> str | None:
+    """The deadline the user's latest message gives, read by the server.
+
+    The single full, real date it spells out, typed or carried by a chip of
+    the latest deadline offer; "" when it is ambiguous (the answer of an
+    older offer, two dates, a date shape that is no real full date, or a
+    relative date); None when it names no deadline.
+    """
+    text = message.casefold()
+    offered = _latest_deadline_offer(history)
+    if any(
+        DEADLINE_TOKEN.fullmatch(answer) and answer not in offered
+        for answer in _answers(message)
+    ):
+        return ""
+    if RELATIVE_DATE.search(text):
+        return ""
+    dates: set[str] = set()
+    for match in DATE_SHAPED.finditer(text):
+        found = _calendar_date(match[0])
+        if found is None:
+            return ""
+        dates.add(found)
+    if len(dates) > 1:
+        return ""
+    return dates.pop() if dates else None
+
+
+def _server_deadline(
+    history: Sequence[ChatMessage],
+    message: str,
+    goal: GoalSlots | None = None,
+    arguments: dict | None = None,
+) -> str | None:
+    """The only ``target_date`` a goal plan may get; None leaves it out.
+
+    The model's date is never kept (ADR 0018). The deadline is one the
+    server derives:
+
+    - (a, b) the single full, real date of the user's latest message, read
+      by the server: a date they typed, or the answer of a chip of the
+      latest deadline offer, which carries the date the server computed;
+    - (c) else the date the server already keeps in the goal slot, for the
+      same goal as the call, or kept before any goal was named, for a new
+      goal.
+
+    Anything ambiguous in the latest message closes it, so the deadline is
+    asked again: the answer of an older deadline offer, two different dates,
+    a date shape that is not a full real date, or a relative date.
+    """
+    said = _message_deadline(history, message)
+    if said is not None:
+        return said or None
+    if goal is None or goal.target_date is None:
+        return None
+    stored = _goal_identity(goal.model_dump(exclude_none=True))
+    asked = _goal_identity(arguments or {})
+    # A date kept before any goal was named is the new goal's: a stored
+    # goal keeps its own date.
+    if asked is not None and asked != stored and (stored or asked[0] == "id"):
+        return None
+    return goal.target_date.isoformat()
+
+
+def _with_chosen_goal(
+    call: ToolCall,
+    history: Sequence[ChatMessage],
+    message: str,
+    goal: GoalSlots | None = None,
+) -> ToolCall:
+    """Name a stored goal only by the user's tap on a goal chip (ADR 0018).
+
+    Every goal id and saved flag the model sent is dropped: an id the owner
+    really has proves nothing about the user's choice, and X is the plan's
+    figure. The latest pick fills them. A goal tapped in this very message
+    wins over any name the model sends, whose goal the server reads instead;
+    in a later turn a goal of another name is one the user asked for since.
+    """
+    if call.name != GOAL_PLAN_TOOL:
+        return call
+    server_only = ("goal_id", "saved_previous_target", "new_goal")
+    arguments = {key: value for key, value in call.arguments.items()
+                 if key not in server_only}
+    pick = _chosen_goal(history, message)
+    # The token of the pick in this message, even when it repeats the pick.
+    tapped_now = pick is not None and any(
+        pick.get("goal_id") == int(match[1])
+        and pick.get("saved") == {"đã": True, "chưa": False}.get(match[2])
+        for match in GOAL_TOKEN.finditer(message)
+    )
+    named = arguments.get("name")
+    if pick is not None and pick.get("new"):
+        arguments["new_goal"] = True
+    elif pick is not None and (
+        tapped_now
+        or named is None
+        or same_goal_name(str(named), str(pick.get("name") or ""))
+    ):
+        if tapped_now:
+            for key in ("name", "target_amount", "ratio", "base_amount"):
+                arguments.pop(key, None)
+        arguments["goal_id"] = pick["goal_id"]
+        arguments["saved_previous_target"] = bool(pick.get("saved"))
+    arguments.pop("target_date", None)
+    deadline = _server_deadline(history, message, goal, arguments)
+    if deadline is not None:
+        arguments["target_date"] = deadline
+    if any(call.arguments.get(key) not in (None, False) for key in server_only):
+        logger.info("Replaced the goal the model named with the user's pick")
+    return ToolCall(name=call.name, arguments=arguments)
+
+
 def _with_confirmation(call: ToolCall, message_id: int) -> ToolCall:
     """Bind a confirmation to this turn's user message and its proposal.
 
@@ -281,6 +519,25 @@ def _cancelled_goal_plan(history: Sequence[ChatMessage], message: str) -> bool:
     return False
 
 
+def _merged_goal(goal: GoalSlots | None, values: dict) -> dict:
+    """A call's goal fields over the stored ones, unless it names another goal.
+
+    A call that only adds the deadline keeps the name and the amount already
+    collected; a call for another goal id or name starts over. One amount
+    source replaces the other.
+    """
+    stored = goal.model_dump(exclude_none=True) if goal is not None else {}
+    named = _goal_identity(values)
+    if named is not None and named != _goal_identity(stored):
+        stored = {}
+    if "target_amount" in values:
+        stored.pop("ratio", None)
+        stored.pop("base_amount", None)
+    if "ratio" in values:
+        stored.pop("target_amount", None)
+    return {**stored, **values}
+
+
 def _with_goal_slots(
     slots: BudgetSlots,
     outcomes: Sequence[ToolOutcome],
@@ -310,10 +567,30 @@ def _with_goal_slots(
         }
         # A call with none of them only asked which goal the user means.
         if values:
-            goal = GoalSlots.model_validate(values)
+            goal = GoalSlots.model_validate(_merged_goal(goal, values))
         data = outcome.data or {}
-        if goal is not None and data.get("reason_code") == "DEADLINE_NOT_AFTER_TODAY":
+        # The call carries no date only when no source gave one: the stored
+        # date was not the deadline, so it is not offered again later.
+        if goal is not None and (
+            data.get("reason_code") == "DEADLINE_NOT_AFTER_TODAY"
+            or outcome.arguments.get("target_date") is None
+        ):
             goal = goal.model_copy(update={"target_date": None})
+        return slots.model_copy(update={"goal": goal})
+    said = _message_deadline(history, message)
+    # A chip tapped in answer to the deadline question just asked, with no
+    # plan asked for yet: the server keeps its date for a later call (c).
+    asked = _latest_deadline_offer(history[-1:]) if history else set()
+    if said and asked & _answers(message):
+        kept = slots.goal.model_dump(exclude_none=True) if slots.goal else {}
+        goal = GoalSlots.model_validate({**kept, "target_date": said})
+        return slots.model_copy(update={"goal": goal})
+    # Any other deadline just given, ambiguous or typed, drops a different
+    # stored one: a typed date counts only in a plan turn, since it may name
+    # another goal, so the deadline is asked again rather than kept stale.
+    stored = slots.goal.target_date if slots.goal is not None else None
+    if said is not None and stored is not None and said != stored.isoformat():
+        goal = slots.goal.model_copy(update={"target_date": None})
         return slots.model_copy(update={"goal": goal})
     return slots
 
@@ -333,6 +610,13 @@ GOAL_PLAN_INTRO = (
 #: When a goal plan came back with neither a reason nor a choice.
 GOAL_PLAN_UNAVAILABLE = "Mình chưa lập được phương án lúc này, bạn thử lại nhé."
 
+#: The introduction of the goal chips.
+GOAL_CHOICE_INTRO = "Bạn chọn mục tiêu giúp mình nhé:"
+
+#: When there is no goal to offer: the user describes the new one. The
+#: deadline is asked with chips afterwards, the amount in words (ADR 0018).
+GOAL_DETAILS_QUESTION = "Bạn muốn để dành cho mục tiêu gì, và cần bao nhiêu tiền?"
+
 
 def _goal_plan_text(outcome: ToolOutcome) -> str:
     """The server's words for a goal plan: no figure the result lacks.
@@ -344,6 +628,8 @@ def _goal_plan_text(outcome: ToolOutcome) -> str:
     data = outcome.data or {}
     if data.get("reason"):
         return str(data["reason"])
+    if data.get("needs_goal"):
+        return GOAL_CHOICE_INTRO if data.get("questions") else GOAL_DETAILS_QUESTION
     if data.get("questions"):
         return GOAL_PLAN_INTRO
     return GOAL_PLAN_UNAVAILABLE
@@ -483,6 +769,7 @@ class ChatService:
         call = self._with_idempotency_key(call, turn_key)
         call = _with_confirmation(call, message_id)
         call = _with_chosen_wallet(call, history, message)
+        call = _with_chosen_goal(call, history, message, slots.goal)
         outcome = await self.registry.run(call)
         collected = await self._collect_slots(call, outcome)
         if not outcome.ok:

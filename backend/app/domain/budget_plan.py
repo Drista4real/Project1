@@ -446,6 +446,10 @@ class BudgetPlanRepository(Protocol):
         """The owner's saving goal, or None when it is not theirs."""
         ...
 
+    def goals_in_progress(self) -> list[dict]:
+        """The owner's goals in progress (id, name), the newest first."""
+        ...
+
     def confirm_goal_proposal(
         self,
         proposal_id: UUID,

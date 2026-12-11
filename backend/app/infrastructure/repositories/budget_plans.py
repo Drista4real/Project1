@@ -338,6 +338,19 @@ class SupabaseBudgetPlanRepository:
         )
         return result.data[0] if result.data else None
 
+    def goals_in_progress(self) -> list[dict]:
+        """The owner's goals in progress (id, name), the newest first."""
+        result = (
+            self.client.table("saving_goals")
+            .select("id, name")
+            .eq("user_id", self.user_id)
+            .eq("status", "in_progress")
+            .order("created_at", desc=True)
+            .order("id", desc=True)
+            .execute()
+        )
+        return list(result.data or [])
+
     # -- proposals -----------------------------------------------------------
 
     def finance_revision(self) -> int:

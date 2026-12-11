@@ -7,6 +7,7 @@ application layer needs, so the language model stays outside the domain.
 """
 
 import calendar
+import re
 from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
@@ -200,6 +201,30 @@ def wallet_answer(name: str, account_id: int) -> str:
     return f"Dùng ví {name} (mã ví {account_id})"
 
 
+#: The chip that starts a new goal instead of a stored one.
+GOAL_NEW = "Tạo mục tiêu mới"
+
+#: The same, when a goal in progress already has the name the user gave.
+GOAL_NEW_SAME_NAME = "Tạo mục tiêu mới cùng tên"
+
+#: The evidence of a goal chip in the user's message: the goal and, for the
+#: goal the current plan names, whether its savings were set aside.
+GOAL_TOKEN = re.compile(r"\(mã mục tiêu (\d+)(?:, (đã|chưa) để dành)?\)")
+
+
+def goal_answer(name: str, goal_id: int, saved: bool | None) -> str:
+    """What a goal chip sends back when the user taps it."""
+    if saved is None:
+        return f"Dùng mục tiêu {name[:60]} (mã mục tiêu {goal_id})"
+    state = "đã" if saved else "chưa"
+    return f"Tiếp tục mục tiêu {name[:60]} (mã mục tiêu {goal_id}, {state} để dành)"
+
+
+def same_goal_name(first: str, second: str) -> bool:
+    """Two goal names a user would call the same: case and spacing aside."""
+    return " ".join(first.split()).casefold() == " ".join(second.split()).casefold()
+
+
 def months_later(day: date, months: int) -> date:
     """The same day ``months`` calendar months on, or that month's last day."""
     index = day.month - 1 + months
@@ -215,6 +240,10 @@ def deadline_label(months: int, deadline: date) -> str:
 def deadline_answer(deadline: date) -> str:
     """What a deadline chip sends back: the date the model copies verbatim."""
     return f"Hạn {deadline:%d/%m/%Y} ({deadline.isoformat()})"
+
+
+#: A deadline chip's answer, case-folded, with the date it carries.
+DEADLINE_TOKEN = re.compile(r"hạn \d{2}/\d{2}/\d{4} \((\d{4}-\d{2}-\d{2})\)")
 
 
 def proposal_answer(label: str, proposal_id: str, option_id: str) -> str:

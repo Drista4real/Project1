@@ -34,12 +34,16 @@ from app.domain.budget_plan import (
     local_date,
 )
 from app.domain.chat import (
+    GOAL_NEW,
+    GOAL_NEW_SAME_NAME,
     MAX_QUESTION_OPTIONS,
     PlacesSearch,
     deadline_answer,
     deadline_label,
+    goal_answer,
     months_later,
     proposal_answer,
+    same_goal_name,
     wallet_answer,
 )
 from app.domain.transactions import TransactionError
@@ -109,11 +113,12 @@ _GOAL_PROPOSE_DESCRIPTION = (
     "Xem trước kế hoạch theo mục tiêu tiết kiệm: một kế hoạch mới từ ngày mai "
     "đến hết kế hoạch hiện tại, chi từ số tiền còn lại và để dành cho mục tiêu. "
     "Chỉ lưu một bản đề xuất để người dùng bấm xác nhận; không sửa kế hoạch hay "
-    "mục tiêu. Mục tiêu đã có: chỉ cần goal_id. Mục tiêu mới: name, target_date "
-    "(YYYY-MM-DD) và đúng một nguồn số tiền: target_amount người dùng đã gõ, "
-    "hoặc ratio cùng base_amount là con số người dùng đã nói, chép nguyên văn. "
-    "Không tự nghĩ ra số tiền. saved_previous_target=true chỉ khi người dùng "
-    "nói đã để dành khoản của kế hoạch hiện tại cho chính mục tiêu này."
+    "mục tiêu. Mục tiêu đã có: gọi không kèm name để công cụ đưa chip chọn mục "
+    "tiêu; máy chủ tự điền goal_id và saved_previous_target theo chip người "
+    "dùng bấm, đừng tự đặt. Mục tiêu mới: name, target_date (YYYY-MM-DD) và "
+    "đúng một nguồn số tiền: target_amount người dùng đã gõ, hoặc ratio cùng "
+    "base_amount là con số người dùng đã nói, chép nguyên văn. Không tự nghĩ "
+    "ra số tiền hay ngày."
 )
 
 _GOAL_CONFIRM_DESCRIPTION = (
@@ -563,6 +568,10 @@ def _propose_goal_plan_handler(client, user_id: str):
             ),
             today=lambda: local_date(moment),
         )
+        if arguments.goal_id is None:
+            choice = _goal_choice_for(service, repository, arguments)
+            if choice is not None:
+                return choice
         preview = service.create_proposal(
             source_revision=revision,
             goal_id=arguments.goal_id,
@@ -574,6 +583,110 @@ def _propose_goal_plan_handler(client, user_id: str):
         return goal_plan_payload(preview)
 
     return handler
+
+
+#: The question of the goal chips.
+GOAL_QUESTION = "Bạn muốn lập kế hoạch cho mục tiêu nào?"
+
+#: The question when a goal in progress already has the name the user gave.
+DUPLICATE_GOAL_QUESTION = (
+    "Bạn đã có mục tiêu cùng tên. Dùng mục tiêu có sẵn (giữ số tiền và hạn đã "
+    "lưu) hay tạo mục tiêu mới?"
+)
+
+#: How many goal chips a question offers; "Tạo mục tiêu mới" is the fifth.
+MAX_GOAL_CHIPS = MAX_QUESTION_OPTIONS - 1
+
+
+def _goal_choice_for(service, repository, arguments) -> dict | None:
+    """The goal chips a call without a goal id needs, or None to propose.
+
+    The current plan is checked first, so a user without one is told to
+    make a plan rather than asked to pick a goal. A call that names no goal
+    offers the goals in progress; a new goal named like one of them offers
+    that one or a new goal. After the user tapped "Tạo mục tiêu mới" no chip
+    is offered again (ADR 0018).
+    """
+    if arguments.new_goal and arguments.name is not None:
+        return None
+    plan = service.current_plan()
+    if arguments.name is None:
+        goals = [] if arguments.new_goal else repository.goals_in_progress()
+        return goal_choice(goals, plan)
+    same = [
+        goal
+        for goal in repository.goals_in_progress()
+        if same_goal_name(str(goal["name"]), arguments.name)
+    ]
+    return goal_choice(same, plan, duplicate=True) if same else None
+
+
+def goal_choice(goals: Sequence[dict], plan, *, duplicate: bool = False) -> dict:
+    """The owner's goals in progress as chips, read from the database.
+
+    The model never names a stored goal: each chip carries a goal the server
+    read, and the chat service passes its id on only when the user tapped it
+    (ADR 0018, as ADR 0014 for wallets). The goal the current plan names,
+    when that plan set money aside, offers two chips: the server states X,
+    the plan's savings target, and the tap says whether it was set aside.
+    Without a goal to offer the tool asks for the new goal instead.
+    """
+    if not goals:
+        return {"needs_goal": True, "goal_choices": [], "questions": []}
+    names = [" ".join(str(goal["name"]).split()).casefold() for goal in goals]
+    # The active goal first: it is the one a user most likely continues.
+    ordered = sorted(goals, key=lambda goal: goal["id"] != plan.goal_id)
+    options: list[dict] = []
+    offered: list[dict] = []
+    for goal in ordered:
+        name = str(goal["name"])
+        saves = goal["id"] == plan.goal_id and plan.savings_target > 0
+        choices = (True, False) if saves else (None,)
+        if len(options) + len(choices) > MAX_GOAL_CHIPS:
+            break
+        shared = names.count(" ".join(name.split()).casefold()) > 1
+        for saved in choices:
+            options.append(
+                {
+                    "label": _goal_label(goal, saved, plan, duplicate, shared),
+                    "amount": None,
+                    "exclusive": False,
+                    "answer": goal_answer(name, goal["id"], saved),
+                }
+            )
+            offered.append({"goal_id": goal["id"], "saved": saved, "name": name})
+    new = GOAL_NEW_SAME_NAME if duplicate else GOAL_NEW
+    options.append({"label": new, "amount": None, "exclusive": False, "answer": new})
+    offered.append({"new": True})
+    return {
+        "needs_goal": True,
+        "goal_choices": offered,
+        "questions": [
+            {
+                "question": DUPLICATE_GOAL_QUESTION if duplicate else GOAL_QUESTION,
+                "multi_select": False,
+                "options": options,
+            }
+        ],
+    }
+
+
+def _goal_label(
+    goal: dict, saved: bool | None, plan, duplicate: bool, shared: bool
+) -> str:
+    """A goal chip's label within the chat limit; its terms are never cut."""
+    name = str(goal["name"])
+    if saved is True:
+        return _chip_label(
+            f"Tiếp tục {name}", f", đã để dành {_vnd(plan.savings_target)}"
+        )
+    if saved is False:
+        return _chip_label(f"Tiếp tục {name}", ", chưa để dành")
+    prefix = "Dùng mục tiêu có sẵn" if duplicate else "Dùng mục tiêu"
+    # Two goals with one name are told apart by their id, as wallets are.
+    return _chip_label(
+        f"{prefix} {name}", f" (mã mục tiêu {goal['id']})" if shared else ""
+    )
 
 
 def goal_plan_caption(preview) -> str:
