@@ -147,3 +147,325 @@ class TestDeadlineChips:
                 ]
             }
         )
+
+
+# -- goal slots -------------------------------------------------------------------
+
+
+class _Model:
+    """A scripted model: each turn's choice in order; its explanations apart.
+
+    A turn that offers tools takes the next scripted reply; an explanation,
+    asked without tools, is recorded and answered with a fixed sentence.
+    """
+
+    def __init__(self, replies) -> None:
+        self.replies = list(replies)
+        self.calls: list[dict] = []
+        self.explained: list[str] = []
+        self.is_mock = False
+
+    async def complete(self, *, system_prompt, user_input, slots, tools, history):
+        if not tools:
+            self.explained.append(user_input)
+            return "Đã xong.", ()
+        self.calls.append({"user_input": user_input, "slots": slots})
+        return self.replies.pop(0) if self.replies else ("Mình đã ghi nhận.", ())
+
+
+def _chat(monkeypatch, replies, repository=None, chat=None):
+    """A chat service on the real registry, bound to the goal plan fakes."""
+    from test_chat import FakeRepository
+    from test_goal_plan_tools import _tools
+
+    from app.application.chat import ChatService
+
+    chat = chat or FakeRepository()
+    model = _Model(replies)
+    service = ChatService(
+        repository=chat,
+        registry=_tools(monkeypatch, repository),
+        model=model,
+        system_prompt="system",
+    )
+    return service, chat, model
+
+
+def _propose(**arguments) -> ToolCall:
+    request = {
+        "name": "Đi Huế",
+        "target_amount": "10000000",
+        "target_date": "2027-03-31",
+    }
+    request.update(arguments)
+    return ToolCall(
+        name="propose_goal_plan",
+        arguments={key: value for key, value in request.items() if value is not None},
+    )
+
+
+def _goal(chat) -> dict | None:
+    goal = chat.sessions[1].slots.goal
+    return goal.model_dump(mode="json", exclude_none=True) if goal else None
+
+
+class TestGoalSlots:
+    @pytest.mark.asyncio
+    async def test_a_typed_amount_is_kept_as_the_server_validated_it(
+        self, monkeypatch
+    ):
+        service, chat, _ = _chat(monkeypatch, [("", (_propose(),))])
+
+        await service.run_turn(session_id=1, user_input="Đi Huế 10 triệu, 31/03/2027")
+
+        assert _goal(chat) == {
+            "name": "Đi Huế",
+            "target_amount": "10000000",
+            "target_date": "2027-03-31",
+        }
+
+    @pytest.mark.asyncio
+    async def test_a_ratio_is_kept_as_its_two_figures_not_their_product(
+        self, monkeypatch
+    ):
+        call = _propose(target_amount=None, ratio=0.5, base_amount="20000000")
+        service, chat, _ = _chat(monkeypatch, [("", (call,))])
+
+        await service.run_turn(session_id=1, user_input="một nửa của 20 triệu")
+
+        assert _goal(chat) == {
+            "name": "Đi Huế",
+            "ratio": 0.5,
+            "base_amount": "20000000",
+            "target_date": "2027-03-31",
+        }
+
+    @pytest.mark.asyncio
+    async def test_the_saved_flag_is_never_a_slot(self, monkeypatch):
+        from test_goal_plan_proposal import _plan
+        from test_goal_plan_tools import _ToolRepository
+
+        call = ToolCall(
+            name="propose_goal_plan",
+            arguments={"goal_id": 7, "saved_previous_target": True},
+        )
+        repository = _ToolRepository(plans=[_plan(goal_id=7)])
+        service, chat, _ = _chat(monkeypatch, [("", (call,))], repository)
+
+        await service.run_turn(session_id=1, user_input="Tiếp tục")
+
+        assert "saved_previous_target" not in (_goal(chat) or {})
+
+    @pytest.mark.asyncio
+    async def test_a_deadline_the_engine_refused_is_asked_again(self, monkeypatch):
+        service, chat, _ = _chat(
+            monkeypatch, [("", (_propose(target_date="2026-12-10"),))]
+        )
+
+        turn = await service.run_turn(session_id=1, user_input="hạn hôm nay")
+
+        assert turn.tool_calls[0].data["reason_code"] == "DEADLINE_NOT_AFTER_TODAY"
+        assert _goal(chat) == {"name": "Đi Huế", "target_amount": "10000000"}
+
+    @pytest.mark.asyncio
+    async def test_without_a_current_plan_the_goal_is_kept_for_later(
+        self, monkeypatch
+    ):
+        from test_goal_plan_tools import _ToolRepository
+
+        service, chat, _ = _chat(
+            monkeypatch, [("", (_propose(),))], _ToolRepository(plans=[])
+        )
+
+        turn = await service.run_turn(session_id=1, user_input="Đi Huế")
+
+        assert not turn.tool_calls[0].ok
+        assert "lập kế hoạch chi tiêu trước" in turn.reply
+        assert _goal(chat)["name"] == "Đi Huế"
+
+    @pytest.mark.asyncio
+    async def test_a_confirmed_goal_plan_ends_the_goal(self, monkeypatch):
+        from test_goal_plan_tools import _confirm
+
+        service, chat, _ = _chat(
+            monkeypatch, [("", (_propose(),)), ("", (_confirm(),))]
+        )
+        await service.run_turn(session_id=1, user_input="Đi Huế")
+
+        await service.run_turn(session_id=1, user_input="Áp dụng")
+
+        assert chat.sessions[1].slots.goal is None
+
+    @pytest.mark.asyncio
+    async def test_a_refused_confirmation_keeps_the_goal(self, monkeypatch):
+        from test_goal_plan_tools import _confirm, _ToolRepository
+
+        from app.domain.transactions import TransactionError
+
+        repository = _ToolRepository()
+        repository.error = TransactionError(409, "Kế hoạch đã thay đổi.")
+        service, chat, _ = _chat(
+            monkeypatch, [("", (_propose(),)), ("", (_confirm(),))], repository
+        )
+        await service.run_turn(session_id=1, user_input="Đi Huế")
+
+        await service.run_turn(session_id=1, user_input="Áp dụng")
+
+        assert _goal(chat)["name"] == "Đi Huế"
+
+    @pytest.mark.asyncio
+    async def test_tapping_hoan_lai_drops_the_goal_and_writes_nothing(
+        self, monkeypatch
+    ):
+        from test_goal_plan_tools import _ToolRepository
+
+        repository = _ToolRepository()
+        # The model answers the tap in words: postponing calls no tool.
+        service, chat, _ = _chat(
+            monkeypatch,
+            [("", (_propose(),)), ("Được, mình chưa áp dụng.", ())],
+            repository,
+        )
+        await service.run_turn(session_id=1, user_input="Đi Huế")
+        cancel = service_cancel_answer(chat)
+
+        await service.run_turn(session_id=1, user_input=f"Trả lời:\n1. {cancel}")
+
+        assert chat.sessions[1].slots.goal is None
+        assert repository.confirmations == []
+
+    @pytest.mark.asyncio
+    async def test_another_answer_keeps_the_goal(self, monkeypatch):
+        service, chat, _ = _chat(
+            monkeypatch, [("", (_propose(),)), ("Bạn cần gì thêm?", ())]
+        )
+        await service.run_turn(session_id=1, user_input="Đi Huế")
+
+        await service.run_turn(session_id=1, user_input="Cho mình nghĩ thêm")
+
+        assert _goal(chat)["name"] == "Đi Huế"
+
+    @pytest.mark.asyncio
+    async def test_after_a_restart_the_model_reads_the_goal_again(self, monkeypatch):
+        from app.application.chat import ChatService
+
+        service, chat, _ = _chat(monkeypatch, [("", (_propose(),))])
+        await service.run_turn(session_id=1, user_input="Đi Huế")
+
+        # A new process: a new service and model over the stored session.
+        model = _Model([("Bạn muốn áp dụng không?", ())])
+        restarted = ChatService(
+            repository=chat,
+            registry=service.registry,
+            model=model,
+            system_prompt="system",
+        )
+        await restarted.run_turn(session_id=1, user_input="Tiếp tục nhé")
+
+        assert model.calls[0]["slots"].goal.name == "Đi Huế"
+        assert _goal(chat)["name"] == "Đi Huế"
+
+    @pytest.mark.asyncio
+    async def test_a_plan_s_inputs_never_touch_the_goal(self, monkeypatch):
+        from test_chat import FakeRepository
+
+        from app.domain.chat import BudgetSlots, ChatSession, GoalSlots
+
+        chat = FakeRepository()
+        chat.sessions[1] = ChatSession(
+            id=1,
+            title="t",
+            slots=BudgetSlots(goal=GoalSlots(name="Đi Huế")),
+        )
+        create = ToolCall(
+            name="create_budget_plan",
+            arguments={"total_income": "8000000", "duration_days": 30},
+        )
+        service, chat, _ = _chat(monkeypatch, [("", (create,))], chat=chat)
+        monkeypatch.setattr(
+            service.registry, "run", _ok("create_budget_plan", {"plan_id": 1})
+        )
+
+        await service.run_turn(session_id=1, user_input="lập kế hoạch")
+
+        assert _goal(chat) == {"name": "Đi Huế"}
+
+
+def service_cancel_answer(chat) -> str:
+    """The answer of the "Hoãn lại" chip the server stored with its offer."""
+    (offer,) = [
+        item for item in chat.stored_messages if item.tool_name == "propose_goal_plan"
+    ]
+    (cancel,) = [
+        chip for chip in offer.tool_result["chips"] if chip["action"] == "CANCEL"
+    ]
+    return cancel["answer"]
+
+
+def _ok(name: str, data: dict):
+    from app.domain.chat import ToolOutcome
+
+    async def run(call):
+        return ToolOutcome(name=name, ok=True, data=data, arguments=call.arguments)
+
+    return run
+
+
+class TestStoredSlotsAreReadKeyByKey:
+    def test_a_broken_goal_keeps_the_plan_s_inputs(self):
+        from app.infrastructure.repositories.chat import _slots_from_record
+
+        slots = _slots_from_record(
+            {
+                "budget_slots": {
+                    "total_income": "8000000",
+                    "duration_days": 30,
+                    "goal": {"name": "", "target_amount": "-1"},
+                }
+            }
+        )
+
+        assert slots.total_income == 8000000
+        assert slots.duration_days == 30
+        assert slots.goal is None
+
+    def test_an_unknown_or_broken_key_drops_only_itself(self):
+        from app.infrastructure.repositories.chat import _slots_from_record
+
+        slots = _slots_from_record(
+            {
+                "budget_slots": {
+                    "savings_target": "2000000",
+                    "duration_days": 0,
+                    "surprise": 1,
+                    "goal": {"name": "Đi Huế", "target_date": "2027-03-31"},
+                }
+            }
+        )
+
+        assert slots.savings_target == 2000000
+        assert slots.duration_days is None
+        assert slots.goal.name == "Đi Huế"
+        assert slots.goal.target_date == date(2027, 3, 31)
+
+    def test_a_readable_payload_is_read_whole(self):
+        from app.infrastructure.repositories.chat import _slots_from_record
+
+        payload = {"total_income": "8000000", "goal": {"goal_id": 7}}
+
+        assert _slots_from_record({"budget_slots": payload}).to_payload() == {
+            "total_income": "8000000",
+            "goal": {"goal_id": 7},
+        }
+
+    def test_the_model_sees_the_goal_in_the_slot_region(self):
+        from app.domain.chat import BudgetSlots, GoalSlots
+        from app.infrastructure.ai.chat.gemini_chat import build_prompt
+
+        prompt = build_prompt(
+            user_input="tiếp",
+            slots=BudgetSlots(goal=GoalSlots(name="Đi Huế")),
+            history=(),
+        )
+
+        assert '"goal": {"name": "Đi Huế"}' in prompt

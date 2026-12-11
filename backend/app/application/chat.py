@@ -20,6 +20,7 @@ from app.domain.budget_plan import BudgetPlanCreateInput, GroupRatios
 from app.domain.chat import (
     CHOICE_TOOLS,
     CONFIRM_TOOLS,
+    GOAL_SLOTS,
     WALLET_TOOLS,
     BudgetSlots,
     ChatError,
@@ -29,6 +30,7 @@ from app.domain.chat import (
     ChatRepository,
     ChatSession,
     ChatTurn,
+    GoalSlots,
     LanguageModel,
     PlaceSuggestion,
     ToolCall,
@@ -261,6 +263,61 @@ def _with_confirmation(call: ToolCall, message_id: int) -> ToolCall:
     return ToolCall(name=call.name, arguments=arguments)
 
 
+def _cancelled_goal_plan(history: Sequence[ChatMessage], message: str) -> bool:
+    """Whether the user tapped "Hoãn lại" on the latest goal plan offered."""
+    for item in reversed(history):
+        result = item.tool_result
+        if item.tool_name != "propose_goal_plan" or not isinstance(result, dict):
+            continue
+        chips = result.get("chips")
+        if not isinstance(chips, list) or not chips:
+            continue
+        cancels = {
+            str(chip.get("answer") or "").casefold()
+            for chip in chips
+            if isinstance(chip, dict) and chip.get("action") == "CANCEL"
+        }
+        return bool(cancels & _answers(message))
+    return False
+
+
+def _with_goal_slots(
+    slots: BudgetSlots,
+    outcomes: Sequence[ToolOutcome],
+    history: Sequence[ChatMessage],
+    message: str,
+) -> BudgetSlots:
+    """Keep the goal the server validated, and drop it once it is settled.
+
+    The slots come from ``propose_goal_plan``'s validated arguments, never
+    from the model's words (ADR 0018). A confirmed goal plan or a tap on
+    "Hoãn lại" ends the goal; a deadline the engine refused is asked again.
+    A refusal such as "no current plan" keeps them, so the goal resumes once
+    the user has a plan.
+    """
+    if _cancelled_goal_plan(history, message):
+        return slots.model_copy(update={"goal": None})
+    for outcome in outcomes:
+        if outcome.name == "confirm_goal_plan" and outcome.ok:
+            return slots.model_copy(update={"goal": None})
+        if outcome.name != "propose_goal_plan":
+            continue
+        goal = slots.goal
+        values = {
+            name: outcome.arguments[name]
+            for name in GOAL_SLOTS
+            if outcome.arguments.get(name) is not None
+        }
+        # A call with none of them only asked which goal the user means.
+        if values:
+            goal = GoalSlots.model_validate(values)
+        data = outcome.data or {}
+        if goal is not None and data.get("reason_code") == "DEADLINE_NOT_AFTER_TODAY":
+            goal = goal.model_copy(update={"target_date": None})
+        return slots.model_copy(update={"goal": goal})
+    return slots
+
+
 #: The introduction of a batch of questions.
 BATCH_INTRO = "Mình cần bạn trả lời mấy câu sau:"
 
@@ -338,7 +395,7 @@ class ChatService:
             message_id=user_message.id,
         )
 
-        slots = slots.merge(collected)
+        slots = _with_goal_slots(slots.merge(collected), outcomes, history, message)
         options = _question_options(outcomes)
         questions = _question_questions(outcomes)
         self.repository.save_slots(session_id, slots)

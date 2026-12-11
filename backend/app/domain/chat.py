@@ -67,6 +67,32 @@ class ChatUnavailable(ChatError):
         super().__init__(status, message, code=code)
 
 
+class GoalSlots(BaseModel):
+    """The goal the last goal plan call carried, as the server validated it.
+
+    Only the server writes these, from the arguments of ``propose_goal_plan``
+    (ADR 0018): the model never reports a slot. The fields are those of the
+    tool, so the next call can send them back unchanged.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    goal_id: int | None = Field(default=None, gt=0)
+    name: str | None = Field(default=None, min_length=1, max_length=500)
+    target_amount: Decimal | None = Field(
+        default=None, gt=0, max_digits=15, decimal_places=2
+    )
+    ratio: float | None = Field(default=None, gt=0, le=1)
+    base_amount: Decimal | None = Field(
+        default=None, gt=0, max_digits=15, decimal_places=2
+    )
+    target_date: date | None = None
+
+
+#: The arguments of ``propose_goal_plan`` kept as goal slots.
+GOAL_SLOTS: tuple[str, ...] = tuple(GoalSlots.model_fields)
+
+
 class BudgetSlots(BaseModel):
     """The plan inputs collected so far, stored server-side.
 
@@ -91,6 +117,8 @@ class BudgetSlots(BaseModel):
         default=None, ge=0, max_digits=15, decimal_places=2
     )
     group_ratios: dict[str, int] | None = None
+    #: The goal flow's slots, apart from the plan's (ADR 0018).
+    goal: GoalSlots | None = None
 
     @model_validator(mode="after")
     def validate_ratios(self):
