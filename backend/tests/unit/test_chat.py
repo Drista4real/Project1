@@ -11,8 +11,10 @@ from app.application.chat import (
 )
 from app.application.chat_tools import (
     AskUserQuestionArgs,
+    ConfirmGoalPlanArgs,
     ConfirmRebalanceArgs,
     CreateBudgetPlanArgs,
+    ProposeGoalPlanArgs,
     ProposeRebalanceArgs,
     SearchNearbySimilarPlacesArgs,
     SimulatePurchaseImpactArgs,
@@ -182,6 +184,14 @@ def _registry(handler_calls: list[dict]) -> ToolRegistry:
         handler_calls.append({"name": "sum_amounts", "args": arguments})
         return {"total": str(sum(arguments.amounts, Decimal("0")))}
 
+    async def goal_handler(arguments):
+        handler_calls.append({"name": "propose_goal_plan", "args": arguments})
+        return {"level": "FITS"}
+
+    async def goal_confirm_handler(arguments):
+        handler_calls.append({"name": "confirm_goal_plan", "args": arguments})
+        return {"plan_id": 43}
+
     return ToolRegistry(
         (
             ToolHandler(
@@ -246,6 +256,24 @@ def _registry(handler_calls: list[dict]) -> ToolRegistry:
                     input_model=SumAmountsArgs,
                 ),
                 handler=sum_handler,
+            ),
+            ToolHandler(
+                spec=ToolSpec(
+                    name="propose_goal_plan",
+                    description="Preview a goal plan",
+                    writes=False,
+                    input_model=ProposeGoalPlanArgs,
+                ),
+                handler=goal_handler,
+            ),
+            ToolHandler(
+                spec=ToolSpec(
+                    name="confirm_goal_plan",
+                    description="Apply a goal plan",
+                    writes=True,
+                    input_model=ConfirmGoalPlanArgs,
+                ),
+                handler=goal_confirm_handler,
             ),
         )
     )
@@ -377,6 +405,8 @@ class TestToolRegistry:
             "confirm_and_rebalance_budget",
             "ask_user_question",
             "sum_amounts",
+            "propose_goal_plan",
+            "confirm_goal_plan",
         }
 
     def test_declarations_do_not_leak_schema_noise(self):

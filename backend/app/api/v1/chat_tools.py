@@ -13,8 +13,10 @@ from uuid import UUID
 from app.application.chat import ChatService
 from app.application.chat_tools import (
     AskUserQuestionArgs,
+    ConfirmGoalPlanArgs,
     ConfirmRebalanceArgs,
     CreateBudgetPlanArgs,
+    ProposeGoalPlanArgs,
     ProposeRebalanceArgs,
     QuestionOptionArgs,
     SearchNearbySimilarPlacesArgs,
@@ -23,6 +25,7 @@ from app.application.chat_tools import (
     ToolHandler,
     ToolRegistry,
     ToolSpec,
+    ratio_amount,
 )
 from app.domain.budget_plan import (
     BudgetPlanCreateInput,
@@ -96,6 +99,24 @@ _ASK_DESCRIPTION = (
 _SUM_DESCRIPTION = (
     "Cộng tổng các khoản tiền người dùng đã chọn. Dùng khi cần tổng chi phí "
     "cố định hoặc tổng một nhóm khoản chi. Không tự cộng trong đầu."
+)
+
+_GOAL_PROPOSE_DESCRIPTION = (
+    "Xem trước kế hoạch theo mục tiêu tiết kiệm: một kế hoạch mới từ ngày mai "
+    "đến hết kế hoạch hiện tại, chi từ số tiền còn lại và để dành cho mục tiêu. "
+    "Chỉ lưu một bản đề xuất để người dùng bấm xác nhận; không sửa kế hoạch hay "
+    "mục tiêu. Mục tiêu đã có: chỉ cần goal_id. Mục tiêu mới: name, target_date "
+    "(YYYY-MM-DD) và đúng một nguồn số tiền: target_amount người dùng đã gõ, "
+    "hoặc ratio cùng base_amount là con số người dùng đã nói, chép nguyên văn. "
+    "Không tự nghĩ ra số tiền. saved_previous_target=true chỉ khi người dùng "
+    "nói đã để dành khoản của kế hoạch hiện tại cho chính mục tiêu này."
+)
+
+_GOAL_CONFIRM_DESCRIPTION = (
+    "Áp dụng một kế hoạch mục tiêu đã lưu của propose_goal_plan. Chỉ gọi khi "
+    "tin nhắn mới nhất của người dùng là lựa chọn họ vừa bấm trên chip áp dụng "
+    "(có \"mã đề xuất <proposal_id>/<option_id>\"); chép đúng proposal_id và "
+    "option_id từ đó."
 )
 
 
@@ -512,6 +533,181 @@ CONFIRM_NEEDS_A_TAP = "Hãy bấm lựa chọn của đề xuất để xác nh�
 PROPOSAL_QUESTION = "Bạn muốn làm gì với phương án này?"
 
 
+def _propose_goal_plan_handler(client, user_id: str):
+    """Bind the goal plan tool to the service that reads its inputs (ADR 0018).
+
+    It writes only the proposal row. Every figure the assistant may quote is
+    in the result: the engine's review as it was stored, R, and the goal as
+    the server read it or multiplied it.
+    """
+
+    async def handler(arguments: ProposeGoalPlanArgs) -> dict:
+        from app.application.goal_plan import GoalPlanService
+        from app.infrastructure.repositories.plan_balance import (
+            SupabasePlanBalanceSource,
+        )
+
+        # The revision is read before any input, as for propose_rebalance.
+        revision = SupabaseBudgetPlanRepository(client, user_id).finance_revision()
+        # One moment for the plan, its allocation, E and the proposal's day.
+        moment = current_moment()
+        repository = SupabaseBudgetPlanRepository(client, user_id, clock=lambda: moment)
+        service = GoalPlanService(
+            repository,
+            spending_source=SupabasePlanBalanceSource(
+                client, user_id, clock=lambda: moment
+            ),
+            today=lambda: local_date(moment),
+        )
+        preview = service.create_proposal(
+            source_revision=revision,
+            goal_id=arguments.goal_id,
+            name=arguments.name,
+            target_amount=arguments.amount,
+            target_date=arguments.deadline,
+            saved_previous_target=arguments.saved_previous_target,
+        )
+        return goal_plan_payload(preview)
+
+    return handler
+
+
+def goal_plan_caption(preview) -> str:
+    """The terms a goal plan's apply chip approves, written by the server.
+
+    As ``proposal_caption``: the names are shortened, never the terms, so
+    the longest amounts still fit the 500 characters a question holds.
+    """
+    review, goal = preview.review, preview.goal
+    parts = []
+    if preview.floor_shortfall is not None:
+        parts.append(
+            f"Phương án này dưới sàn sống, thiếu {_vnd(preview.floor_shortfall)}."
+        )
+    target = (
+        f"Mục tiêu {goal.name[:60]} {_vnd(goal.target_amount)} "
+        f"trước {goal.target_date:%d/%m/%Y}"
+    )
+    if preview.replaced_goal_name:
+        target += f", thay mục tiêu {preview.replaced_goal_name[:30]}"
+    parts.append(target + ".")
+    if goal.saved_amount is not None:
+        parts.append(f"Ghi nhận đã để dành {_vnd(goal.saved_amount)}.")
+    parts.append(
+        f"Từ {review.start_date:%d/%m/%Y}, {review.duration_days} ngày: để dành "
+        f"{_vnd(review.savings_target)}, hạn mức ngày "
+        f"{_vnd(preview.daily_allowance_before)} → {_vnd(review.daily_allowance)}."
+    )
+    parts.append(PROPOSAL_QUESTION)
+    return " ".join(parts)
+
+
+def goal_plan_payload(preview) -> dict:
+    """Render a goal plan preview as the tool result.
+
+    Money travels as strings. A goal plan that is not applicable or is
+    infeasible has no proposal and no chip: its reason is the answer.
+    """
+    from app.application.goal_plan import goal_plan_options
+    from app.domain.goal_plan import REASON_MESSAGES
+
+    review, goal, stored = preview.review, preview.goal, preview.stored
+    reason = review.not_applicable_reason or review.infeasible_reason
+    live = stored is not None and stored.status == "ACTIVE"
+    chips = (
+        [
+            {
+                "proposal_id": str(stored.id),
+                "option_id": option["option_id"],
+                "action": option["action"],
+                "label": option["label"],
+                # Only an apply chip is evidence; postponing applies nothing.
+                "answer": (
+                    proposal_answer(
+                        option["label"], str(stored.id), option["option_id"]
+                    )
+                    if option["action"] == "APPLY"
+                    else option["label"]
+                ),
+            }
+            for option in goal_plan_options(preview)
+        ]
+        if live
+        else []
+    )
+    return {
+        "level": review.level,
+        "reason_code": reason,
+        "reason": REASON_MESSAGES[reason] if reason else None,
+        "plan_id": preview.plan.id,
+        "plan_version": preview.plan.plan_version,
+        "goal": {
+            "goal_id": goal.goal_id,
+            "name": goal.name,
+            "target_amount": str(goal.target_amount),
+            "current_amount": str(goal.current_amount),
+            "target_date": goal.target_date.isoformat(),
+            "saved_amount": (
+                str(goal.saved_amount) if goal.saved_amount is not None else None
+            ),
+        },
+        "replaced_goal_name": preview.replaced_goal_name,
+        "remaining_balance": str(preview.remaining_balance),
+        "daily_allowance_before": str(preview.daily_allowance_before),
+        "floor_shortfall": (
+            str(preview.floor_shortfall)
+            if preview.floor_shortfall is not None
+            else None
+        ),
+        # The engine's result, exactly as the proposal stores it.
+        "review": review.model_dump(mode="json"),
+        "proposal_id": str(stored.id) if stored is not None else None,
+        "proposal_status": stored.status if stored is not None else None,
+        "expires_at": stored.expires_at.isoformat() if stored is not None else None,
+        "chips": chips,
+        "questions": (
+            [
+                {
+                    "question": goal_plan_caption(preview),
+                    "multi_select": False,
+                    "options": [
+                        {
+                            "label": chip["label"],
+                            "amount": None,
+                            "exclusive": False,
+                            "answer": chip["answer"],
+                        }
+                        for chip in chips
+                    ],
+                }
+            ]
+            if chips
+            else []
+        ),
+    }
+
+
+def _confirm_goal_plan_handler(client, user_id: str):
+    """Bind the goal confirm tool to the RPC that applies a stored goal plan.
+
+    Nothing is read or computed here: the database checks the tap, the
+    goal, the plan and the revision, recomputes the review and writes the
+    plan, the goal and the event (ADR 0018). Its receipt is the result.
+    """
+
+    async def handler(arguments: ConfirmGoalPlanArgs) -> dict:
+        if arguments.confirmation_message_id is None:
+            raise TransactionError(422, CONFIRM_NEEDS_A_TAP)
+        return SupabaseBudgetPlanRepository(client, user_id).confirm_goal_proposal(
+            UUID(arguments.proposal_id),
+            arguments.option_id,
+            arguments.confirmation_message_id,
+            _required_uuid(arguments.idempotency_key),
+        )
+
+    return handler
+
+
 def _search_places_handler(places: PlacesSearch):
     """Bind the places tool to the configured place source."""
 
@@ -562,10 +758,7 @@ def _option_amount(option: QuestionOptionArgs) -> str | None:
     """
     if option.ratio is None or option.base_amount is None:
         return None
-    amount = (option.base_amount * Decimal(str(option.ratio))).quantize(
-        Decimal("0.01")
-    )
-    return str(amount)
+    return str(ratio_amount(option.base_amount, option.ratio))
 
 
 def _ask_user_question_handler():
@@ -689,6 +882,24 @@ def build_tool_registry(
                 input_model=SumAmountsArgs,
             ),
             handler=_sum_amounts_handler(),
+        ),
+        ToolHandler(
+            spec=ToolSpec(
+                name="propose_goal_plan",
+                description=_GOAL_PROPOSE_DESCRIPTION,
+                writes=False,
+                input_model=ProposeGoalPlanArgs,
+            ),
+            handler=_propose_goal_plan_handler(client, user_id),
+        ),
+        ToolHandler(
+            spec=ToolSpec(
+                name="confirm_goal_plan",
+                description=_GOAL_CONFIRM_DESCRIPTION,
+                writes=True,
+                input_model=ConfirmGoalPlanArgs,
+            ),
+            handler=_confirm_goal_plan_handler(client, user_id),
         ),
     )
     return ToolRegistry(handlers)

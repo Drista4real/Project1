@@ -92,8 +92,10 @@ def client(monkeypatch):
     from app.application.chat import ChatService
     from app.application.chat_tools import (
         AskUserQuestionArgs,
+        ConfirmGoalPlanArgs,
         ConfirmRebalanceArgs,
         CreateBudgetPlanArgs,
+        ProposeGoalPlanArgs,
         ProposeRebalanceArgs,
         SearchNearbySimilarPlacesArgs,
         SimulatePurchaseImpactArgs,
@@ -173,6 +175,24 @@ def client(monkeypatch):
                     description="Add up the amounts the user picked",
                     writes=False,
                     input_model=SumAmountsArgs,
+                ),
+                handler=noop,
+            ),
+            ToolHandler(
+                spec=ToolSpec(
+                    name="propose_goal_plan",
+                    description="Preview a goal plan",
+                    writes=False,
+                    input_model=ProposeGoalPlanArgs,
+                ),
+                handler=noop,
+            ),
+            ToolHandler(
+                spec=ToolSpec(
+                    name="confirm_goal_plan",
+                    description="Apply a goal plan",
+                    writes=True,
+                    input_model=ConfirmGoalPlanArgs,
                 ),
                 handler=noop,
             ),

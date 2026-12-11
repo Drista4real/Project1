@@ -19,7 +19,7 @@ from app.application.chat_tools import ToolRegistry
 from app.domain.budget_plan import BudgetPlanCreateInput, GroupRatios
 from app.domain.chat import (
     CHOICE_TOOLS,
-    CONFIRM_TOOL,
+    CONFIRM_TOOLS,
     WALLET_TOOLS,
     BudgetSlots,
     ChatError,
@@ -248,7 +248,7 @@ def _with_confirmation(call: ToolCall, message_id: int) -> ToolCall:
     key comes from the proposal, not from the message (B2), so tapping the
     same chip again in a new message replays the receipt.
     """
-    if call.name != CONFIRM_TOOL:
+    if call.name not in CONFIRM_TOOLS:
         return call
     arguments = dict(call.arguments)
     arguments["confirmation_message_id"] = message_id

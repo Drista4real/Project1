@@ -154,15 +154,15 @@ MAX_QUESTIONS_PER_BATCH = 5
 QUESTION_TOOL = "ask_user_question"
 
 #: The tools whose result may carry chips: the question tool, and the
-#: proposal tool, which offers the owner's wallets (ADR 0014) and the options
-#: of a stored proposal (ADR 0015).
-CHOICE_TOOLS = frozenset({QUESTION_TOOL, "propose_rebalance"})
+#: proposal tools, which offer the owner's wallets (ADR 0014) and the options
+#: of a stored proposal (ADR 0015, ADR 0018).
+CHOICE_TOOLS = frozenset({QUESTION_TOOL, "propose_rebalance", "propose_goal_plan"})
 
 #: The budget tools whose account_id must be a wallet the user picked.
 WALLET_TOOLS = frozenset({"propose_rebalance"})
 
-#: The tool that applies a stored proposal the user tapped.
-CONFIRM_TOOL = "confirm_and_rebalance_budget"
+#: The tools that apply a stored proposal the user tapped.
+CONFIRM_TOOLS = frozenset({"confirm_and_rebalance_budget", "confirm_goal_plan"})
 
 
 def wallet_answer(name: str, account_id: int) -> str:

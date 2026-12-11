@@ -18,6 +18,7 @@ The registry enforces the rules of `docs/DYNAMIC_BUDGET_SPEC.md` section 10:
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
@@ -48,13 +49,15 @@ TOOL_NAMES: tuple[str, ...] = (
     "confirm_and_rebalance_budget",
     "ask_user_question",
     "sum_amounts",
+    "propose_goal_plan",
+    "confirm_goal_plan",
 )
 
 #: Tools that write finance data. Only these need an idempotency key.
-#: propose_rebalance writes no finance data: its one proposal row is not
-#: finance data and carries a key the server generates for it.
+#: propose_rebalance and propose_goal_plan write no finance data: their one
+#: proposal row is not finance data and carries a key the server generates.
 WRITING_TOOLS: frozenset[str] = frozenset(
-    {"create_budget_plan", "confirm_and_rebalance_budget"}
+    {"create_budget_plan", "confirm_and_rebalance_budget", "confirm_goal_plan"}
 )
 
 
@@ -142,6 +145,97 @@ class ConfirmRebalanceArgs(BaseModel):
         """A proposal id is a UUID the tool result gave."""
         UUID(value)
         return value
+
+
+class ConfirmGoalPlanArgs(ConfirmRebalanceArgs):
+    """Arguments for `confirm_goal_plan` (ADR 0018).
+
+    The same as the purchase's: a stored proposal and the option tapped.
+    The database reads the goal, R and the plan and recomputes the review.
+    """
+
+
+def ratio_amount(base_amount: Decimal, ratio: float) -> Decimal:
+    """``ratio × base_amount`` to the cent: the server's figure (ADR 0010)."""
+    return (base_amount * Decimal(str(ratio))).quantize(Decimal("0.01"))
+
+
+class ProposeGoalPlanArgs(BaseModel):
+    """Arguments for `propose_goal_plan` (ADR 0018).
+
+    No plan, R or figure of the plan: the server reads the current plan. A
+    stored goal is named by its id; the server reads its name, amounts and
+    date. A new goal's amount has one source: the amount the user typed, or
+    a ratio of a figure the user gave, which the server multiplies.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    goal_id: int | None = Field(default=None, gt=0)
+    name: str | None = Field(default=None, min_length=1, max_length=500)
+    target_amount: Decimal | None = Field(
+        default=None, gt=0, max_digits=15, decimal_places=2
+    )
+    ratio: float | None = Field(default=None, gt=0, le=1)
+    base_amount: Decimal | None = Field(
+        default=None, gt=0, max_digits=15, decimal_places=2
+    )
+    #: YYYY-MM-DD; a string, since the Gemini dialect has no date format.
+    target_date: str | None = Field(default=None, min_length=10, max_length=10)
+    #: The user said they set aside the current plan's savings for this goal.
+    saved_previous_target: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str | None) -> str | None:
+        """A name the user cannot read is no name."""
+        if value is None:
+            return None
+        if not value.strip():
+            raise ValueError("A goal name cannot be blank")
+        return value.strip()
+
+    @field_validator("target_date")
+    @classmethod
+    def validate_target_date(cls, value: str | None) -> str | None:
+        """A calendar date written YYYY-MM-DD."""
+        if value is not None and (
+            len(value) != 10 or value[4] != "-" or value[7] != "-"
+        ):
+            raise ValueError("target_date must be YYYY-MM-DD")
+        if value is not None:
+            date.fromisoformat(value)
+        return value
+
+    @model_validator(mode="after")
+    def validate_amount_source(self):
+        """At most one amount source, and exactly one for a new goal."""
+        if (self.ratio is None) != (self.base_amount is None):
+            raise ValueError("A ratio needs its base amount")
+        if self.target_amount is not None and self.ratio is not None:
+            raise ValueError("Give target_amount or ratio with base_amount, not both")
+        if self.goal_id is None:
+            if self.name is None:
+                raise ValueError("A new goal needs a name")
+            if self.target_amount is None and self.ratio is None:
+                raise ValueError(
+                    "A new goal needs target_amount, or ratio with base_amount"
+                )
+        if self.amount is not None and self.amount <= 0:
+            raise ValueError("The goal amount must be at least 0.01")
+        return self
+
+    @property
+    def amount(self) -> Decimal | None:
+        """The goal amount: typed, or computed from the ratio."""
+        if self.ratio is not None and self.base_amount is not None:
+            return ratio_amount(self.base_amount, self.ratio)
+        return self.target_amount
+
+    @property
+    def deadline(self) -> date | None:
+        """The target date as a date."""
+        return date.fromisoformat(self.target_date) if self.target_date else None
 
 
 class QuestionOptionArgs(BaseModel):
