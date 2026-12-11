@@ -30,6 +30,7 @@ from app.domain.transactions import TransactionError
 from app.infrastructure.repositories.budget_plans import (
     SupabaseBudgetPlanRepository,
     _rpc_error,
+    _to_plan,
 )
 
 USER = "11111111-1111-4111-8111-111111111111"
@@ -151,6 +152,17 @@ def _input(**overrides) -> BudgetPlanCreateInput:
     }
     payload.update(overrides)
     return BudgetPlanCreateInput(**payload)
+
+
+class TestAPlanShowsItsGoal:
+    """A goal plan names its goal (ADR 0018); an ordinary plan names none."""
+
+    def test_the_goal_of_a_goal_plan_is_read(self):
+        assert _to_plan(_stored_plan(goal_id=7), ()).goal_id == 7
+
+    @pytest.mark.parametrize("record", [_stored_plan(), _stored_plan(goal_id=None)])
+    def test_a_plan_without_a_goal_names_none(self, record):
+        assert _to_plan(record, ()).goal_id is None
 
 
 class TestRpcErrorMapping:

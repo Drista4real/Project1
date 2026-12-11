@@ -555,6 +555,7 @@ def _to_plan(record: dict[str, Any], groups: tuple[PlanGroup, ...]) -> BudgetPla
             if record.get("idempotency_key")
             else None
         ),
+        goal_id=record.get("goal_id"),
         created_at=record.get("created_at"),
         updated_at=record.get("updated_at"),
     )

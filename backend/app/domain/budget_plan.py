@@ -161,6 +161,8 @@ class BudgetPlan(BaseModel):
     config_version: str
     groups: tuple[PlanGroup, ...]
     idempotency_key: UUID | None = None
+    #: The goal a goal plan sets money aside for (ADR 0018); None otherwise.
+    goal_id: int | None = None
     created_at: str | None = None
     updated_at: str | None = None
 

@@ -45,6 +45,7 @@ class FakeBudgetPlanRepository:
                 survival_floor=Decimal("200000"),
                 plan_version=1,
                 config_version="budget-engine-v1",
+                goal_id=7,
                 groups=(
                     PlanGroup(
                         group_key="food",
@@ -178,6 +179,28 @@ class TestTheArbitraryRebalanceIsGone:
 
     def test_the_route_is_not_in_the_openapi_schema(self):
         assert self.PATH not in app.openapi()["paths"]
+
+
+class TestThePlanApiShowsTheGoal:
+    """A goal plan's goal reaches every plan response (ADR 0018)."""
+
+    def test_the_generated_schema_has_a_goal_id(self):
+        schemas = app.openapi()["components"]["schemas"]
+
+        goal_id = schemas["BudgetPlan"]["properties"]["goal_id"]
+        assert {"type": "integer"} in goal_id["anyOf"]
+        assert "goal_id" not in schemas["BudgetPlan"].get("required", [])
+        # The three responses carry the plan model itself.
+        assert "BudgetPlan" in str(schemas["PlanResponse"]["properties"]["plan"])
+        assert "BudgetPlan" in str(schemas["CurrentPlanResponse"]["properties"]["plan"])
+        assert "BudgetPlan" in str(schemas["PlanListResponse"]["properties"]["items"])
+
+    def test_a_plan_and_the_list_return_the_goal(self, client):
+        plan = client.get("/api/v1/budget-plans/1").json()["plan"]
+        listed = client.get("/api/v1/budget-plans").json()["items"][0]
+
+        assert plan["goal_id"] == 7
+        assert listed["goal_id"] == 7
 
 
 class TestCurrentPlanEndpoint:
