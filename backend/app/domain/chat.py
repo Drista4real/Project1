@@ -6,7 +6,9 @@ This module holds the value objects, the slot rules and the ports that the
 application layer needs, so the language model stays outside the domain.
 """
 
+import calendar
 from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal
 from typing import Literal, Protocol
 
@@ -168,6 +170,23 @@ CONFIRM_TOOLS = frozenset({"confirm_and_rebalance_budget", "confirm_goal_plan"})
 def wallet_answer(name: str, account_id: int) -> str:
     """What a wallet chip sends back when the user taps it."""
     return f"Dùng ví {name} (mã ví {account_id})"
+
+
+def months_later(day: date, months: int) -> date:
+    """The same day ``months`` calendar months on, or that month's last day."""
+    index = day.month - 1 + months
+    year, month = day.year + index // 12, index % 12 + 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def deadline_label(months: int, deadline: date) -> str:
+    """The deadline chip a goal's question shows; the server wrote the date."""
+    return f"{months} tháng ({deadline:%d/%m/%Y})"
+
+
+def deadline_answer(deadline: date) -> str:
+    """What a deadline chip sends back: the date the model copies verbatim."""
+    return f"Hạn {deadline:%d/%m/%Y} ({deadline.isoformat()})"
 
 
 def proposal_answer(label: str, proposal_id: str, option_id: str) -> str:

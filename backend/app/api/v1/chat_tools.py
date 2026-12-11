@@ -36,6 +36,9 @@ from app.domain.budget_plan import (
 from app.domain.chat import (
     MAX_QUESTION_OPTIONS,
     PlacesSearch,
+    deadline_answer,
+    deadline_label,
+    months_later,
     proposal_answer,
     wallet_answer,
 )
@@ -92,8 +95,9 @@ _ASK_DESCRIPTION = (
     "tối đa 5 lựa chọn, mỗi lựa chọn ngắn gọn và dễ đọc. Đặt multi_select=true "
     "khi người dùng được chọn nhiều; đặt exclusive=true cho đáp án loại trừ như "
     "'không có'. Với câu hỏi về số tiền, dùng ratio và base_amount thay vì tự "
-    "tính ra con số. Không tự thêm lựa chọn 'Khác': người dùng luôn có ô nhập "
-    "tự do."
+    "tính ra con số. Với câu hỏi hạn của mục tiêu, dùng months_ahead (3, 6, 12) "
+    "thay vì tự tính ngày: máy chủ ghi ngày lên lựa chọn. Không tự thêm lựa "
+    "chọn 'Khác': người dùng luôn có ô nhập tự do."
 )
 
 _SUM_DESCRIPTION = (
@@ -774,6 +778,21 @@ def _ask_user_question_handler():
         for question in arguments.questions:
             options = []
             for option in question.options:
+                if option.months_ahead is not None:
+                    # The model never writes a date: the chip's label and
+                    # answer carry the one the server computed.
+                    deadline = months_later(
+                        local_date(current_moment()), option.months_ahead
+                    )
+                    options.append(
+                        {
+                            "label": deadline_label(option.months_ahead, deadline),
+                            "amount": None,
+                            "exclusive": False,
+                            "answer": deadline_answer(deadline),
+                        }
+                    )
+                    continue
                 amount = _option_amount(option)
                 options.append(
                     {

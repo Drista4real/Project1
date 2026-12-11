@@ -254,12 +254,17 @@ class QuestionOptionArgs(BaseModel):
         default=None, ge=0, max_digits=15, decimal_places=2
     )
     exclusive: bool = False
+    #: A goal's deadline this many calendar months from today in Vietnam; the
+    #: server computes the date and writes the chip (ADR 0018).
+    months_ahead: int | None = Field(default=None, ge=1, le=60)
 
     @model_validator(mode="after")
     def validate_ratio(self):
         """A ratio only counts when the base figure is there too."""
         if (self.ratio is None) != (self.base_amount is None):
             raise ValueError("A ratio needs its base amount")
+        if self.months_ahead is not None and self.ratio is not None:
+            raise ValueError("An option is a deadline or an amount, not both")
         return self
 
 
