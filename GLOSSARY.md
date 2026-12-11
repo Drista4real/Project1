@@ -138,6 +138,10 @@
   plan's days and rounded up to the cent, or the whole missing amount when
   the deadline falls inside the plan. It is fixed when the user confirms the
   plan and never follows later edits of the goal.
+- **Saved amount**: X of "đã để dành X": the savings target of the current
+  plan, which the user says they set aside for the goal that plan names.
+  Confirming the next goal plan adds it to the goal's current amount; nothing
+  adds it on its own (ADR 0018). _Avoid_: deposit, contribution.
 - **Goal cost estimate**: a list of what a goal costs, each price tied to a
   web source, offered as advice in the chat and never stored as data. Not
   available yet (ADR 0018); until then a goal's amount is one the user

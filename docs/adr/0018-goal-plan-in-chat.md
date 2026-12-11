@@ -624,6 +624,91 @@ Known limits:
   and become the current plan on its first day. Both orders end the same
   way; preventing it means an overlap rule for `create_budget_plan`.
 
+## Addendum (2026-12-11): the proposal and the tools
+
+`GoalPlanService` (`backend/app/application/goal_plan.py`) reads the engine's
+inputs and stores the proposal; `propose_goal_plan` and `confirm_goal_plan`
+(`backend/app/api/v1/chat_tools.py`) are the chat tools. Rules this ADR left
+open or that change it:
+
+- **One read of the window.** The balance adapter reads the expenses of E's
+  window once and gives R, M and today's spending (`spending_snapshot` in
+  `plan_balance.py`), as `confirm_goal_plan_proposal` counts them: M only
+  inside the window, today's spending from 00:00 today in Vietnam, less the
+  expenses marked against the plan. `remaining_balance` reads through the
+  same function. The limits are the category limits of tomorrow's month, 0
+  for a pillar without one.
+- **The preview refuses what the confirmation refuses.** Without a current
+  plan the tool answers 409 and asks the user to create one; an open plan
+  that starts after today is 409 before R is read. The confirmation still
+  checks both.
+- **A stored goal is read, not sent.** The model names it by `goal_id`. The
+  server reads its name, amounts and date, for the owner only; whether it is
+  `in_progress` is left to the database (`22023`). An amount or a date the
+  model sends must equal the stored one, 422 otherwise, so no figure the user
+  did not review reaches a proposal. A goal without a date takes the date
+  the user gave; without one the tool asks for it (422).
+- **A new goal's amount.** Exactly one source: `target_amount`, typed by the
+  user, or `ratio` (above 0, at most 1) with `base_amount`, multiplied by the
+  server to the cent, half to even, the rounding of every ratio option (ADR
+  0010). A stored goal takes at most one, which must equal its amount.
+  `target_date` is a `YYYY-MM-DD` string checked by the argument model: the
+  schema sent to Gemini keeps no `format`.
+- **X.** `saved_previous_target` is a flag; the server reads X, the current
+  plan's `savings_target`, when that plan names the goal. The flag for
+  another goal or a new goal is 422; a plan that set nothing aside records
+  no X.
+- **Inputs consistent with the source plan.** Before the engine, R is at
+  most the plan's spendable budget, M and today's spending are not negative;
+  after it, `fixed_new` is at most the plan's fixed expenses and
+  `total_income` at most its income. Anything else is `INSUFFICIENT_DATA`
+  and stores nothing.
+- **Nothing to apply, nothing stored.** A review that is not applicable or
+  `INFEASIBLE` is an answer, not an error: the tool returns its level,
+  `reason_code` and the sentence of `REASON_MESSAGES`, with no chip and no
+  proposal row.
+- **The stored proposal.** `algorithm_version` is `goal-plan-v1` and
+  `amount` the review's `savings_target`. The apply option, `APPLY` or
+  `APPLY_BELOW_FLOOR` with the floor flag, holds `review`, the engine's
+  result as `model_dump(mode="json")`, and `remaining_balance`; `CANCEL`
+  holds neither. The request fingerprint covers the kind, the plan, every
+  reviewed goal field (id, name, target, current amount, date and X) and the
+  day; the digest is built as for a purchase.
+- **The result and the caption.** The tool returns the review as it is
+  stored, R, today's daily allowance, the goal as the server read or
+  multiplied it, the name of the goal it replaces and, below the floor, the
+  shortfall `survival_floor × n − spendable_budget`, computed by the service.
+  The server writes the question above the chips: the shortfall first, then
+  the goal with its amount, its date and the goal it replaces, X, and the
+  first day, n, the savings target and the daily allowance before and after.
+  Goal names are cut to 60 and 30 characters, so every term fits the 500
+  characters of a question.
+- **The confirmation.** `confirm_goal_plan` takes the arguments of
+  `confirm_and_rebalance_budget`. The chat service binds both confirmation
+  tools: the tap is the turn's user message and the key is derived from the
+  proposal, so a repeated tap replays the receipt (B2 of ADR 0015). The
+  receipt of `confirm_goal_plan_proposal` is the tool's result as the
+  database wrote it; the model explains it under the existing rule to quote
+  only numbers in the result.
+- **A conflict keeps its sentence.** A `PT409` of
+  `create_budget_plan_proposal` reaches the user with the database's
+  sentence, as the confirmations already did. This also changes the purchase
+  proposal's message, which was the generic "Kế hoạch đã thay đổi, hãy tải
+  lại.". `22023` stays 422 with its sentence.
+- **The plan API** shows each plan's `goal_id`.
+
+Known limits:
+
+- The two tool schemas pass the SDK's declaration check but were not sent to
+  the Gemini API.
+- The system prompt says nothing of the goal flow yet (DAN-21): the model
+  knows the tools only from their descriptions.
+- The model's own words around a tool result, its explanation of a
+  proposal or of a receipt, may contain figures nothing checks: the rule to
+  quote only numbers in the result is an instruction, as in the purchase
+  flow. The terms a tap applies are those of the server's caption, which
+  the tests hold to the stored option.
+
 ## Left for later
 
 - The goal slots, the deadline question and the system prompt of the goal
