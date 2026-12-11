@@ -12,7 +12,7 @@ confirmed transactions are both read, never projected.
 """
 
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
 from supabase import Client
@@ -21,7 +21,9 @@ from app.domain.budget_plan import (
     LOCAL_TIMEZONE,
     BudgetPlan,
     RemainingBalanceSource,
+    SpendingSnapshot,
     exempt_fixed_expenses,
+    local_date,
     plan_window_bounds,
 )
 
@@ -59,16 +61,25 @@ class SupabasePlanBalanceSource(RemainingBalanceSource):
         """
         if day_index < 1 or day_index > plan.duration_days:
             return None
+        snapshot = self.spending_snapshot(plan)
+        return snapshot.remaining_balance if snapshot is not None else None
+
+    def spending_snapshot(self, plan: BudgetPlan) -> SpendingSnapshot | None:
+        """R, the marked fixed expenses and today's spending, from one read.
+
+        The window is E's, so M and today's spending count only inside it,
+        as ``confirm_goal_plan_proposal`` counts them (ADR 0018).
+        """
         if not self._has_allocations(plan.id):
             return None
         as_of = self.clock()
         start, end = plan_window_bounds(plan.start_date, plan.duration_days, as_of)
-        if start >= end:
-            return plan.spendable_budget
         # The pages of E agree with each other and with the plan read beside
         # them through the finance revision the service reads around all of
         # them (read_stably, ADR 0013), not here.
-        return plan.spendable_budget - self._spent_between(start, end, plan)
+        rows = self._expenses(start, end) if start < end else []
+        today_start = datetime.combine(local_date(as_of), time(), LOCAL_TIMEZONE)
+        return spending_snapshot(rows, plan, today_start)
 
     def _has_allocations(self, plan_id: int) -> bool:
         """Report whether the plan has a daily projection to read."""
@@ -95,10 +106,8 @@ class SupabasePlanBalanceSource(RemainingBalanceSource):
         )
         return result.data or []
 
-    def _spent_between(
-        self, start: datetime, end: datetime, plan: BudgetPlan
-    ) -> Decimal:
-        """Sum the expenses inside ``[start, end)``, less this plan's fixed ones.
+    def _expenses(self, start: datetime, end: datetime) -> list[dict]:
+        """The owner's expenses inside ``[start, end)``, every page of them.
 
         The bounds are sent as UTC moments, so the result does not depend on
         the TimeZone of the database session. No ``created_at`` bound: it is
@@ -139,14 +148,33 @@ class SupabasePlanBalanceSource(RemainingBalanceSource):
             if not page or (result.count is not None and len(page) >= result.count):
                 break
             cursor = page[-1]
-        total = sum((Decimal(str(row["amount"])) for row in rows), Decimal("0"))
-        # A marker for another plan is ordinary spending of this one.
-        marked = sum(
-            (
-                Decimal(str(row["amount"]))
-                for row in rows
-                if row.get("fixed_expense_plan_id") == plan.id
-            ),
-            Decimal("0"),
-        )
-        return exempt_fixed_expenses(total, marked, plan.fixed_expenses)
+        return rows
+
+
+def spending_snapshot(
+    rows: list[dict], plan: BudgetPlan, today_start: datetime
+) -> SpendingSnapshot:
+    """R, M and today's spending of ``plan`` from the expenses of its window.
+
+    E = total − min(M, fixed). A marker for another plan is ordinary spending
+    of this one. Today's spending leaves out the marked rows, which E does
+    not count as spending either.
+    """
+
+    def total(rows: list[dict]) -> Decimal:
+        return sum((Decimal(str(row["amount"])) for row in rows), Decimal("0"))
+
+    def marked(row: dict) -> bool:
+        return row.get("fixed_expense_plan_id") == plan.id
+
+    def today(row: dict) -> bool:
+        moment = datetime.fromisoformat(str(row["transaction_date"]))
+        return (moment if moment.tzinfo else moment.replace(tzinfo=UTC)) >= today_start
+
+    marked_fixed = total([row for row in rows if marked(row)])
+    spent = exempt_fixed_expenses(total(rows), marked_fixed, plan.fixed_expenses)
+    return SpendingSnapshot(
+        remaining_balance=plan.spendable_budget - spent,
+        marked_fixed=marked_fixed,
+        today_spent=total([row for row in rows if today(row) and not marked(row)]),
+    )

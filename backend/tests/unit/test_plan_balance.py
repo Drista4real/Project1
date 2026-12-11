@@ -33,6 +33,9 @@ from app.infrastructure.repositories.plan_balance import SupabasePlanBalanceSour
 #: A preview moment inside the plan (day 10), so no test reads the real clock.
 AS_OF = datetime(2026, 11, 10, 12, 0, tzinfo=LOCAL_TIMEZONE)
 
+#: An expense moment inside the window, before the preview day.
+_IN_WINDOW = "2026-11-05T03:00:00+00:00"
+
 
 def _plan(**overrides) -> BudgetPlan:
     """A 30-day plan from 2026-11-01 with a 3,000,000 spendable budget."""
@@ -235,7 +238,7 @@ class TestPlanBalanceSource:
         source = _source(
             _client(
                 allocations=[{"day_index": 1}],
-                transactions=[{"amount": "500000.00"}],
+                transactions=[{"amount": "500000.00", "transaction_date": _IN_WINDOW}],
             )
         )
         remaining = source.remaining_balance(_plan(), 3)
@@ -254,7 +257,7 @@ class TestPlanBalanceSource:
         source = _source(
             _client(
                 allocations=[{"day_index": 1}],
-                transactions=[{"amount": "9000000.00"}],
+                transactions=[{"amount": "9000000.00", "transaction_date": _IN_WINDOW}],
             )
         )
         remaining = source.remaining_balance(_plan(), 3)
@@ -265,7 +268,7 @@ class TestPlanBalanceSource:
         source = _source(
             _client(
                 allocations=[{"day_index": 1}],
-                transactions=[{"amount": "9000000.00"}],
+                transactions=[{"amount": "9000000.00", "transaction_date": _IN_WINDOW}],
             )
         )
         plan = _plan()
@@ -291,8 +294,16 @@ class TestPlanBalanceSource:
             _client(
                 allocations=[{"day_index": 1}],
                 transactions=[
-                    {"amount": "400000.00", "fixed_expense_plan_id": None},
-                    {"amount": "2500000.00", "fixed_expense_plan_id": 42},
+                    {
+                        "amount": "400000.00",
+                        "fixed_expense_plan_id": None,
+                        "transaction_date": _IN_WINDOW,
+                    },
+                    {
+                        "amount": "2500000.00",
+                        "fixed_expense_plan_id": 42,
+                        "transaction_date": _IN_WINDOW,
+                    },
                 ],
             )
         )
@@ -303,8 +314,16 @@ class TestPlanBalanceSource:
             _client(
                 allocations=[{"day_index": 1}],
                 transactions=[
-                    {"amount": "400000.00", "fixed_expense_plan_id": None},
-                    {"amount": "2500000.00", "fixed_expense_plan_id": 7},
+                    {
+                        "amount": "400000.00",
+                        "fixed_expense_plan_id": None,
+                        "transaction_date": _IN_WINDOW,
+                    },
+                    {
+                        "amount": "2500000.00",
+                        "fixed_expense_plan_id": 7,
+                        "transaction_date": _IN_WINDOW,
+                    },
                 ],
             )
         )
