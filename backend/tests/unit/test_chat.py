@@ -1126,7 +1126,7 @@ class TestQuestionPrompt:
     def test_the_prompt_version_was_bumped(self):
         from app.infrastructure.ai.chat.gemini_chat import SYSTEM_PROMPT_VERSION
 
-        assert SYSTEM_PROMPT_VERSION == "finance-assistant-v4"
+        assert SYSTEM_PROMPT_VERSION == "finance-assistant-v5"
 
     def test_an_intent_to_buy_previews_instead_of_confirming(self):
         """B8: "mua luôn" before the preview is not consent to its figures."""

@@ -1581,3 +1581,44 @@ class TestTheDeadlineIsTheUsersTap:
         (draft,) = repository.drafts
         assert draft.goal_id == 7
         assert draft.goal_target_date.isoformat() == "2027-03-31"
+
+
+class TestTheGoalSectionOfThePrompt:
+    """The prompt's goal rules; whether Gemini follows them is not tested here."""
+
+    @staticmethod
+    def _section() -> str:
+        from app.infrastructure.ai.chat.gemini_chat import SYSTEM_PROMPT
+
+        section = SYSTEM_PROMPT[SYSTEM_PROMPT.index("5. MỤC TIÊU TIẾT KIỆM") :]
+        return section[: section.index("PHÂN VÙNG DỮ LIỆU")]
+
+    def test_confirm_needs_the_tap_token_of_the_latest_message(self):
+        rules = self._section()
+
+        assert "TUYỆT ĐỐI không gọi confirm_goal_plan" in rules
+        assert "(mã đề xuất <proposal_id>/<option_id>)" in rules
+        assert "Hoãn lại, chưa áp dụng" in rules
+
+    def test_the_deadline_is_asked_with_chips_and_the_amount_in_words(self):
+        rules = self._section()
+
+        assert "months_ahead 3, 6 và\n     12" in rules
+        assert "YYYY-MM-DD" in rules
+        assert "hỏi bằng văn\n     bản trong một lượt riêng" in rules
+
+    def test_the_model_names_no_goal_and_no_figure(self):
+        rules = self._section()
+
+        assert "Không tự đặt goal_id hay saved_previous_target" in rules
+        assert "đừng nhắc con số nào ngoài kết quả tool" in rules
+        assert "Mỗi lượt chỉ gọi MỘT tool" in rules
+
+    def test_a_missing_plan_leads_to_planning(self):
+        assert "chưa có kế hoạch hiện hành" in self._section()
+
+    def test_relative_dates_are_asked_again(self):
+        assert '"8 tháng nữa"' in self._section()
+
+    def test_the_section_is_short(self):
+        assert 25 <= self._section().count("\n") <= 40
