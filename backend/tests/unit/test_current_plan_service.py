@@ -681,11 +681,31 @@ _PURCHASE_TOOLS = {
 
 
 class _ToolRepository(_Repository):
-    """The owner store and the one row propose_rebalance writes."""
+    """The owner store and the one row propose_rebalance writes.
+
+    Plans are listed in the order the test gives them, not sorted by id, so
+    a test can put a wrong plan first.
+    """
 
     def __init__(self, plans: list[BudgetPlan], today: date) -> None:
         super().__init__(plans, today)
+        self.order = [plan.id for plan in plans]
         self.drafts: list = []
+
+    def list_plans(self, active_only, limit, offset) -> dict:
+        if active_only:
+            self.expire_overdue()
+        items = [
+            self.plans[plan_id]
+            for plan_id in self.order
+            if not active_only or self.plans[plan_id].status in OPEN_PLAN_STATUSES
+        ]
+        return {
+            "items": items[offset : offset + limit],
+            "total": len(items),
+            "limit": limit,
+            "offset": offset,
+        }
 
     def create_proposal(self, draft) -> StoredProposal:
         self.drafts.append(draft)
@@ -784,10 +804,13 @@ class TestThePurchaseToolsChooseTheCurrentPlan:
             ),
         ],
     )
+    # Each case is listed both ways, so a wrong plan comes first in one of them.
+    @pytest.mark.parametrize("listing", ["as-given", "reversed"])
     async def test_overlapping_plans_give_one_current_plan(
-        self, monkeypatch, tool, plans, current
+        self, monkeypatch, tool, plans, current, listing
     ):
-        tools, _, balance = _purchase_tools(monkeypatch, plans)
+        listed = plans if listing == "as-given" else plans[::-1]
+        tools, _, balance = _purchase_tools(monkeypatch, listed)
 
         outcome = await tools.run(_purchase(tool))
 

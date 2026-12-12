@@ -16,6 +16,7 @@ from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from app.application.budget_plan import PURCHASE_NEEDS_A_PLAN_MESSAGE
 from app.application.chat_tools import ToolRegistry
 from app.domain.budget_plan import BudgetPlanCreateInput, GroupRatios
 from app.domain.chat import (
@@ -856,6 +857,10 @@ class ChatService:
             return (
                 "Mình chưa gửi được câu hỏi lên. Bạn thử nói lại giúp mình nhé."
             )
+        if outcome.error == PURCHASE_NEEDS_A_PLAN_MESSAGE:
+            # The sentence already says what to do next; a retry hint
+            # would contradict it.
+            return outcome.error
         message = outcome.error or "Công cụ không thực hiện được."
         return f"{message}\n\nBạn có thể kiểm tra lại thông tin và thử lại nhé."
     async def _collect_slots(

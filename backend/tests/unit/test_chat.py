@@ -731,6 +731,122 @@ class TestChatService:
         assert calls == []
 
     @pytest.mark.asyncio
+    async def test_a_purchase_without_a_current_plan_gets_no_retry_hint(
+        self, monkeypatch
+    ):
+        """The server's sentence already says what to do: make a plan first."""
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        import app.api.v1.chat_tools as chat_tools
+        from app.application.budget_plan import PURCHASE_NEEDS_A_PLAN_MESSAGE
+
+        no_plan = SimpleNamespace(
+            list_plans=lambda active_only, limit, offset: {"items": [], "total": 0}
+        )
+        monkeypatch.setattr(
+            chat_tools, "SupabaseBudgetPlanRepository", lambda *a, **k: no_plan
+        )
+        model = FakeModel(
+            [
+                (
+                    "",
+                    (
+                        ToolCall(
+                            name="simulate_purchase_impact",
+                            arguments={"item_name": "Giày", "price": "600000"},
+                        ),
+                    ),
+                ),
+            ]
+        )
+        service = ChatService(
+            repository=FakeRepository(),
+            registry=chat_tools.build_tool_registry(
+                client=None, user_id="u", places=Mock()
+            ),
+            model=model,
+            system_prompt="system",
+        )
+
+        turn = await service.run_turn(
+            session_id=1, user_input="Tôi muốn mua đôi giày 600k"
+        )
+
+        assert turn.reply == PURCHASE_NEEDS_A_PLAN_MESSAGE
+        # No model call narrates the refusal: the words are the server's.
+        assert len(model.calls) == 1
+
+    @pytest.mark.asyncio
+    async def test_an_invalid_argument_keeps_the_retry_hint(self):
+        model = FakeModel(
+            [
+                (
+                    "",
+                    (
+                        ToolCall(
+                            name="simulate_purchase_impact",
+                            arguments={"item_name": "Giay", "price": "-1"},
+                        ),
+                    ),
+                ),
+            ]
+        )
+        service = ChatService(
+            repository=FakeRepository(),
+            registry=_registry([]),
+            model=model,
+            system_prompt="system",
+        )
+
+        turn = await service.run_turn(session_id=1, user_input="Mua giay")
+
+        assert turn.reply.startswith("price: ")
+        assert turn.reply.endswith(
+            "\n\nBạn có thể kiểm tra lại thông tin và thử lại nhé."
+        )
+
+    @pytest.mark.asyncio
+    async def test_another_conflict_keeps_the_retry_hint(self):
+        from app.application.budget_plan import NOT_CURRENT_PLAN_MESSAGE
+
+        async def conflict(_arguments):
+            raise TransactionError(409, NOT_CURRENT_PLAN_MESSAGE)
+
+        handlers = [
+            ToolHandler(spec=handler.spec, handler=conflict)
+            if handler.spec.name == "simulate_purchase_impact"
+            else handler
+            for handler in _registry([])._handlers.values()
+        ]
+        model = FakeModel(
+            [
+                (
+                    "",
+                    (
+                        ToolCall(
+                            name="simulate_purchase_impact",
+                            arguments={"item_name": "Giay", "price": "1"},
+                        ),
+                    ),
+                ),
+            ]
+        )
+        service = ChatService(
+            repository=FakeRepository(),
+            registry=ToolRegistry(handlers),
+            model=model,
+            system_prompt="system",
+        )
+
+        turn = await service.run_turn(session_id=1, user_input="Mua giay")
+
+        assert turn.reply == (
+            f"{NOT_CURRENT_PLAN_MESSAGE}\n\n"
+            "Bạn có thể kiểm tra lại thông tin và thử lại nhé."
+        )
+
+    @pytest.mark.asyncio
     async def test_collected_slots_are_stored_on_the_session(self):
         calls: list[dict] = []
         repository = FakeRepository()
