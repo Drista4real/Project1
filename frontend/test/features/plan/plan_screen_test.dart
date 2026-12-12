@@ -16,6 +16,9 @@ class FakeBudgetPlanRepository implements BudgetPlanRepository {
   final List<int> loadedPlans = [];
 
   @override
+  Future<BudgetPlan?> currentPlan() async => activePlan;
+
+  @override
   Future<List<BudgetPlan>> plans({bool activeOnly = false}) async {
     loadedPlans.add(activeOnly ? 1 : 0);
     final value = activePlan;
@@ -268,6 +271,9 @@ void main() {
 }
 
 class _FailingRepository implements BudgetPlanRepository {
+  @override
+  Future<BudgetPlan?> currentPlan() async => throw UnimplementedError();
+
   @override
   Future<List<BudgetPlan>> plans({bool activeOnly = false}) async {
     throw const FinanceApiException('Máy chủ đang bận');

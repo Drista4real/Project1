@@ -6,6 +6,9 @@ import 'package:project_one/features/plan/models/budget_plan_models.dart';
 /// The client never computes a plan figure. It renders what the deterministic
 /// engine returned, exactly as ADR 0009 requires.
 abstract interface class BudgetPlanRepository {
+  /// The server selects the plan in effect today, excluding future plans.
+  Future<BudgetPlan?> currentPlan();
+
   Future<List<BudgetPlan>> plans({bool activeOnly});
 
   Future<BudgetPlan> plan(int planId);
@@ -35,6 +38,15 @@ class BackendBudgetPlanRepository implements BudgetPlanRepository {
     : client = client ?? BackendClient();
 
   final BackendClient client;
+
+  @override
+  Future<BudgetPlan?> currentPlan() async {
+    final response =
+        await client.request('GET', '/budget-plans/current')
+            as Map<String, dynamic>;
+    final plan = response['plan'] as Map<String, dynamic>?;
+    return plan == null ? null : BudgetPlan.fromJson(plan);
+  }
 
   @override
   Future<List<BudgetPlan>> plans({bool activeOnly = false}) async {

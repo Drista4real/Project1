@@ -43,6 +43,9 @@ class FakeSetupRepository implements BudgetPlanRepository {
   final String? previewError;
   final List<BudgetPlan> existingPlans;
 
+  @override
+  Future<BudgetPlan?> currentPlan() async => existingPlans.singleOrNull;
+
   final List<PlanDraft> previews = [];
   final List<PlanDraft> created = [];
 

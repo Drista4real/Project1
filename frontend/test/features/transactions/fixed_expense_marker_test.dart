@@ -25,11 +25,21 @@ final _plan = BudgetPlan(
   groups: const [],
 );
 
+final _marked = Transaction(
+  id: 7,
+  userId: 'user',
+  accountId: 1,
+  amount: 2500000,
+  transactionType: 'expense',
+  transactionDate: DateTime(2026, 11, 3),
+  createdAt: DateTime(2026, 11, 3),
+  fixedExpensePlanId: 17,
+);
+
 final _marker = find.byKey(const ValueKey('fixedExpenseMarker'));
 final _suggestion = find.byKey(const ValueKey('fixedExpenseSuggestion'));
 
-bool _isOn(WidgetTester tester) =>
-    tester.widget<SwitchListTile>(_marker).value;
+bool _isOn(WidgetTester tester) => tester.widget<SwitchListTile>(_marker).value;
 
 Future<void> _openForm(
   WidgetTester tester,
@@ -107,21 +117,20 @@ void main() {
     expect(_marker, findsNothing);
   });
 
+  testWidgets('editing an expense preserves its original plan link', (
+    tester,
+  ) async {
+    final repository = FakeFinanceRepository();
+    await _openForm(tester, repository, transaction: _marked);
+    await _save(tester);
+    expect(repository.updated?['fixed_expense_plan_id'], 17);
+  });
+
   testWidgets('editing keeps a marked expense marked and can clear it', (
     tester,
   ) async {
     final repository = FakeFinanceRepository();
-    final marked = Transaction(
-      id: 7,
-      userId: 'user',
-      accountId: 1,
-      amount: 2500000,
-      transactionType: 'expense',
-      transactionDate: DateTime(2026, 11, 3),
-      createdAt: DateTime(2026, 11, 3),
-      fixedExpensePlanId: 42,
-    );
-    await _openForm(tester, repository, plans: const [], transaction: marked);
+    await _openForm(tester, repository, plans: const [], transaction: _marked);
     await tester.ensureVisible(_marker);
     expect(_isOn(tester), isTrue);
     await tester.tap(_marker);

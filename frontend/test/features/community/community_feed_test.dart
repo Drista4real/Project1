@@ -42,6 +42,9 @@ class _FakeBudgetPlanRepository implements BudgetPlanRepository {
   final List<BudgetPlan> activePlans;
 
   @override
+  Future<BudgetPlan?> currentPlan() async => throw UnimplementedError();
+
+  @override
   Future<List<BudgetPlan>> plans({bool activeOnly = false}) async =>
       activePlans;
 

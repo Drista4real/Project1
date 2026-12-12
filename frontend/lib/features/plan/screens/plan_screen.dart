@@ -120,7 +120,21 @@ class _PlanScreenState extends State<PlanScreen> {
         onAction: () => context.push(AppRoutes.monthlySetup),
       );
     }
-    final plan = state.selected!;
+    final plan = state.selected;
+    if (plan == null) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('Hôm nay chưa có kế hoạch nào có hiệu lực.'),
+          const SizedBox(height: 8),
+          const Text('Chọn một kế hoạch để xem trước.'),
+          const SizedBox(height: 12),
+          _buildPlanPicker(context, state),
+          if (state.loading) const LinearProgressIndicator(),
+          if (state.error != null) Text(state.error!),
+        ],
+      );
+    }
     final days = planDays(plan, state.allocations);
     _syncCalendar(plan);
     final selectedDay = _selected == null ? null : days[_selected!];
@@ -218,7 +232,7 @@ class _PlanScreenState extends State<PlanScreen> {
           final selected = plan.id == state.selected?.id;
           return ChoiceChip(
             selected: selected,
-            onSelected: (_) => _cubit.select(plan),
+            onSelected: state.loading ? null : (_) => _cubit.select(plan),
             label: Text(
               '${plan.durationDays} ngày · ${formatVnd(plan.dailyAllowance)}',
             ),
