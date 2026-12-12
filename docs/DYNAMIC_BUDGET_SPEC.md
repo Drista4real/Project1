@@ -759,7 +759,8 @@ Cần thêm cột `tool_name`, `tool_args` (jsonb), `tool_result` (jsonb) để 
 | Tool | Input (Pydantic) | Output | Ghi DB |
 |---|---|---|---|
 | `create_budget_plan` | `total_income ≥ 0`, `duration_days ∈ [1,365]`, `savings_target ≥ 0`, `fixed_expenses ≥ 0`, `group_ratios` tổng = 100, `idempotency_key` (tuỳ chọn) | `plan_id`, `daily_allowance`, `survival_floor`, `groups`, `plan_version` | INSERT plan + allocations |
-| `simulate_purchase_impact` | `plan_id`, `current_day ∈ [1,N]`, `amount > 0`, `group`, `category` | `level`, `daily_allowance_now`, `daily_allowance_after`, `survival_floor` | **Không** (read-only) |
+| `simulate_purchase_impact` | `item_name`, `price > 0`, `group_key`, `category`. Không có `plan_id` hay `current_day`: máy chủ chọn kế hoạch hiện hành theo ngày Việt Nam của lượt và tự tính ngày của kế hoạch; model có gửi thì bị bỏ qua. Chưa có kế hoạch hiện hành thì trả 409 kèm lời nhắn lập kế hoạch | `level`, `plan_id` (kế hoạch máy chủ đã chọn), `daily_allowance_now`, `daily_allowance_after`, `survival_floor` | **Không** (read-only) |
+| `propose_rebalance` | `item_name`, `price > 0`, `group_key`, `account_id`, `category_id`. Kế hoạch và ngày do máy chủ chọn như `simulate_purchase_impact` | `plan_id`, `plan_version`, trước/sau, `proposal_id`, chip áp dụng | Chỉ một bản đề xuất (không ghi giao dịch hay kế hoạch) |
 | `search_nearby_similar_places` | `query`, `lat`, `lng`, `radius_m`, `max_price_level`, `min_rating` | danh sách place | **Không** |
 | `confirm_and_rebalance_budget` | `plan_id`, `expected_version`, `allocations`, `idempotency_key` | `plan_version` mới, before/after, `transaction_id` | UPDATE + INSERT (1 RPC) |
 | `ask_user_question` | `questions[]` (1–5 câu), mỗi câu: `question` (≤500 ký tự), `options[]` (2–5 lựa chọn), `multi_select`; mỗi lựa chọn: `label`, `ratio` + `base_amount`, `exclusive` | `questions[]` kèm `amount` đã tính và `answer` | **Không** (chỉ mang lựa chọn về client) |
