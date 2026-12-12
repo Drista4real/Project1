@@ -262,6 +262,39 @@ class TestQuestionBatchRestore:
     def setup_method(self):
         self.user_id = "user-1"
 
+    def test_insert_and_reload_keep_legacy_labels_and_zero_amount(self):
+        result = {
+            "options": ["Old label"],
+            "questions": [
+                None,
+                {"question": "Skip", "options": [{}]},
+                {
+                    "question": " 1) Tiết kiệm?",
+                    "options": [{"label": "Không", "amount": 0}, None],
+                },
+            ],
+        }
+        row = {
+            "id": 6,
+            "session_id": 1,
+            "sender": "assistant",
+            "content": "Chọn",
+            "tool_name": "ask_user_question",
+            "tool_result": result,
+        }
+        client = _Client([_Query(result=_result([row])) for _ in range(2)])
+        repo = SupabaseChatRepository(client, self.user_id)
+        saved = repo.append_message(
+            1, "assistant", "Chọn", tool_name="ask_user_question", tool_result=result
+        )
+        assert saved == repo.messages(1, 1)[0]
+        assert saved.options == ("Old label",)
+        (question,) = saved.questions
+        assert question.question == "Tiết kiệm?"
+        (option,) = question.options
+        assert option.amount == "0"
+        assert option.answer == "Không"
+
     def test_the_questions_are_restored_from_the_tool_trace(self):
         query = _Query(
             result=_result(

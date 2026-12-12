@@ -87,7 +87,9 @@ class ChatQuestion {
     question: json['question'] as String? ?? '',
     options: ((json['options'] as List?) ?? const [])
         .whereType<Map>()
-        .map((item) => ChatQuestionOption.fromJson(item.cast<String, dynamic>()))
+        .map(
+          (item) => ChatQuestionOption.fromJson(item.cast<String, dynamic>()),
+        )
         .where((item) => item.label.trim().isNotEmpty)
         .toList(),
     multiSelect: json['multi_select'] as bool? ?? false,
@@ -146,17 +148,24 @@ class ChatMessage {
     sender: json['sender'] as String? ?? 'assistant',
     content: json['content'] as String? ?? '',
     toolName: json['tool_name'] as String?,
-    options: ((json['options'] as List?) ?? const [])
+    options: _optionLabels(json),
+    questions: _questions(json),
+  );
+}
+
+// A live turn and its stored message carry the same question fields.
+List<String> _optionLabels(Map<String, dynamic> json) =>
+    ((json['options'] as List?) ?? const [])
         .map((item) => item.toString())
         .where((item) => item.trim().isNotEmpty)
-        .toList(),
-    questions: ((json['questions'] as List?) ?? const [])
+        .toList();
+
+List<ChatQuestion> _questions(Map<String, dynamic> json) =>
+    ((json['questions'] as List?) ?? const [])
         .whereType<Map>()
         .map((item) => ChatQuestion.fromJson(item.cast<String, dynamic>()))
         .where((item) => item.options.isNotEmpty)
-        .toList(),
-  );
-}
+        .toList();
 
 /// One conversation.
 class ChatSession {
@@ -213,15 +222,8 @@ class ChatTurn {
         (json['slots'] as Map?)?.cast<String, dynamic>() ?? const {},
       ),
       toolName: toolName,
-      options: ((json['options'] as List?) ?? const [])
-          .map((item) => item.toString())
-          .where((item) => item.trim().isNotEmpty)
-          .toList(),
-      questions: ((json['questions'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((item) => ChatQuestion.fromJson(item.cast<String, dynamic>()))
-          .where((item) => item.options.isNotEmpty)
-          .toList(),
+      options: _optionLabels(json),
+      questions: _questions(json),
     );
   }
 }
@@ -252,12 +254,16 @@ class ChatToolCatalog {
   final List<ChatTool> tools;
   final bool available;
 
-  factory ChatToolCatalog.fromJson(Map<String, dynamic> json) => ChatToolCatalog(
-    tools: ((json['tools'] as List?) ?? const [])
-        .map((item) => ChatTool.fromJson((item as Map).cast<String, dynamic>()))
-        .toList(),
-    available: json['assistant_available'] as bool? ?? false,
-  );
+  factory ChatToolCatalog.fromJson(Map<String, dynamic> json) =>
+      ChatToolCatalog(
+        tools: ((json['tools'] as List?) ?? const [])
+            .map(
+              (item) =>
+                  ChatTool.fromJson((item as Map).cast<String, dynamic>()),
+            )
+            .toList(),
+        available: json['assistant_available'] as bool? ?? false,
+      );
 }
 
 /// Reads a JSON body that may be missing or malformed.

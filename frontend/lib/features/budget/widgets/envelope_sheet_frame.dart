@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:project_one/shared/widgets/finance_form.dart';
+
+import '../cubit/envelope_form_cubit.dart';
 import '../models/envelope_pillar.dart';
 import 'envelope_theme.dart';
 
@@ -26,23 +30,54 @@ Future<bool?> showEnvelopeSheet(BuildContext context, Widget child) =>
       },
     );
 
-class EnvelopeSheetFrame extends StatelessWidget {
+/// Both envelope forms validate, save, and report errors in the same sheet.
+class EnvelopeSheetFrame extends StatefulWidget {
   const EnvelopeSheetFrame({
     super.key,
+    required this.cubit,
     required this.title,
-    required this.child,
+    required this.saveLabel,
     required this.onSave,
-    required this.onClose,
-    this.busy = false,
-    this.saveLabel = 'Lưu danh mục',
+    required this.fields,
+    this.errorSpacing = 12,
   });
+
+  final EnvelopeFormCubit cubit;
   final String title, saveLabel;
-  final Widget child;
-  final VoidCallback? onSave, onClose;
-  final bool busy;
+  final VoidCallback onSave;
+  final List<Widget> Function(BuildContext context, bool busy) fields;
+  final double errorSpacing;
 
   @override
-  Widget build(BuildContext context) {
+  State<EnvelopeSheetFrame> createState() => _EnvelopeSheetFrameState();
+}
+
+class _EnvelopeSheetFrameState extends State<EnvelopeSheetFrame> {
+  final _form = GlobalKey<FormState>();
+
+  void _save() {
+    if (widget.cubit.state.busy || !validateFinanceForm(_form)) return;
+    widget.onSave();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      BlocConsumer<EnvelopeFormCubit, EnvelopeFormState>(
+        bloc: widget.cubit,
+        listener: (context, state) {
+          if (state.saved) Navigator.pop(context, true);
+          if (state.error != null) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(state.error!)));
+          }
+        },
+        builder: _buildSheet,
+      );
+
+  Widget _buildSheet(BuildContext context, EnvelopeFormState state) {
+    final busy = state.busy;
+    final onClose = busy ? null : () => Navigator.pop(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     return PopScope(
       canPop: !busy,
@@ -73,7 +108,7 @@ class EnvelopeSheetFrame extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          title,
+                          widget.title,
                           style: TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w600,
@@ -92,7 +127,28 @@ class EnvelopeSheetFrame extends StatelessWidget {
                 Flexible(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                    child: child,
+                    child: Form(
+                      key: _form,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ...widget.fields(context, busy),
+                          if (state.error != null)
+                            Padding(
+                              padding: EdgeInsets.only(
+                                top: widget.errorSpacing,
+                              ),
+                              child: Text(
+                                state.error!,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
                 Padding(
@@ -108,7 +164,7 @@ class EnvelopeSheetFrame extends StatelessWidget {
                       const SizedBox(width: 12),
                       Expanded(
                         child: FilledButton(
-                          onPressed: onSave,
+                          onPressed: busy ? null : _save,
                           child: busy
                               ? const SizedBox(
                                   width: 20,
@@ -118,7 +174,7 @@ class EnvelopeSheetFrame extends StatelessWidget {
                                     color: Colors.white,
                                   ),
                                 )
-                              : Text(saveLabel),
+                              : Text(widget.saveLabel),
                         ),
                       ),
                     ],

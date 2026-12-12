@@ -1134,7 +1134,7 @@ class TestTheDeadlineHasThreeSourcesOnly:
         ids=[f"{'+'.join(parts)}|{slot}" for parts, slot in _combinations()],
     )
     def test_the_date_is_a_source_or_absent(self, parts, slot):
-        from app.application.chat import _with_chosen_goal
+        from app.application.chat_choices import with_chosen_goal
         from app.domain.chat import GoalSlots
 
         history = [_offer_message(1, *OLD_OFFER), _offer_message(2, *NEW_OFFER)]
@@ -1155,13 +1155,13 @@ class TestTheDeadlineHasThreeSourcesOnly:
             },
         )
 
-        bound = _with_chosen_goal(call, history, message, goal)
+        bound = with_chosen_goal(call, history, message, goal)
 
         assert bound.arguments.get("target_date") == _expected(parts, slot)
         assert bound.arguments.get("target_date") != MODEL_DATE
 
     def test_the_model_s_date_reaches_the_tool_only_when_the_user_typed_it(self):
-        from app.application.chat import _with_chosen_goal
+        from app.application.chat_choices import with_chosen_goal
 
         call = ToolCall(
             name="propose_goal_plan",
@@ -1172,8 +1172,8 @@ class TestTheDeadlineHasThreeSourcesOnly:
             },
         )
 
-        typed = _with_chosen_goal(call, [], "hạn 01/01/2035")
-        untyped = _with_chosen_goal(call, [], "hạn sang năm")
+        typed = with_chosen_goal(call, [], "hạn 01/01/2035")
+        untyped = with_chosen_goal(call, [], "hạn sang năm")
 
         assert typed.arguments["target_date"] == MODEL_DATE
         assert "target_date" not in untyped.arguments
@@ -1186,14 +1186,14 @@ class TestTheDeadlineHasThreeSourcesOnly:
     def test_a_turn_without_a_plan_keeps_only_the_same_date(self, parts, slot):
         """No tool call: a chip of the offer just made is kept; any other
         deadline the user gives drops a different stored date."""
-        from app.application.chat import _with_goal_slots
+        from app.application.chat_choices import with_goal_slots
         from app.domain.chat import BudgetSlots, GoalSlots
 
         history = [_offer_message(1, *OLD_OFFER), _offer_message(2, *NEW_OFFER)]
         message = _message_of(parts)
         goal = GoalSlots.model_validate(SLOTS[slot]) if SLOTS[slot] else None
 
-        kept = _with_goal_slots(BudgetSlots(goal=goal), (), history, message).goal
+        kept = with_goal_slots(BudgetSlots(goal=goal), (), history, message).goal
 
         found = kept.target_date.isoformat() if kept and kept.target_date else None
         assert found == _kept_without_a_plan(parts, slot)

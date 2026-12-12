@@ -24,8 +24,10 @@ from test_goal_plan_proposal import (
     _Spending,
 )
 
+import app.api.v1.chat_proposals as chat_proposals
 import app.api.v1.chat_tools as chat_tools
-from app.application.chat import ChatService, _with_confirmation
+from app.application.chat import ChatService
+from app.application.chat_choices import with_confirmation
 from app.application.chat_tools import (
     TOOL_NAMES,
     WRITING_TOOLS,
@@ -254,7 +256,7 @@ class TestTheTwoToolsAreWiredIntoTheChat:
             },
         )
 
-        bound = _with_confirmation(call, 55)
+        bound = with_confirmation(call, 55)
 
         assert bound.arguments["confirmation_message_id"] == 55
         assert bound.arguments["idempotency_key"] == str(
@@ -537,7 +539,7 @@ class TestTheCaption:
         review = _engine()
         assert "thay mục tiêu Laptop" in caption
         assert "Từ 11/12/2026, 21 ngày: để dành 1.891.891,90đ" in caption
-        assert f"300.000đ → {chat_tools._vnd(review.daily_allowance)}" in caption
+        assert f"300.000đ → {chat_proposals._vnd(review.daily_allowance)}" in caption
         assert "sàn sống" not in caption
         assert caption.endswith("Bạn muốn làm gì với phương án này?")
 
@@ -585,7 +587,7 @@ class TestTheCaption:
         (draft,) = repository.drafts
         option = draft.options[0]
         stored = option["review"]
-        vnd = chat_tools._vnd
+        vnd = chat_proposals._vnd
         start = date.fromisoformat(stored["start_date"])
         savings = Decimal(stored["savings_target"])
         # The tapped option and the proposal row hold one savings target.
@@ -635,7 +637,7 @@ class TestTheCaption:
             daily_allowance_before=largest,
         )
 
-        caption = chat_tools.goal_plan_caption(preview)
+        caption = chat_proposals.goal_plan_caption(preview)
 
         # The shortfall, the target, X, the savings target, before and after.
         assert caption.count("9.999.999.999.999,99đ") == 6

@@ -6,7 +6,6 @@ generated finance data (ADR 0001).
 """
 
 import logging
-import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -18,11 +17,10 @@ from app.domain.chat import (
     BudgetSlots,
     ChatError,
     ChatMessage,
-    ChatQuestion,
-    ChatQuestionOption,
     ChatSession,
     Sender,
 )
+from app.domain.chat_questions import decode_questions, question_labels
 
 logger = logging.getLogger(__name__)
 
@@ -38,15 +36,6 @@ _LEGACY_MESSAGE_COLUMNS = "id, session_id, sender, content, created_at"
 #: PostgREST reports a missing column with 42703 and a missing relation with
 #: PGRST204. Both mean the migration has not been applied yet.
 _MISSING_COLUMN_CODES = {"42703", "PGRST204"}
-
-
-def _strip_number(question: str) -> str:
-    """Remove a number the model put in front of the question.
-
-    The client numbers the questions of a batch itself, so a number in the
-    question text would show up twice on the screen.
-    """
-    return re.sub(r"^\s*\d+[.)]\s*", "", question).strip() or question.strip()
 
 
 def _is_missing_column(error: Exception) -> bool:
@@ -83,70 +72,26 @@ def _slots_from_record(record: dict[str, Any]) -> BudgetSlots:
         return BudgetSlots()
 
 
-def _message_options(row: dict[str, Any]) -> tuple[str, ...]:
-    """Read the offered choices out of a stored question message.
-
-    The options live in the tool result of the question tool, so they are
-    restored from there instead of being stored a second time.
-    """
-    if row.get("tool_name") not in CHOICE_TOOLS:
-        return ()
+def _message_from_row(row: dict[str, Any]) -> ChatMessage:
+    """Restore the same message on insert and reload, including legacy labels."""
+    name = row.get("tool_name")
     result = row.get("tool_result")
-    if not isinstance(result, dict):
-        return ()
-    options = result.get("options") or []
-    if options:
-        return tuple(str(option) for option in options)
-    # A batch carries its choices inside the questions; the flat list is kept
-    # for the older clients that expect a single group.
-    labels: list[str] = []
-    for raw in result.get("questions") or []:
-        if not isinstance(raw, dict):
-            continue
-        for item in raw.get("options") or []:
-            if isinstance(item, dict) and item.get("label"):
-                labels.append(str(item["label"]))
-    return tuple(labels)
-
-
-def _message_questions(row: dict[str, Any]) -> tuple[ChatQuestion, ...]:
-    """Read the offered questions out of a stored question message.
-
-    A batch of questions lives in the tool result of the question tool, so
-    it is restored from there. A message written before the batch existed
-    carries a single question and is read the old way.
-    """
-    if row.get("tool_name") not in CHOICE_TOOLS:
-        return ()
-    result = row.get("tool_result")
-    if not isinstance(result, dict):
-        return ()
-    questions: list[ChatQuestion] = []
-    for raw in result.get("questions") or []:
-        if not isinstance(raw, dict):
-            continue
-        options = tuple(
-            ChatQuestionOption(
-                label=str(item.get("label") or ""),
-                amount=(
-                    str(item["amount"]) if item.get("amount") is not None else None
-                ),
-                exclusive=bool(item.get("exclusive")),
-                answer=str(item.get("answer") or item.get("label") or ""),
-            )
-            for item in (raw.get("options") or [])
-            if isinstance(item, dict) and item.get("label")
-        )
-        if not options:
-            continue
-        questions.append(
-            ChatQuestion(
-                question=_strip_number(str(raw.get("question") or "")),
-                options=options,
-                multi_select=bool(raw.get("multi_select")),
-            )
-        )
-    return tuple(questions)
+    questions = decode_questions(name, result)
+    labels = question_labels(questions)
+    if name in CHOICE_TOOLS and isinstance(result, dict) and result.get("options"):
+        labels = tuple(str(option) for option in result["options"])
+    return ChatMessage(
+        id=int(row["id"]),
+        session_id=int(row["session_id"]),
+        sender=row["sender"],
+        content=row.get("content") or "",
+        tool_name=name,
+        tool_args=row.get("tool_args"),
+        tool_result=result,
+        created_at=row.get("created_at"),
+        options=labels,
+        questions=questions,
+    )
 
 
 class SupabaseChatRepository:
@@ -266,22 +211,7 @@ class SupabaseChatRepository:
                 .limit(limit)
                 .execute()
             )
-        rows = list(reversed(result.data or []))
-        return [
-            ChatMessage(
-                id=int(row["id"]),
-                session_id=int(row["session_id"]),
-                sender=row["sender"],
-                content=row.get("content") or "",
-                tool_name=row.get("tool_name"),
-                tool_args=row.get("tool_args"),
-                tool_result=row.get("tool_result"),
-                created_at=row.get("created_at"),
-                options=_message_options(row),
-                questions=_message_questions(row),
-            )
-            for row in rows
-        ]
+        return [_message_from_row(row) for row in reversed(result.data or [])]
 
     def append_message(
         self,
@@ -320,28 +250,14 @@ class SupabaseChatRepository:
         attempts.append(message)
         for index, payload in enumerate(attempts):
             try:
-                result = (
-                    self.client.table("ai_chat_messages").insert(payload).execute()
-                )
+                result = self.client.table("ai_chat_messages").insert(payload).execute()
                 break
             except APIError as error:
                 if not _is_missing_column(error) or index + 1 == len(attempts):
                     raise
         if not result.data:
             raise ChatError(503, "Không lưu được tin nhắn.")
-        row = result.data[0]
-        return ChatMessage(
-            id=int(row["id"]),
-            session_id=int(row["session_id"]),
-            sender=row["sender"],
-            content=row.get("content") or "",
-            tool_name=row.get("tool_name"),
-            tool_args=row.get("tool_args"),
-            tool_result=row.get("tool_result"),
-            created_at=row.get("created_at"),
-            options=_message_options(row),
-            questions=_message_questions(row),
-        )
+        return _message_from_row(result.data[0])
 
     def save_slots(self, session_id: int, slots: BudgetSlots) -> None:
         """Store the collected slots on the conversation."""

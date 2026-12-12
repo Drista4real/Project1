@@ -21,11 +21,10 @@ from app.domain.budget_plan import (
     EnvelopeCapacity,
     PlanGroup,
     PlanTotals,
-    _group_floors,
-    _pillar_floors,
     evaluate_purchase_impact,
     propose_rebalance,
 )
+from app.domain.envelope_floors import daily_group_floors, daily_pillar_floors
 from app.domain.goal_plan import (
     REASON_MESSAGES,
     GoalPlanInputs,
@@ -109,7 +108,7 @@ class TestTheLevels:
     def test_cut_needs_keeps_lifestyle_at_its_floor(self):
         review = _review("cut_needs_with_floors")
         limit = EnvelopeCapacity(pillar="wants", category_limit_total=Decimal("500000"))
-        floor = _pillar_floors({"wants": limit}, 21)["wants"]
+        floor = daily_pillar_floors({"wants": limit}, 21)["wants"]
 
         assert review.level == "CUT_NEEDS"
         assert review.groups[2].total_amount == floor * 21
@@ -252,8 +251,8 @@ class TestInvariants:
             exact = g * n / review.days_to_target
             assert review.savings_target >= exact
             assert review.savings_target - Decimal("0.01") < exact
-        group_floor = _group_floors(
-            dict(inputs.today_allocation), _pillar_floors(_capacity(inputs), n)
+        group_floor = daily_group_floors(
+            dict(inputs.today_allocation), daily_pillar_floors(_capacity(inputs), n)
         )
         for group in review.groups:
             rows = group.daily_amount * (n - 1) + group.last_day_amount
@@ -262,7 +261,7 @@ class TestInvariants:
             # No level, BELOW_FLOOR included, leaves a group under its envelope.
             assert group.total_amount >= group_floor[group.group_key] * n
         # No day of a pillar, the last one included, under its daily floor.
-        for pillar, floor in _pillar_floors(_capacity(inputs), n).items():
+        for pillar, floor in daily_pillar_floors(_capacity(inputs), n).items():
             members = [g for g in review.groups if g.pillar == pillar]
             if members:
                 assert sum(g.daily_amount for g in members) >= floor

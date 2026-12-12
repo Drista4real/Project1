@@ -7,6 +7,7 @@ import 'package:project_one/features/community/data/community_repository.dart';
 import 'package:project_one/features/onboarding/cubit/monthly_setup_cubit.dart';
 import 'package:project_one/features/onboarding/widgets/setup_steps.dart';
 import 'package:project_one/features/plan/data/budget_plan_repository.dart';
+import 'package:project_one/shared/formatters/currency_formatter.dart';
 import 'package:share_plus/share_plus.dart';
 
 /// The six-step monthly setup: from the money a user has to a daily allowance.
@@ -73,24 +74,19 @@ class _MonthlySetupScreenState extends State<MonthlySetupScreen> {
     final days = state.durationDays;
     final daily = preview.dailyAllowance;
 
-    String fmt(num v) => v
-        .toStringAsFixed(0)
-        .replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (m) => '${m[1]}.',
-        );
+    String fmt(num v) => groupVndDigits(v.toStringAsFixed(0));
 
-    num groupAmount(String key) =>
-        preview.groups
-            .where((g) => g.groupKey == key)
-            .map((g) => g.dailyAmount)
-            .fold<num>(0, (a, b) => a + b);
+    num groupAmount(String key) => preview.groups
+        .where((g) => g.groupKey == key)
+        .map((g) => g.dailyAmount)
+        .fold<num>(0, (a, b) => a + b);
 
     final food = groupAmount('food');
     final transport = groupAmount('transport');
     final lifestyle = groupAmount('lifestyle');
 
-    final text = '🗓️ Kế hoạch chi tiêu của tôi ($days ngày)\n'
+    final text =
+        '🗓️ Kế hoạch chi tiêu của tôi ($days ngày)\n'
         '💰 Mỗi ngày được chi: ${fmt(daily)}đ\n'
         '🍜 Ăn uống: ${fmt(food)}đ/ngày\n'
         '🚌 Đi lại: ${fmt(transport)}đ/ngày\n'
@@ -139,9 +135,9 @@ class _MonthlySetupScreenState extends State<MonthlySetupScreen> {
                     ? 'Đã tạo kế hoạch và cập nhật số dư trong Sổ thu chi.'
                     : 'Đã tạo kế hoạch, nhưng chưa cập nhật được số dư: '
                           '${state.balanceSyncError}');
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(message)),
-          );
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(message)));
           context.go(shouldPublish ? AppRoutes.community : AppRoutes.plan);
         },
         builder: (context, state) => PopScope(
@@ -325,8 +321,12 @@ class _SetupFooter extends StatelessWidget {
                           height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : Icon(state.isLastStep ? Icons.check : Icons.arrow_forward),
-                  label: Text(state.isLastStep ? 'Bắt đầu kế hoạch' : 'Tiếp tục'),
+                      : Icon(
+                          state.isLastStep ? Icons.check : Icons.arrow_forward,
+                        ),
+                  label: Text(
+                    state.isLastStep ? 'Bắt đầu kế hoạch' : 'Tiếp tục',
+                  ),
                 ),
               ),
             ],
@@ -338,7 +338,8 @@ class _SetupFooter extends StatelessWidget {
               height: 48,
               child: OutlinedButton.icon(
                 key: const ValueKey('setup-share'),
-                onPressed: (state.canContinue && !state.submitting && onShare != null)
+                onPressed:
+                    (state.canContinue && !state.submitting && onShare != null)
                     ? onShare
                     : null,
                 style: OutlinedButton.styleFrom(

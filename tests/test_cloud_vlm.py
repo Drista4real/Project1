@@ -160,9 +160,9 @@ def test_local_key_configuration(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Use ignored dotenv files with explicit environment precedence."""
-    from app.infrastructure.ai.cloud_vlm import _gemini
+    from app.infrastructure.ai.cloud_vlm import _common, _gemini
 
-    monkeypatch.setattr(_gemini, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(_common, "PROJECT_ROOT", tmp_path)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     (tmp_path / "backend").mkdir()
     (tmp_path / "backend/.env").write_text(

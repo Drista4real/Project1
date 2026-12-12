@@ -3,6 +3,7 @@ import 'package:project_one/features/finance/domain/usecases/finance_insights.da
 import 'package:project_one/shared/formatters/currency_formatter.dart';
 import '../models/budget_month_overview.dart';
 import '../models/envelope_pillar.dart';
+import 'budget_month_selector.dart';
 import 'envelope_banner.dart';
 import 'budget_summary_card.dart';
 import 'budget_pillar_card.dart';
@@ -39,28 +40,10 @@ class BudgetOverviewContent extends StatelessWidget {
               eyebrow: 'NGÂN SÁCH KAKEIBO',
               title: 'Chi tiêu cân bằng mỗi tháng',
             ),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Ngân sách tháng ${overview.month.month}/${overview.month.year}',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Tháng trước',
-                  onPressed: () => onMonth(-1),
-                  icon: const Icon(Icons.chevron_left, size: 22),
-                ),
-                IconButton(
-                  tooltip: 'Tháng sau',
-                  onPressed: () => onMonth(1),
-                  icon: const Icon(Icons.chevron_right, size: 22),
-                ),
-              ],
+            BudgetMonthSelector(
+              label: 'Ngân sách',
+              month: overview.month,
+              onMonth: onMonth,
             ),
             BudgetSummaryCard(overview: overview),
             EnvelopeFundingCard(data: overview.envelopes),

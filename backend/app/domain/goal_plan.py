@@ -10,7 +10,7 @@ must be made there too.
 
 Rules beyond ADR 0018's text, decided with the engine:
 
-- The envelope floors are ``_pillar_floors(capacity, n)``, as a purchase
+- The envelope floors are ``daily_pillar_floors(capacity, n)``, as a purchase
   rebalance of the goal plan reads them. A plan shorter than a month gets a
   strict floor: the daily floor times ``n`` is close to the whole monthly
   limit, as it already is for any short plan.
@@ -38,10 +38,13 @@ from app.domain.budget_plan import (
     EnvelopeCapacity,
     GroupKey,
     Pillar,
-    _group_floors,
-    _pillar_floors,
     daily_survival_floor,
     quantize_money,
+)
+from app.domain.envelope_floors import (
+    daily_group_floors,
+    daily_pillar_floors,
+    groups_by_pillar,
 )
 
 #: The rules a goal plan result was computed with; stored on its proposal.
@@ -50,7 +53,7 @@ GOAL_PLAN_ALGORITHM_VERSION = "goal-plan-v1"
 _ZERO = Decimal("0")
 _CENTS = Decimal("100")
 #: The pillars that hold a plan group; culture and unexpected limits never bind.
-_PLAN_PILLARS = ("needs", "wants")
+_PLAN_PILLARS = groups_by_pillar(PLAN_GROUPS)
 
 NotApplicableReason = Literal[
     # The current plan ends today: a plan from tomorrow would have no day.
@@ -270,10 +273,9 @@ def _review(inputs: GoalPlanInputs) -> GoalPlanReview:
         for pillar, limit in inputs.category_limits.items()
     }
     current = {key: inputs.today_allocation[key] for key in PLAN_GROUPS}
-    pillar_floor = _pillar_floors(capacity, n)
-    group_floor = _group_floors(current, pillar_floor)
-    for pillar in _PLAN_PILLARS:
-        members = [key for key in PLAN_GROUPS if GROUP_PILLARS[key] == pillar]
+    pillar_floor = daily_pillar_floors(capacity, n)
+    group_floor = daily_group_floors(current, pillar_floor)
+    for pillar, members in _PLAN_PILLARS.items():
         if pillar_floor.get(pillar, _ZERO) > 0 and not any(
             current[key] for key in members
         ):
