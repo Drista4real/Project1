@@ -49,7 +49,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool get _biometrics => _preferences.biometrics;
   bool get _darkMode => _preferences.darkMode;
   bool get _loading => _cubit.state.loading;
-  bool get _saving => _cubit.state.saving || _updatingDevice;
   String? get _error => _cubit.state.error;
   FinanceRecord? get _profile => _cubit.state.data?.profile;
   List<FinanceRecord> get _tagRecords => _cubit.state.data?.tags ?? [];
@@ -67,7 +66,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _loadSettings() => _cubit.refresh();
 
   Future<void> _updateDevice(Future<void> Function() update) async {
-    if (_saving) return;
+    if (_updatingDevice) return;
     setState(() => _updatingDevice = true);
     try {
       await update();
@@ -516,7 +515,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                       FilledButton.icon(
-                        onPressed: _loading || _saving ? null : _loadSettings,
+                        onPressed: _loading || _updatingDevice
+                            ? null
+                            : _loadSettings,
                         icon: const Icon(Icons.sync, size: 15),
                         label: const Text(
                           'Tải lại',
@@ -624,7 +625,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         value: _reminders,
                         onChanged:
                             _loading ||
-                                _saving ||
+                                _updatingDevice ||
                                 _profile == null ||
                                 !_preferences.reminders.supported
                             ? null
@@ -640,7 +641,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   TextButton.icon(
                     onPressed:
                         _loading ||
-                            _saving ||
+                            _updatingDevice ||
                             _profile == null ||
                             !_preferences.reminders.supported
                         ? null
@@ -762,7 +763,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 value: _biometrics,
                 onChanged:
                     _loading ||
-                        _saving ||
+                        _updatingDevice ||
                         _profile == null ||
                         !_preferences.security.supported
                     ? null
@@ -779,7 +780,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: 'Áp dụng toàn ứng dụng trên thiết bị này',
               trailing: Switch(
                 value: _darkMode,
-                onChanged: _loading || _saving || _profile == null
+                onChanged: _loading || _updatingDevice || _profile == null
                     ? null
                     : (value) =>
                           _updateDevice(() => _preferences.setDarkMode(value)),

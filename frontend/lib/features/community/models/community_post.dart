@@ -1,5 +1,4 @@
 import 'package:project_one/core/network/json_numbers.dart';
-import 'package:project_one/features/plan/models/budget_plan_models.dart';
 import 'package:project_one/features/plan/widgets/plan_widgets.dart';
 
 /// One group allocation summary inside a community spending post.
@@ -191,45 +190,4 @@ class CommunityPost {
     likedByMe: json['liked_by_me'] as bool? ?? false,
     createdAt: DateTime.tryParse('${json['created_at'] ?? ''}')?.toLocal(),
   );
-
-  /// Build a post directly from a local [BudgetPlan] (used in previews/tests).
-  factory CommunityPost.fromBudgetPlan(
-    BudgetPlan plan, {
-    required String authorName,
-    String? authorAvatarUrl,
-    String? caption,
-    int likesCount = 0,
-    int commentsCount = 0,
-    bool likedByMe = false,
-  }) {
-    return CommunityPost(
-      id: plan.id,
-      planId: plan.id,
-      authorName: authorName,
-      authorAvatarUrl: authorAvatarUrl,
-      isOwnPost: true,
-      title: plan.title,
-      caption: caption,
-      totalIncome: plan.totalIncome,
-      fixedExpenses: plan.fixedExpenses,
-      savingsTarget: plan.savingsTarget,
-      spendableBudget: plan.spendableBudget,
-      dailyAllowance: plan.dailyAllowance,
-      durationDays: plan.durationDays,
-      startDate: plan.startDate,
-      groups: plan.groups
-          .map(
-            (g) => CommunityGroupItem(
-              key: g.groupKey,
-              label: planGroupLabels[g.groupKey] ?? g.groupKey,
-              dailyAmount: g.dailyAmount,
-              totalAmount: g.totalAmount,
-            ),
-          )
-          .toList(),
-      likesCount: likesCount,
-      commentsCount: commentsCount,
-      likedByMe: likedByMe,
-    );
-  }
 }

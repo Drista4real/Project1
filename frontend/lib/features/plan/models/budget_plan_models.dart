@@ -254,10 +254,7 @@ class PurchaseImpact {
   final int remainingDays;
   final String reason;
 
-  bool get isSafe => level == 'SAFE';
   bool get isWarning => level == 'WARNING_REBALANCE_NEEDED';
-  bool get isCritical => level == 'CRITICAL_DANGER';
-  bool get isUnknown => level == 'INSUFFICIENT_DATA';
 
   factory PurchaseImpact.fromJson(Map<String, dynamic> json) => PurchaseImpact(
     level: json['level'] as String? ?? 'INSUFFICIENT_DATA',

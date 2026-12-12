@@ -17,7 +17,6 @@ from app.domain.budget_plan import (
     BudgetPlanCreateInput,
     DailyAllocation,
     EnvelopeCapacity,
-    PlanAllocation,
     PlanEvent,
     PlanGroup,
     ProposalDraft,
@@ -662,15 +661,3 @@ def _rpc_error(error: APIError) -> TransactionError:
     if code in {"PT422", "23514", "22023"}:
         return TransactionError(422, error.message)
     return TransactionError(503, "Data service unavailable")
-
-
-def allocations_from_groups(groups: tuple[PlanGroup, ...]) -> list[PlanAllocation]:
-    """Convert plan groups into rebalance allocation entries."""
-    return [
-        PlanAllocation(
-            group_key=group.group_key,
-            pillar=group.pillar,
-            daily_amount=group.daily_amount,
-        )
-        for group in groups
-    ]

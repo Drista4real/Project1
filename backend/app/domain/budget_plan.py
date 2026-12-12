@@ -38,25 +38,13 @@ ImpactLevel = Literal[
 #: Where the capacity after a purchase stands against the survival floor.
 RiskLevel = Literal["NORMAL", "BELOW_FLOOR"]
 
-CONFIG_VERSION = "budget-engine-v1"
-
 #: The large purchase policy: P >= 10% x B_spendable or P >= 3 x D_current.
 LARGE_PURCHASE_POLICY = "large-purchase-v1"
 LARGE_PURCHASE_BUDGET_SHARE = Decimal("0.10")
 LARGE_PURCHASE_DAILY_MULTIPLE = 3
 
-#: Default share of the spendable budget per planning group.
-DEFAULT_GROUP_RATIOS: dict[str, int] = {
-    "food": 60,
-    "transport": 15,
-    "lifestyle": 25,
-}
-
 #: Pillars the engine may reduce, in the order the engine reduces them.
 CUT_ORDER: tuple[Pillar, ...] = ("wants", "culture", "unexpected")
-
-#: Minimum consecutive daily balances required before a forecast is trusted.
-MIN_BALANCE_POINTS = 8
 
 _CENTS = Decimal("0.01")
 

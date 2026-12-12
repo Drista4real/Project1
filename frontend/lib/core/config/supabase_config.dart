@@ -28,5 +28,4 @@ class SupabaseConfig {
 
   /// Kiểm tra xem người dùng hiện tại đã đăng nhập chưa
   static User? get currentUser => client.auth.currentUser;
-  static bool get isAuthenticated => currentUser != null;
 }

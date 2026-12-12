@@ -1071,18 +1071,3 @@ def build_chat_service(context) -> ChatService:
         model=model,
         system_prompt=SYSTEM_PROMPT,
     )
-
-
-def slot_payload(slots) -> dict:
-    """Render the collected slots for the audit trail."""
-    return slots.to_payload()
-
-
-def group_ratios_payload(ratios: Sequence[str]) -> GroupRatios:
-    """Build a group split from the configured names."""
-    return GroupRatios()
-
-
-def decimal_or_zero(value: Decimal | None) -> Decimal:
-    """Return a usable decimal without inventing a figure."""
-    return value if value is not None else Decimal("0")
