@@ -1,14 +1,11 @@
-# Model 4: receipt VLM and persona advice
+# Model 4 receipt extraction
 
-Architecture note (2026-10-18): Model 4 owns receipt extraction, including its
-receipt-level category; a Model 1 pass is optional for category-only ambiguity.
-The Advisor belongs to Model 2 even though its adapter lives in this directory.
-[ADR 0003](../../../../../docs/adr/0003-three-tier-ai-and-modality-fallback.md)
-and [the target specification](../../../../../docs/SPECIFICATION.md#55-ma-trận-fallback-theo-công-đoạn)
-define Gemini multimodal fallback that rereads the original image when Qwen
-extraction fails. The prototype is implemented only in the standalone Streamlit
-demo (`frontend/demo_pipeline.py`). Flutter, FastAPI and these shared model
-adapters remain unchanged; app integration is a later phase.
+Model 4 extracts receipts, including a receipt-level category.
+The authenticated [receipt route](../../../../../docs/adr/0008-shared-ingestion-model-runtime.md)
+uses Qwen and returns one expense draft for review. The standalone Streamlit
+demo (`frontend/demo_pipeline.py`) also implements the Gemini image fallback
+from [ADR 0004](../../../../../docs/adr/0004-three-tier-ai-and-modality-fallback.md).
+It rereads the original image when Qwen extraction fails.
 Configure compatible `GEMINI_AUDIO_MODEL` and `GEMINI_RECEIPT_MODEL` endpoints
 for demo fallback. Fallback runs automatically in the background, without a Gemini
 button or per-request approval dialog. User review before saving is separate
@@ -32,8 +29,8 @@ async `httpx` and the OpenAI-compatible chat completions API. Requests include
 Base64 images and a JSON schema prompt. FPT Cloud requests send
 `response_format=json_schema` with `strict=true`; other routes use JSON mode.
 Every response is strictly validated by Pydantic before use; JSON mode alone
-does not guarantee schema compliance. Gemini uses the asynchronous Google Gen AI
-SDK with `response_json_schema`; Advisor behavior remains unchanged.
+does not guarantee schema compliance. The demo's Gemini fallback uses the
+asynchronous Google Gen AI SDK with `response_json_schema`.
 The receipt parser strips a complete JSON Markdown fence and converts Vietnamese
 day/month/year dates (with `/`, `-`, or `.` separators and a four-digit year) to
 ISO dates before validation. Invalid dates, two-digit years, incorrect money
@@ -49,12 +46,8 @@ Configure `OPENROUTER_API_KEY`, `QWEN_BASE_URL` (default
 provider. Route availability must be checked independently of key validity.
 DashScope uses its compatible-mode base URL, `DASHSCOPE_API_KEY`, and native
 `qwen2.5-vl-7b-instruct` model ID. No automatic provider/model substitution occurs.
-Advisor credentials remain separate: `GEMINI_API_KEY`, with
-`GEMINI_MODEL=gemini-3.8-flash` in `backend/.env.example` (the code default stays
-`gemini-2.5-flash`). The chat shares `GEMINI_MODEL` and alone reads
-`GEMINI_FALLBACK_MODEL`; the advisor and ingestion have no fallback model. The
-original specification used 2.5 Flash; newer accounts may receive a
-model-unavailable response for that version. The demo uses `GEMINI_INPUT_MODEL` for text and
+Gemini calls use `GEMINI_API_KEY`. Chat reads `GEMINI_MODEL` and the optional
+`GEMINI_FALLBACK_MODEL`. The demo uses `GEMINI_INPUT_MODEL` for text and
 separate `GEMINI_AUDIO_MODEL`/`GEMINI_RECEIPT_MODEL` overrides for media
 (otherwise `GEMINI_INPUT_MODEL`). Model access must be checked for the account.
 
@@ -90,13 +83,12 @@ also read local `backend/.env` or repository-root `.env` when no environment
 key is set; these files are ignored by Git. An explicitly set environment
 variable, including an empty value, takes precedence over local dotenv files.
 Tests automatically enable mock mode even if a key is present, unless the constructor
-explicitly uses `test_mode=False`. The latter is used with HTTP/SDK doubles in tests;
-it enables real cloud mode outside tests. `is_mock` exposes the current mode.
+explicitly uses `test_mode=False`. Tests that exercise cloud mode use HTTP
+doubles. `is_mock` exposes the current mode.
 An explicit empty key disables cloud calls regardless of the environment.
 
-All public extraction and advisor operations are asynchronous. Each request has
-both a provider HTTP timeout and an outer asyncio deadline. Defaults
-are 15 seconds for receipt extraction and 10 seconds for advice. Call `aclose()`
+Receipt extraction is asynchronous. Each request has a provider HTTP timeout
+and an outer asyncio deadline. Both default to 15 seconds. Call `aclose()`
 when the adapter is no longer needed to release client resources.
 
 From `backend/`:
@@ -140,20 +132,6 @@ Live transport failures, rate limits, malformed JSON, or schema violations raise
 `CloudVLMError`; they never produce a fabricated receipt. Application workers may
 enqueue/retry those failures according to their task policy.
 
-`PersonaFinancialAdvisor` inherits the domain `IFinancialAdvisor`. Its methods
-consume already computed Model 2 metrics and flags. They never calculate a new
-balance, runway, burn rate, or safe spending limit. `alert_flag=False` returns
-`SAFE` locally without a Gemini request. True flags select `CASHFLOW_MISMATCH`
-for fixed income and `WINDFALL_DEPLETION` for flexible income. Model 2's
-unbounded runway representation (`None`) is accepted.
-
-Gemini receives the persona and metrics but is asked to produce qualitative
-Vietnamese prose without numbers. A changed risk type, numeric prose, timeout,
-or invalid response uses a deterministic local warning. Messages are capped at
-two sentences. For flexible income, Python formats and inserts the supplied
-`safe_to_spend` into the message; the LLM cannot invent a different daily limit.
-Mock advice uses the same warning templates.
-
 Run unit tests and lint from the repository root:
 
 ```powershell
@@ -162,5 +140,5 @@ python -m ruff check --config backend/pyproject.toml backend/app/infrastructure/
 ```
 
 Tests use AsyncMock clients and synthetic responses. No live provider requests or
-real API credentials are required. They validate the HTTP and SDK call contracts and local
+real API credentials are required. They validate the HTTP call contracts and local
 logic; actual receipt extraction quality requires real images and a live model.

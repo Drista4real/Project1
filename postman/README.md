@@ -59,7 +59,7 @@ Collection tự gửi `Authorization: Bearer {{access_token}}` cho API tài chí
 
 Gửi từng request trong quá trình làm quen. Các request POST/PATCH/DELETE thay đổi dữ liệu thật của tài khoản đăng nhập. Toàn collection là bộ ví dụ, không phải một kịch bản để chạy toàn bộ bằng Runner: tạo thu/chuyển ví sẽ thay `transaction_id`, cập nhật hồ sơ đổi tên người dùng, và một số module phụ thuộc bản ghi của module khác. Mỗi request có kiểm tra HTTP status trong kết quả script.
 
-**07 - Nhập liệu AI** kiểm tra `POST /api/v1/ingestion/text`: phân tích tiếng Việt thành bản nháp, tách hai khoản chi và yêu cầu review khi số tiền chưa rõ. Phân tích không lưu giao dịch; sau khi review mới dùng request tạo giao dịch. Endpoint chạy receipt, forecast và job status chưa được đăng ký nên chưa có ví dụ gọi chúng.
+**07 - Nhập liệu AI** kiểm tra `POST /api/v1/ingestion/text`: phân tích tiếng Việt thành bản nháp, tách hai khoản chi và yêu cầu review khi số tiền chưa rõ. Phân tích không lưu giao dịch; sau khi review mới dùng request tạo giao dịch. Bộ ví dụ này chưa bao gồm receipt và job status.
 
 ## Regression tự động trên CI
 

@@ -38,7 +38,6 @@ from app.domain.chat import (
     ChatTurn,
     GoalSlots,
     LanguageModel,
-    PlaceSuggestion,
     ToolCall,
     ToolOutcome,
     same_goal_name,
@@ -65,9 +64,6 @@ def _outcome_payload(outcome: ToolOutcome) -> dict:
 
 #: How many past messages are replayed to the model.
 HISTORY_LIMIT = 12
-
-#: The model proposes at most one tool call per turn.
-MAX_TOOL_CALLS = 1
 
 #: Patterns that indicate an instruction embedded in user supplied data.
 INJECTION_PATTERNS: tuple[str, ...] = (
@@ -902,10 +898,3 @@ def build_plan_input(slots: BudgetSlots) -> BudgetPlanCreateInput:
         survival_floor_override=slots.survival_floor_override,
         group_ratios=ratios or GroupRatios(),
     )
-
-
-def place_suggestions_payload(
-    suggestions: Sequence[PlaceSuggestion],
-) -> list[dict]:
-    """Render place suggestions as plain JSON for the audit trail."""
-    return [item.model_dump(mode="json") for item in suggestions]

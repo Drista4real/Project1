@@ -5,10 +5,6 @@ plan's own budget and the money the user actually recorded spending inside the
 plan window, so the remaining amount is a fact rather than a guess. When the
 plan has no allocation rows the balance is unknown and the caller reports
 `INSUFFICIENT_DATA` instead of inventing a number (ADR 0009).
-
-Reading recorded spending is not a forecast. The eight-point rule of Model 2
-guards extrapolation of a balance series; here the plan's grant and the
-confirmed transactions are both read, never projected.
 """
 
 from collections.abc import Callable

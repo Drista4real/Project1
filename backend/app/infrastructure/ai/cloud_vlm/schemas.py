@@ -1,4 +1,4 @@
-"""Strict Pydantic v2 contracts for receipt extraction and persona advice."""
+"""Strict Pydantic v2 contracts for receipt extraction."""
 
 from datetime import date
 from decimal import Decimal
@@ -6,7 +6,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.domain.interfaces.advisor_interface import AlertType
 from app.domain.interfaces.vlm_interface import ReceiptData, ReceiptItem
 
 Category = Literal["Ăn uống", "Đi lại", "Mua sắm", "Hóa đơn/Nhà ở", "Y tế", "Khác"]
@@ -56,15 +55,6 @@ class ReceiptExtractionResult(BaseModel):
             confidence_score=self.confidence_score,
             is_arithmetic_valid=self.is_arithmetic_valid,
         )
-
-
-class AdvisorAlertResponse(BaseModel):
-    """Validated persona message and optional action."""
-
-    model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
-    alert_type: AlertType
-    message: str = Field(min_length=1, max_length=1000)
-    suggested_action: str | None = Field(default=None, max_length=1000)
 
 
 class ReceiptSchema(BaseModel):

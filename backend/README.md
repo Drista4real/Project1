@@ -296,7 +296,7 @@ Model local được ưu tiên khi có checkpoint/cache. Quy tắc ngữ nghĩa 
 khoản quen thuộc vào danh mục hiện có ngay cả khi cloud lỗi (source `RULES`,
 không hiển thị như độ tin cậy của model). Các khoản chưa rõ được gửi Gemini
 trong một batch, chọn cả loại thu/chi và danh mục; `GEMINI_INPUT_MODEL` mặc định
-`gemini-3.1-flash-lite`, độc lập model tư vấn, timeout 20 giây.
+`gemini-3.1-flash-lite`, độc lập model chat, timeout 20 giây.
 Số tiền luôn được chuẩn hóa bằng Python, không giao LLM tính số tiền, số dư
 hoặc dự báo. Chỉ các khoản chưa thể phân loại mới yêu cầu chọn danh mục.
 Phong bao tự theo danh mục đã chọn. Ví ghi rõ trong câu phải khớp ví hiện có;
@@ -311,9 +311,8 @@ danh mục hoặc vuốt bỏ khoản. Ngân sách dùng dữ liệu đang lưu;
 được giới hạn theo người dùng và chỉ ghi nhớ sau khi lưu thành công. Nếu một
 yêu cầu lưu bị mất kết nối, kiểm tra sổ trước khi nhập lại để tránh lưu trùng.
 
-Model 1/2 và nhận dạng giọng nói offline không dùng hai API key này. Hóa đơn
-và dự báo không được triển khai thêm trong đợt nhập liệu này. Demo Streamlit
-vẫn chỉ hiển thị tín hiệu routing cho NLP; luồng fallback mới nằm ở API.
+Model 1 và nhận dạng giọng nói offline không cần hai API key này.
+Demo Streamlit có luồng fallback riêng cho văn bản, âm thanh và ảnh.
 Xem [tài liệu adapter Model 4](app/infrastructure/ai/cloud_vlm/README.md).
 
 ### Chuẩn bị giọng nói Android offline
@@ -427,7 +426,7 @@ Install the development dependencies plus the optional ML stacks before running
 the complete test suite (from `backend/`):
 
 ```powershell
-python -m pip install -r requirements-dev.txt -r requirements-classifier.txt -r requirements-forecaster.txt
+python -m pip install -r requirements-dev.txt -r requirements-classifier.txt
 ```
 
 ```powershell

@@ -69,7 +69,5 @@ abstract final class EnvelopeStyle {
   static const canvas = Color(0xFFF6FBF5);
   static const primary = Color(0xFF14422D);
   static const ink = Color(0xFF181D1A);
-  static const muted = Color(0xFF606A62);
-  static const soft = Color(0xFFF0F5F0);
   static const border = Color(0xFFEBEFEA);
 }

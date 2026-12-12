@@ -1,14 +1,14 @@
 # Demo AI trên Streamlit
 
-Demo sử dụng trực tiếp bốn adapter model trong `backend/app/infrastructure/ai/`.
-Ứng dụng Flutter hiện có vẫn chạy độc lập. Giai đoạn này tập trung kiểm thử model;
-phần đấu nối với app được thực hiện sau.
+Demo dùng các adapter của Model 1, 3 và 4 trong `backend/app/infrastructure/ai/`
+để phân tích giao dịch từ văn bản, giọng nói và hóa đơn. Demo chạy độc lập với
+ứng dụng Flutter và máy chủ FastAPI.
 
 ## Khởi động
 
 ### Đo cold start và chạy sau khi nạp sẵn
 
-Trong **Ghi chép & phân loại**, mở **Chuẩn bị model & đo thời gian** rồi bấm
+Mở **Chuẩn bị model & đo thời gian** rồi bấm
 **Nạp sẵn model 1 + 3**. Bước này chỉ nạp/chạy mẫu classifier cục bộ và nạp ASR;
 không gửi audio, ảnh hoặc câu mẫu lên cloud. ASR báo rõ mock nếu thiếu trọng số;
 việc nạp ASR chưa đo thời gian giải mã một bản ghi thật.
@@ -57,7 +57,7 @@ Các module backend chỉ được nạp khi cần và không khởi động Fas
 
 ## Nhập liệu và phân loại
 
-Màn hình đầu tiên hỗ trợ văn bản, âm thanh WAV PCM16/M4A/MP3 và ảnh hóa đơn JPEG/PNG/WebP.
+Ba tab nhập liệu hỗ trợ văn bản, âm thanh WAV PCM16/M4A/MP3 và ảnh hóa đơn JPEG/PNG/WebP.
 Mã điều phối riêng cho demo nằm trong `frontend/demo_pipeline.py`.
 
 ### Model 1: phân loại văn bản
@@ -96,7 +96,7 @@ Nếu schema hoặc dịch vụ không xử lý được, giao diện báo lỗi
 hồi thủ công, không tạo hóa đơn giả lập thay thế.
 
 Nút **Test hóa đơn mẫu (MOCK)** dùng hóa đơn mẫu cố định và không gửi dữ liệu
-lên cloud. Model 2 và hành vi Gemini Advisor/mẫu lời khuyên cục bộ được giữ nguyên.
+lên cloud.
 
 ## Cấu hình dịch vụ
 
@@ -138,9 +138,6 @@ và giọng nói tổng hợp trên `gemini-3.1-flash-lite`. Với tài khoản 
 `gemini-2.5-flash` trả lỗi không tìm thấy model (404). Mẫu giọng nói là tiếng Anh
 được tổng hợp bằng TTS, chưa chứng minh độ chính xác ASR tiếng Việt.
 
-`GEMINI_MODEL` hiện có vẫn chọn model cho Advisor. Thay đổi này không sửa phép
-tính của Model 2 hoặc cách Advisor tạo lời khuyên.
-
 ## Giới hạn fallback và dữ liệu
 
 Mỗi lần bấm phân tích dùng chung tối đa một yêu cầu fallback Gemini, với một lần
@@ -168,25 +165,6 @@ hoặc xóa; kết quả phân tích chỉ lưu mã băm nhận diện, không s
 Đổi đầu vào sẽ ẩn kết quả cũ. Fallback có thể tự gửi file lên cloud, vì vậy chỉ
 dùng dữ liệu bạn có quyền xử lý theo chính sách của nhà cung cấp đã cấu hình.
 
-## Dự báo dòng tiền và Advisor
-
-Màn hình dự báo cho phép chọn số dư hiện tại, loại thu nhập và ngày bắt đầu dự báo
-trong lịch sử. Ngày được lấy từ `balance_fixed.csv` hoặc `balance_flexible.csv`;
-mặc định là ngày quan sát cuối cùng có dữ liệu.
-
-Dự báo thu nhập cố định cần tám số dư lịch sử và checkpoint dự báo chênh lệch.
-Số dư nhập vào dịch chuyển mức số dư lịch sử, không đổi các chênh lệch quan sát.
-Ngày nhận lương được chọn ảnh hưởng đến biến đầu vào về ngày lương, số ngày đếm
-ngược và cảnh báo lệch dòng tiền. Dữ liệu huấn luyện giả định nhận lương ngày 5,
-nên lịch nhận lương khác cần được đo độ chính xác riêng. Biểu đồ hiển thị 30 ngày
-tương lai; ngày nhận lương cách 31 ngày không có ước lượng trong khoảng này.
-
-Dự báo thu nhập linh hoạt dùng mức chi hằng ngày nhập tay hoặc lịch sử chi tiêu
-đến ngày đã chọn. Model 2 tính bằng EWMA; mức tiêu hao bằng 0 sẽ hiển thị thời
-gian duy trì số dư không giới hạn. Advisor chỉ diễn giải chỉ số và cờ rủi ro đã
-có, không tự tính dự báo tài chính. Biểu đồ gồm số dư ban đầu, 30 số dư tương lai
-và đường ngang tại mức 0. Đổi kịch bản sẽ ẩn kết quả cũ đến khi tính lại.
-
 ## Chuẩn bị dữ liệu và trọng số
 
 Nếu thiếu dữ liệu hoặc checkpoint, chạy từ thư mục gốc repository:
@@ -194,7 +172,6 @@ Nếu thiếu dữ liệu hoặc checkpoint, chạy từ thư mục gốc reposi
 ```powershell
 python backend/scripts/generate_synthetic_data.py
 python backend/scripts/train_classifier.py
-python backend/scripts/train_forecaster.py
 ```
 
 Tải model PhoWhisper-tiny INT8 đã phát hành và cài thư viện ASR:
@@ -214,9 +191,7 @@ từ nguồn nếu cần.
 ## Kiểm thử và phạm vi nghiệm thu
 
 Khi thiếu file, thư viện hoặc file tải lên không hợp lệ, demo hiển thị thông báo
-lỗi dễ hiểu. Kết quả chỉ phục vụ thử nghiệm model, không ghi vào tài khoản tài
-chính. Mã Flutter, route FastAPI và hợp đồng model/domain dùng chung được giữ
-nguyên; việc tích hợp app thuộc giai đoạn sau khi đánh giá model.
+lỗi. Kết quả chỉ phục vụ thử nghiệm model, không ghi vào tài khoản tài chính.
 
 Chạy kiểm thử không dùng mạng từ thư mục gốc repository:
 

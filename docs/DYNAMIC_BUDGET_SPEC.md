@@ -36,11 +36,7 @@
 
 > Mọi phép chia ngân sách, kiểm tra số học, quyết định mức cảnh báo và ghi DB đều là **deterministic code ở Tầng 2**. LLM chỉ làm 3 việc: **giao tiếp**, **trích xuất slot**, và **phát sinh lời gọi tool**.
 
-Nguyên tắc này bám sát định nghĩa đã có sẵn trong repo:
-
-> **AI Advisor**: the language branch of Model 2 that explains existing forecast metrics and risk flags. It does not calculate or override financial quantities. — `GLOSSARY.md`
-
-> Model 2 still owns balance/forecast arithmetic. — `docs/adr/0004-three-tier-ai-and-modality-fallback.md`
+[ADR 0009](adr/0009-deterministic-budget-engine.md) và [ADR 0019](adr/0019-retire-cashflow-inference.md) giao việc tính tiền cho Budget Engine. Chatbot chỉ diễn giải kết quả.
 
 ### 0.2 Bảng phân công trách nhiệm
 
@@ -55,7 +51,7 @@ Nguyên tắc này bám sát định nghĩa đã có sẵn trong repo:
 | # | Bản gốc | Điều chỉnh | Lý do |
 |---|---|---|---|
 | **a** | Rebalance cắt `lifestyle` → 0 | Rebalance trên **4 trụ cột** `needs/wants/culture/unexpected`; `food/transport/lifestyle` chỉ là **projection theo danh mục** | `docs/adr/0005` chặn zero-out pillar có hạn mức; repo dùng 4 trụ cột (`backend/app/domain/management.py:16`), không phải 3 |
-| **b** | `D_new` tự tính trong tool | `simulate_purchase_impact` **gọi lại Model 2** để lấy số dư/runway còn lại | Tránh 2 nguồn sự thật về "tiền/ngày" |
+| **b** | `D_new` tự tính trong tool | `simulate_purchase_impact` đọc ngân sách và chi tiêu đã xác nhận | Dùng chung số tiền còn lại với màn hình kế hoạch |
 | **c** | `min_daily_survival = 70.000đ` hardcode | Suy ra từ `fixed_expenses` còn lại ÷ ngày còn lại; user override được; ngưỡng có version trong config | 70k là hằng số tùy ý → cảnh báo sai cho người thu nhập thấp |
 | **d** | `search_nearby_cheaper_places` | `search_nearby_similar_places`: lọc `rating ≥ 4.2`, `price_level ≤` mức user, `open_now` | Google Places **không** có giá cụ thể → không kết luận "rẻ hơn" được |
 
@@ -76,7 +72,7 @@ flowchart TD
         REG["Tool registry + Pydantic validate"]
         BE["BudgetPlanService"]
         PS["PurchaseImpactService"]
-        M2["Model 2 — Forecaster<br/>LightGBM / EWMA"]
+        PB["Ngân sách kế hoạch và chi tiêu đã xác nhận"]
         SLOT["SlotStore"]
     end
     subgraph T3["Tầng 3 — Cloud"]
@@ -94,7 +90,7 @@ flowchart TD
     GEM -->|"tool_call"| REG
     REG --> BE
     REG --> PS
-    PS --> M2
+    PS --> PB
     BE --> PLAN
     BE -->|"rebalance 1 RPC"| PLAN
 ```
@@ -362,7 +358,7 @@ Tool: simulate_purchase_impact(
         group_key="lifestyle", category="Giày dép")
   (không có plan_id hay ngày k: máy chủ tự chọn kế hoạch hiện hành và ngày k)
        │
-       ├─ Gọi Model 2 (FixedIncome/FlexibleIncome) → số dư còn lại thật
+       ├─ Đọc ngân sách có thể chi và các khoản chi đã xác nhận trong kỳ
        ├─ R_after = số_dư_còn_lại − purchase_amount
        ├─ D_new   = R_after / (duration_days − k + 1)
        └─ So với D_i và D_min → trả mức cảnh báo
@@ -385,11 +381,11 @@ UI hiển thị:
 ### 5.4 Công thức mô phỏng (deterministic)
 
 ```
-R_after = số_dư_còn_lại_từ_Model2 − purchase_amount
+R_after = ngân_sách_còn_lại − purchase_amount
 D_new   = R_after / (duration_days − k + 1)
 ```
 
-> **Điều chỉnh (b):** `R_after` **không** được tự tính bằng số liệu trong plan. Nó lấy từ **Model 2** — `FlexibleIncomeForecaster.calculate_runway()` / `FixedIncomeForecaster` — với lịch sử số dư thật. Budget Engine chỉ cộng `purchase_amount` vào trên kết quả của Model 2.
+> Budget Engine lấy ngân sách có thể chi trừ chi tiêu đã xác nhận trong kỳ sau khi xử lý các khoản cố định đã dự trù.
 
 ### 5.5 Ma trận mức cảnh báo
 
@@ -398,9 +394,7 @@ D_new   = R_after / (duration_days − k + 1)
 | `SAFE` | `D_new ≤ D_i` | ✅ Xanh. "Vẫn trong hạn mức ngày." |
 | `WARNING_REBALANCE_NEEDED` | `D_new > D_i` **và** `D_new ≥ D_min` | ⚠️ Vàng. "Hơi chặt, nên cân nhắc điều chỉnh." |
 | `CRITICAL_DANGER` | `D_new < D_min` | 🔴 Đỏ. "Vượt sàn sống tối thiểu." |
-| `INSUFFICIENT_DATA` | Thiếu lịch sử số dư ≥ 8 điểm (Model 2 yêu cầu) | ⚪ **Không đoán.** Giữ bản nháp cần kiểm tra. |
-
-> Model 2 cần **8 điểm số dư liên tiếp** để dự báo (`docs/.../forecaster/README.md`). Không đủ → `INSUFFICIENT_DATA`, tuyệt đối không ước lượng.
+| `INSUFFICIENT_DATA` | Chưa xác định được ngân sách còn lại | ⚪ **Không đoán.** Giữ bản nháp cần kiểm tra. |
 
 ### 5.6 Ngưỡng `D_min` (điều chỉnh c)
 
@@ -607,7 +601,7 @@ class IPlacesSearch(Protocol):
 | | Không sở hữu plan | 403 | Không tin `user_id` client |
 | | Version conflict | 409 | Frontend reload + hỏi lại |
 | | Idempotency trùng | Trả kết quả cũ | Không ghi lần 2 |
-| **Model 2** | < 8 điểm số dư | `INSUFFICIENT_DATA` | **Không ước lượng** |
+| **Ngân sách** | Thiếu dữ liệu phân bổ | `INSUFFICIENT_DATA` | **Không ước lượng** |
 | | Lỗi runtime | `needs_review` | Không trả số bịa |
 | **Gemini** | Timeout / 429 | Retry ≤ 3 lần, backoff + jitter | Trong cùng ngân sách |
 | | Hết budget | Giữ bản nháp cần kiểm tra | Không gọi thêm |
@@ -860,7 +854,7 @@ TOOL_REGISTRY: tuple[ToolSpec, ...] = (
 
 | Hạng mục | Yêu cầu | Ghi chú |
 |---|---|---|
-| Latency `simulate_purchase_impact` | < 300ms | Chỉ đọc + Model 2 cached |
+| Latency `simulate_purchase_impact` | < 300ms | Đọc kế hoạch và giao dịch |
 | Latency rebalance | < 800ms | 1 RPC |
 | Latency chat turn (không tool) | < 2s | — |
 | Latency chat turn (có tool) | < 4s | — |
@@ -871,7 +865,7 @@ TOOL_REGISTRY: tuple[ToolSpec, ...] = (
 | Quota | Giới hạn lượt chat + tool call/ngày/user | Rate limit |
 | Privacy | Media giữ tạm trong pipeline, có TTL xóa | NFR6 của SPEC |
 | Retry | ≤ 3 lần, exponential backoff + jitter | Không reset khi đổi provider |
-| Ngân sách cloud | 1 request fallback Gemini / job | Advisor là job riêng, budget riêng |
+| Ngân sách cloud | 1 request fallback Gemini / job | Áp dụng cho tác vụ nhập liệu |
 
 ---
 
@@ -999,11 +993,7 @@ flowchart LR
 - `POST /api/v1/ingestion/text` đã có kèm test (`backend/tests/api/test_ingestion.py`).
 
 **Phần còn nợ (đã tách):**
-- ~~Đăng ký `forecast.router` vào `api_router`~~ — **xong (#91)**. Route đã được
-  include; `get_cashflow_forecaster` trả `None` và route trả **503** kèm message
-  tiếng Việt thay vì `raise`. Lý do thật của lỗi ban đầu là route **404** (chưa
-  đăng ký), không phải 500: FastAPI đã tự chuyển `HTTPException` trong dependency
-  thành response 503 đúng cách.
+- Đã gỡ route tạo dự báo theo [ADR 0019](adr/0019-retire-cashflow-inference.md).
 - Tải + bundle model ASR (thiếu `encoder.int8.onnx` và `decoder.int8.onnx`) —
   **xong (#92)**. Đã tải từ Release `model3-phowhisper-tiny-int8-v1`, verify SHA256
   theo manifest, chép vào `frontend/assets/models/phowhisper-tiny/`, và cài
@@ -1142,10 +1132,10 @@ D có thể chuẩn bị port sớm (Ticket C đã có fake adapter).
 | Prompt injection từ ảnh hóa đơn | **Cao** | Tách vùng dữ liệu; tool chỉ nhận số đã chuẩn hóa; không tin chỉ dẫn trong media |
 | LLM tự tính sai số tiền rồi diễn giải | **Cao** | Mọi con số trong câu trả lời phải đến từ tool result, không từ prompt |
 | Hai nguồn sự thật về hạn mức | Trung bình | `daily_allocations` là projection của `budgets`; rebalance validate theo ADR 0005 |
-| Lệch số "tiền/ngày" giữa 2 màn hình | Trung bình | `simulate_purchase_impact` gọi lại Model 2, không tự tính |
+| Lệch số "tiền/ngày" giữa 2 màn hình | Trung bình | `simulate_purchase_impact` dùng chung dữ liệu chi tiêu với màn hình kế hoạch |
 | Partial write khi rebalance | Trung bình | 1 RPC transaction + `validate_envelope_capacity` trong DB |
 | Ngưỡng 70k cứng → cảnh báo sai | Trung bình | `D_min` suy ra từ `fixed_expenses`, override được |
-| Thiếu lịch sử số dư | Trung bình | `INSUFFICIENT_DATA` — không ước lượng |
+| Thiếu dữ liệu phân bổ | Trung bình | `INSUFFICIENT_DATA` — không ước lượng |
 | Places không có dữ liệu giá | Đã xử lý | Đổi tool thành "similar places" + ghi rõ giới hạn |
 | Slot mất khi app bị kill | Thấp | Lưu server-side trên `ai_chat_sessions` |
 | Media tốn băng thông / phí | Thấp | Giới hạn size + TTL xóa + quota/ngày |
@@ -1170,10 +1160,8 @@ A conversational assistant is proposed to collect budget inputs, allocate
 spending across days, evaluate a purchase before it happens, and rebalance
 remaining days when the user confirms it.
 
-The proposal places the allocation arithmetic in an LLM prompt. That conflicts
-with the existing domain boundary: the AI Advisor explains metrics and never
-calculates or overrides financial quantities (GLOSSARY.md), and Model 2 owns
-balance and forecast arithmetic (ADR 0004).
+The proposal places allocation arithmetic in an LLM prompt. ADR 0009 assigns
+this calculation to the deterministic Budget Engine.
 
 The proposal also assigns three spending groups (food, transport, lifestyle) and
 reduces a pillar to zero when rebalancing. The application already uses four
@@ -1195,10 +1183,8 @@ operates on the four existing pillars and obeys the ADR 0005 blocking
 validation. Group categories such as food, transport and lifestyle map onto
 those pillars; they are not a second source of truth for limits.
 
-Purchase simulation reuses Model 2 output instead of recomputing a runway, so
-the application shows one authoritative remaining-balance figure. When balance
-history is insufficient the tool reports INSUFFICIENT_DATA and does not
-estimate.
+Purchase simulation uses the plan's spendable budget and confirmed spending
+within the plan window. An unknown balance results in `INSUFFICIENT_DATA`.
 
 The minimum daily survival floor is derived from remaining fixed expenses over
 remaining days, with a user override. It is not a fixed constant.
@@ -1220,7 +1206,7 @@ dependency. Conversation quality depends on the LLM, but money never does.
 The three-group proposal cannot be implemented literally; user-facing labels
 must map onto the four-pillar envelope model or the pillar vocabulary changes.
 
-Purchase simulation requires sufficient balance history from Model 2.
+Purchase simulation requires a plan with a known spendable budget.
 
 Media-based purchase advice depends on the audio and receipt ingestion routes
 that ADR 0004 lists as deferred. Those routes are a prerequisite, not an
@@ -1237,13 +1223,11 @@ writes chat sessions that ADR 0001 currently exposes as read-only.
 | Hạng mục | Trạng thái | Vị trí |
 |---|---|---|
 | Model 1 (PhoBERT + LightGBM) | ✅ **Đang chạy** — `/ready/ai` trả 200 | `backend/app/infrastructure/ai/classifier/runtime.py` |
-| Model 2 (LightGBM / EWMA) | ✅ Code đủ, ⚠️ route đã đăng ký nhưng chưa có forecaster → 503 | `backend/app/infrastructure/ai/forecaster/` |
 | Model 3 (PhoWhisper offline) | ✅ Artifact đã tải + bundle, `sherpa_onnx`/`av` đã cài — ⚠️ còn kiểm chứng thủ công trên Android | `backend/app/infrastructure/ai/edge_asr/recognizer.py`, `frontend/lib/features/ai/services/voice_input_native.dart` |
 | Model 4 (Qwen VLM) | ⚠️ Adapter có, ❌ chưa có route HTTP, ❌ chưa nối nút Camera | `backend/app/infrastructure/ai/cloud_vlm/qwen_client.py` |
 | `/api/v1/ingestion/text` | ✅ Đang chạy, có test hồi quy transcript (#94) | `backend/app/api/v1/ingestion.py:60` |
 | `/api/v1/ingestion/audio` | ❌ Chưa có route | `execute_audio()` tồn tại, không route |
 | `/api/v1/ingestion/receipt` | ❌ Chưa có route (ADR 0008 — cố ý) | `ingest_receipt()` là hook; nút "Hóa đơn" giải thích trạng thái (#93) |
-| `/api/v1/forecast` | ⚠️ Đã include vào `api_router`, trả 503 (chưa cấu hình forecaster) | `backend/app/api/v1/router.py` |
 | `/api/v1/budget-plans` | ✅ Đang chạy — 6 endpoint | `backend/app/api/v1/endpoints/budget_plans.py` |
 | `/api/v1/chat` | ✅ Đang chạy — 5 endpoint | `backend/app/api/v1/endpoints/chat.py` |
 | `budgets` / 4 trụ cột | ✅ Đang chạy | `frontend/supabase/schema.sql:127` |

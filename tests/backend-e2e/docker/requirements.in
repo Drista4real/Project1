@@ -3,4 +3,3 @@
 torch==2.14.1+cpu
 -r ../../../backend/requirements-dev.txt
 -r ../../../backend/requirements-classifier.txt
--r ../../../backend/requirements-forecaster.txt

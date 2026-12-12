@@ -47,7 +47,6 @@ class AppTheme {
   // Brand Colors từ Stitch "Kakeibo Zen"
   static const Color primaryForestGreen = Color(0xFF2D5A43); // Deep sage
   static const Color secondaryMint = Color(0xFFD8EDE2); // Soft mint
-  static const Color lightMintBg = Color(0xFFF1F5F0);
   static const Color bgCanvas = Color(0xFFF6FBF5); // Warm porcelain
   static const Color cardSurface = Colors.white;
 
@@ -56,7 +55,6 @@ class AppTheme {
   static const Color incomeEmerald = Color(0xFF4E9F86); // Soft jade
   static const Color warningAmber = Color(0xFFF59E0B);
   static const Color textCharcoal = Color(0xFF1F2421); // Sumi charcoal
-  static const Color textMuted = Color(0xFF7B8782); // Slate stone
   static const Color borderLight = Color(0xFFE5E7DF);
 
   static ThemeData get kakeiboTheme {

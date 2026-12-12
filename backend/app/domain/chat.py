@@ -32,15 +32,6 @@ OPTIONAL_SLOTS: tuple[str, ...] = (
 #: Every slot name the assistant may store.
 KNOWN_SLOTS: tuple[str, ...] = REQUIRED_SLOTS + OPTIONAL_SLOTS
 
-ToolName = Literal[
-    "create_budget_plan",
-    "simulate_purchase_impact",
-    "propose_rebalance",
-    "search_nearby_similar_places",
-    "confirm_and_rebalance_budget",
-    "ask_user_question",
-]
-
 Sender = Literal["user", "assistant", "system"]
 
 

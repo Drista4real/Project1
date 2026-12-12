@@ -2,6 +2,7 @@
 
 Date: 2026-11-01. Status: accepted.
 Ticket: Ticket A of `docs/DYNAMIC_BUDGET_SPEC.md`.
+[ADR 0019](0019-retire-cashflow-inference.md) supersedes the forecast history requirement below.
 
 The budget engine computes money. A language model never does. Plan creation,
 the spendable budget, the daily allowance, the survival floor, the group split,

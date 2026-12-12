@@ -25,7 +25,6 @@ class AuthState {
   final String? message;
   final bool authenticated;
   final DateTime? resendAt;
-  bool get register => mode == AuthMode.register;
 
   AuthState copyWith({
     AuthStep? step,
@@ -83,9 +82,6 @@ class AuthCubit extends Cubit<AuthState> {
       ),
     );
   }
-
-  void toggleMode() =>
-      setMode(state.register ? AuthMode.login : AuthMode.register);
 
   void setMode(AuthMode mode) {
     if (isClosed || state.busy || _passwordSessionToken != null) return;

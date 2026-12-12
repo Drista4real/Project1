@@ -31,7 +31,6 @@ class SettingsState {
   SettingsState({
     this.data,
     this.loading = false,
-    this.saving = false,
     this.error,
     this.query = '',
     this.range = 'Tháng này',
@@ -40,7 +39,6 @@ class SettingsState {
   }) : tags = Set.unmodifiable(tags);
   final SettingsData? data;
   final bool loading;
-  final bool saving;
   final String? error;
   final String query;
   final String range;
@@ -51,7 +49,6 @@ class SettingsState {
     SettingsData? data,
     bool clearData = false,
     bool? loading,
-    bool? saving,
     String? error,
     bool clearError = false,
     String? query,
@@ -61,7 +58,6 @@ class SettingsState {
   }) => SettingsState(
     data: clearData ? null : data ?? this.data,
     loading: loading ?? this.loading,
-    saving: saving ?? this.saving,
     error: clearError ? null : error ?? this.error,
     query: query ?? this.query,
     range: range ?? this.range,
@@ -200,17 +196,6 @@ class SettingsCubit extends Cubit<SettingsState> {
       if (!isClosed && generation == _generation) {
         emit(state.copyWith(loading: false, error: '$error', clearData: true));
       }
-    }
-  }
-
-  Future<void> savePreference(String field, dynamic value) async {
-    if (isClosed || state.saving || state.data == null) return;
-    emit(state.copyWith(saving: true));
-    try {
-      await repository.save('profile', {field: value}, key: 'me');
-      if (!isClosed) await refresh();
-    } finally {
-      if (!isClosed) emit(state.copyWith(saving: false));
     }
   }
 }

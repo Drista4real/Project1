@@ -59,7 +59,7 @@ class DemoReceipt(ReceiptExtractionResult):
 
 
 def create_demo_client(api_key: str | None) -> genai.Client | None:
-    """Bound demo retries without changing the shared transport or Advisor."""
+    """Limit each demo fallback to a single transport attempt."""
     if (
         "pytest" in sys.modules
         or os.getenv("PYTEST_CURRENT_TEST")
@@ -225,7 +225,7 @@ def count_normalized_amounts(text: str) -> int:
 
 
 class DemoPipeline:
-    """Orchestrate demo Models 1/3/4; Model 2 and Advisor are outside this module."""
+    """Orchestrate text, voice and receipt ingestion for Models 1, 3 and 4."""
 
     def __init__(
         self,

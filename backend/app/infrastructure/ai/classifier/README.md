@@ -106,7 +106,7 @@ From the repository root, install the optional NLP dependencies and train:
 
 ```powershell
 python -m pip install -r backend/requirements-classifier.txt
-python backend/scripts/generate_synthetic_data.py --transactions-only
+python backend/scripts/generate_synthetic_data.py
 python backend/scripts/train_classifier.py
 ```
 

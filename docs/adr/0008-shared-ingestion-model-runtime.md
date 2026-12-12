@@ -2,6 +2,7 @@
 
 Date: 2026-10-29. Status: accepted, backend and Streamlit only.
 Implementation: [#85](https://github.com/Drista4real/Project1/issues/85).
+[ADR 0019](0019-retire-cashflow-inference.md) retires the forecaster and Advisor mentioned below.
 
 ## Android quick input integration — 2026-11-15
 

@@ -10,7 +10,6 @@ demos can inject `FakePlacesSearch` explicitly.
 
 import hashlib
 import logging
-import math
 from collections.abc import Sequence
 
 from app.domain.chat import PlaceSuggestion
@@ -18,8 +17,6 @@ from app.infrastructure.ai.cloud_vlm._common import configured_value
 
 logger = logging.getLogger(__name__)
 
-#: Prices of the deterministic fake dataset, in VND.
-_FAKE_PRICES: tuple[int, ...] = (25_000, 35_000, 45_000, 60_000, 85_000)
 _FAKE_RATINGS: tuple[float, ...] = (4.3, 4.5, 4.6, 4.7, 4.8)
 _FAKE_NAMES: tuple[str, ...] = (
     "Quán Cà phê Gia đình",
@@ -195,19 +192,3 @@ def build_places_search(api_key: str | None = None) -> GooglePlacesSearch:
 
 class PlacesUnavailable(Exception):
     """The place search is not configured or temporarily unreachable."""
-
-
-def haversine_meters(
-    lat1: float, lon1: float, lat2: float, lon2: float
-) -> float:
-    """Return the great-circle distance in meters between two points."""
-    radius = 6_371_000.0
-    phi1 = math.radians(lat1)
-    phi2 = math.radians(lat2)
-    delta_phi = math.radians(lat2 - lat1)
-    delta_lambda = math.radians(lon2 - lon1)
-    a = (
-        math.sin(delta_phi / 2) ** 2
-        + math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2) ** 2
-    )
-    return 2 * radius * math.asin(math.sqrt(a))

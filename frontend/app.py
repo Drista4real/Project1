@@ -1,4 +1,4 @@
-"""Streamlit demo connecting directly to the four local/cloud AI adapters."""
+"""Standalone Streamlit demo for text, voice and receipt ingestion."""
 
 from __future__ import annotations
 
@@ -6,13 +6,10 @@ import asyncio
 import hashlib
 import logging
 import sys
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from time import perf_counter
 from typing import TYPE_CHECKING, Any
 
-import plotly.graph_objects as go
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,22 +28,9 @@ if TYPE_CHECKING:
         VietnameseFinancialSlangNormalizer,
     )
     from app.infrastructure.ai.edge_asr.recognizer import SherpaOnnxRecognizer
-    from app.infrastructure.ai.forecaster.fixed_income import FixedIncomeForecaster
 
 logger = logging.getLogger(__name__)
 HANDLED_ERRORS = (ImportError, OSError, ValueError, RuntimeError)
-
-
-@dataclass(frozen=True)
-class Controls:
-    """One immutable dashboard scenario, used to invalidate stale output."""
-
-    profile: str
-    balance: float
-    as_of: date
-    payday: date | None
-    daily_expense: float
-    use_history: bool
 
 
 def money(value: float | int | None) -> str:
@@ -81,14 +65,6 @@ def recognizer(mock_mode: bool = False) -> SherpaOnnxRecognizer:
     from app.infrastructure.ai.edge_asr.recognizer import SherpaOnnxRecognizer
 
     return SherpaOnnxRecognizer(mock_mode=mock_mode)
-
-
-@st.cache_resource(show_spinner=False)
-def fixed_forecaster() -> FixedIncomeForecaster:
-    """Load the delta checkpoint once; history is read by the adapter on demand."""
-    from app.infrastructure.ai.forecaster.fixed_income import FixedIncomeForecaster
-
-    return FixedIncomeForecaster()
 
 
 def friendly_error(context: str, exc: Exception) -> None:
@@ -137,8 +113,7 @@ def friendly_error(context: str, exc: Exception) -> None:
         )
     elif isinstance(exc, ValueError):
         st.error(
-            f"{context}: dữ liệu chưa hợp lệ. "
-            "Kiểm tra nội dung, định dạng file và ngày dự báo."
+            f"{context}: dữ liệu chưa hợp lệ. Kiểm tra nội dung và định dạng file."
         )
     else:
         st.error(
@@ -421,8 +396,8 @@ def ingestion_screen() -> None:
                 st.caption("CLOUD · Qwen Structured Output")
 
 
-def sidebar_controls() -> Controls:
-    """Collect a scenario using actual available history dates and explicit inputs."""
+def sidebar_controls() -> None:
+    """Configure the providers used for receipt extraction and fallback."""
     with st.sidebar:
         with st.expander("Kết nối Qwen"):
             st.text_input(
@@ -438,246 +413,20 @@ def sidebar_controls() -> Controls:
                 type="password",
                 key="gemini_api_key",
                 help=(
-                    "Dùng cho Advisor và fallback text/audio/ảnh của demo; "
-                    "để trống để dùng biến môi trường."
+                    "Dùng khi cần xử lý dự phòng văn bản, âm thanh hoặc ảnh. "
+                    "Để trống để dùng biến môi trường."
                 ),
             )
             st.caption("Key nhập tại đây chỉ dùng trong phiên làm việc hiện tại.")
-        st.header("Kịch bản dòng tiền")
-        profile = st.radio(
-            "Hồ sơ", ["Thu nhập cố định", "Thu nhập linh hoạt"], key="income_profile"
-        )
-        balance = st.number_input(
-            "Số dư hiện tại (VND)", value=10_000_000.0, step=500_000.0, format="%.0f"
-        )
-        today = datetime.now(timezone(timedelta(hours=7))).date()
-        first, last = today, today
-        try:
-            from app.infrastructure.ai.forecaster.features import load_daily_cashflows
-
-            path = (
-                ROOT
-                / "data/processed"
-                / (
-                    "balance_fixed.csv"
-                    if profile == "Thu nhập cố định"
-                    else "balance_flexible.csv"
-                )
-            )
-            rows = load_daily_cashflows(path)
-            first = (
-                rows[7].day
-                if profile == "Thu nhập cố định" and len(rows) >= 8
-                else rows[0].day
-            )
-            last = rows[-1].day
-            st.caption(f"Lịch sử mô phỏng: {rows[0].day:%d/%m/%Y} – {last:%d/%m/%Y}")
-        except HANDLED_ERRORS:
-            st.caption("Chưa có lịch sử phù hợp. Sinh dữ liệu trước khi dự báo.")
-        as_of = st.date_input(
-            "Ngày bắt đầu dự báo",
-            value=last,
-            min_value=first,
-            max_value=last,
-            key=f"as_of_{profile}",
-        )
-        payday = None
-        daily_expense = 200_000.0
-        use_history = False
-        if profile == "Thu nhập cố định":
-            next_month = as_of.replace(day=28) + timedelta(days=4)
-            default_payday = (
-                as_of.replace(day=5) if as_of.day < 5 else next_month.replace(day=5)
-            )
-            payday = st.date_input(
-                "Ngày nhận lương tiếp theo",
-                value=default_payday,
-                min_value=as_of + timedelta(days=1),
-                max_value=as_of + timedelta(days=31),
-                key=f"payday_{as_of}",
-            )
-            st.caption(
-                "Dự báo dùng ngày lương được chọn; "
-                "lương mô phỏng 15 triệu, tiền trọ ngày 30."
-            )
-        else:
-            use_history = st.checkbox("Dùng chi tiêu từ lịch sử", value=False)
-            daily_expense = st.number_input(
-                "Chi tiêu trung bình/ngày (VND)",
-                min_value=0.0,
-                value=200_000.0,
-                step=50_000.0,
-                format="%.0f",
-                disabled=use_history,
-            )
-            st.caption(
-                "Nhập tay mô phỏng chi không đổi; "
-                "lịch sử dùng các khoản chi thực tế trong CSV."
-            )
-    return Controls(
-        profile, float(balance), as_of, payday, float(daily_expense), use_history
-    )
-
-
-async def advice(
-    controls: Controls, result: dict[str, Any], api_key: str | None = None
-) -> dict[str, Any]:
-    """Generate persona advice from adapter metrics and close the per-task client."""
-    from app.infrastructure.ai.cloud_vlm._gemini import configured_model_name
-    from app.infrastructure.ai.cloud_vlm.advisor import PersonaFinancialAdvisor
-
-    advisor = PersonaFinancialAdvisor(
-        api_key=api_key, model_name=configured_model_name()
-    )
-    try:
-        if controls.profile == "Thu nhập cố định":
-            alert = await advisor.generate_fixed_income_alert(
-                controls.balance,
-                result["countdown_to_payday"],
-                result["trajectory"],
-                result["alert_flag"],
-            )
-        else:
-            alert = await advisor.generate_flexible_income_alert(
-                controls.balance,
-                result["runway_days"],
-                result["safe_to_spend"],
-                result["alert_flag"],
-            )
-        return dict(alert=alert.model_dump(), mock=advisor.is_mock)
-    finally:
-        await advisor.aclose()
-
-
-def calculate_dashboard(controls: Controls) -> dict[str, Any]:
-    """Delegate all financial projections to Model 2 and prose to Model 4."""
-    start = perf_counter()
-    if controls.profile == "Thu nhập cố định":
-        result = dict(
-            fixed_forecaster().forecast_30_days(
-                controls.balance, controls.as_of, payday_date=controls.payday
-            )
-        )
-    else:
-        from app.infrastructure.ai.forecaster.flexible_income import (
-            FlexibleIncomeForecaster,
-        )
-
-        forecaster = FlexibleIncomeForecaster()
-        expenses = (
-            forecaster.load_expenses(controls.as_of)
-            if controls.use_history
-            else [controls.daily_expense] * 30
-        )
-        result = dict(forecaster.calculate_runway(controls.balance, expenses))
-        result["trajectory"] = [
-            dict(date=(controls.as_of + timedelta(days=i)).isoformat(), balance=b)
-            for i, b in enumerate(result["trajectory_30d"], 1)
-        ]
-    result["model_latency"] = (perf_counter() - start) * 1000
-    result.update(
-        asyncio.run(
-            advice(
-                controls, result, api_key=st.session_state.get("gemini_api_key") or None
-            )
-        )
-    )
-    return result
-
-
-def dashboard_screen(controls: Controls) -> None:
-    """Display correct KPIs, a Plotly trajectory, and deterministic risk advice."""
-    st.subheader("Nhìn trước dòng tiền 30 ngày")
-    st.caption(f"{controls.profile} · Số dư khởi điểm {money(controls.balance)}")
-    if st.button("Cập nhật dự báo", type="primary", key="update_forecast"):
-        st.session_state.pop("dashboard_result", None)
-        try:
-            with st.spinner("Đang dự báo và chuẩn bị lời khuyên…"):
-                st.session_state["dashboard_result"] = (
-                    controls,
-                    calculate_dashboard(controls),
-                )
-        except HANDLED_ERRORS as exc:
-            friendly_error("Dự báo dòng tiền", exc)
-    saved = st.session_state.get("dashboard_result")
-    if saved is None or saved[0] != controls:
-        st.info("Chọn kịch bản ở thanh bên và bấm Cập nhật dự báo.")
-        return
-    result = saved[1]
-    columns = st.columns(3)
-    if controls.profile == "Thu nhập cố định":
-        columns[0].metric("Còn tới kỳ lương", f"{result['countdown_to_payday']} ngày")
-        payday_balance = next(
-            (
-                p["balance"]
-                for p in result["trajectory"]
-                if p["date"] == controls.payday.isoformat()
-            ),
-            None,
-        )
-        columns[1].metric("Số dư ngày nhận lương", money(payday_balance))
-        if payday_balance is None:
-            columns[1].caption("Ngày lương nằm ngoài chuỗi dự báo 30 ngày.")
-    else:
-        runway = result["runway_days"]
-        columns[0].metric(
-            "Runway", "Không giới hạn" if runway is None else f"{runway:.1f} ngày"
-        )
-        columns[1].metric("Safe-to-spend / ngày", money(result["safe_to_spend"]))
-    columns[2].metric("Dự báo Model 2", f"{result['model_latency']:.1f} ms")
-    dates = [controls.as_of.isoformat()] + [p["date"] for p in result["trajectory"]]
-    balances = [controls.balance] + [p["balance"] for p in result["trajectory"]]
-    figure = go.Figure(
-        go.Scatter(
-            x=dates,
-            y=balances,
-            mode="lines+markers",
-            name="Số dư dự kiến",
-            line=dict(color="#24b7a4", width=3),
-            marker=dict(size=4),
-        )
-    )
-    figure.add_hline(
-        y=0, line_dash="dash", line_color="#ef6b73", annotation_text="0 VND"
-    )
-    figure.update_layout(
-        height=420,
-        xaxis_title="Ngày",
-        yaxis_title="Số dư (VND)",
-        hovermode="x unified",
-        margin=dict(l=20, r=20, t=30, b=20),
-    )
-    st.plotly_chart(figure, width="stretch", key="forecast_chart")
-    st.subheader("AI Advisor")
-    st.badge("Powered by Gemini 2.5 Flash (Financial Advisor)", color="violet")
-    alert = result["alert"]
-    if result["alert_flag"]:
-        st.warning(alert["message"])
-    else:
-        st.success(alert["message"])
-    if alert["suggested_action"]:
-        st.write("**Gợi ý hành động:**", alert["suggested_action"])
-    if result["mock"]:
-        st.caption(
-            "Advisor dùng mẫu lời khuyên cục bộ (MOCK); số liệu do Model 2 tính."
-        )
-    with st.expander("Xem bảng dự báo"):
-        st.dataframe(result["trajectory"], hide_index=True, width="stretch")
 
 
 def main() -> None:
     """Compose the standalone Streamlit demo without importing the FastAPI app."""
     st.set_page_config(page_title="Kakeibo · AI Lab", page_icon="💸", layout="wide")
     st.title("Kakeibo · AI Lab")
-    st.caption("Ghi chép đa phương thức và dự báo dòng tiền cá nhân")
-    controls = sidebar_controls()
-    ingestion, dashboard = st.tabs(
-        ["01 · Ghi chép & phân loại", "02 · Dự báo & Advisor"]
-    )
-    with ingestion:
-        ingestion_screen()
-    with dashboard:
-        dashboard_screen(controls)
+    st.caption("Ghi chép và phân loại giao dịch từ văn bản, giọng nói hoặc hóa đơn")
+    sidebar_controls()
+    ingestion_screen()
 
 
 if __name__ == "__main__":
