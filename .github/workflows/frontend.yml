@@ -3,6 +3,7 @@ name: Flutter checks
 on:
   workflow_dispatch:
   push:
+    branches: [main, develop]
     paths:
       - 'frontend/**'
       - '.github/workflows/frontend.yml'
@@ -31,6 +32,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            frontend/android/**/*.gradle.kts
+            frontend/android/gradle.properties
+            frontend/android/gradle/wrapper/gradle-wrapper.properties
+            frontend/pubspec.lock
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           flutter-version: '3.47.7'
@@ -46,7 +53,24 @@ jobs:
           set -o pipefail
           flutter test --no-pub --coverage --reporter expanded 2>&1 | tee test-reports/flutter.txt
       - name: Build Android debug APK (without generated offline ASR models)
-        run: flutter build apk --debug --no-pub
+        shell: bash
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/flutter-apk.log"
+          # Overwrite the log so an earlier 429 cannot trigger a retry on a new error.
+          for attempt in 1 2 3; do
+            if flutter build apk --debug --no-pub 2>&1 | tee "$log"; then
+              exit 0
+            else
+              status=$?
+            fi
+            if (( attempt == 3 )) || ! grep -Eiq 'https://repo\.maven\.apache\.org/.*(status code 429\b|429 Too Many Requests)' "$log"; then
+              exit "$status"
+            fi
+            delay=$((60 * attempt))
+            echo "::warning::Maven Central returned HTTP 429. Retrying APK build in ${delay}s."
+            sleep "$delay"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

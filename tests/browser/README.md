@@ -26,9 +26,10 @@ push / pull_request / workflow_dispatch
   vào `browser.json`; không xem đây là môi trường browser cố định phiên bản.
 - `fail-fast: false`: lỗi Chrome không hủy test Edge/Firefox. Không retry hay
   dùng `continue-on-error`; gate chỉ đạt khi build và mọi browser đều đạt.
-- Bật trên push/PR thay đổi `frontend/**`, `tests/browser/**` hoặc workflow.
+- Chạy khi push lên `main` hoặc `develop`, hoặc khi mở hay cập nhật PR,
+  nếu có thay đổi trong `frontend/**`, `tests/browser/**` hoặc chính workflow.
   Muốn chạy thủ công: **Actions → Selenium web browsers → Run workflow** sau
-  khi workflow có trên default branch. Push trigger chạy trên nhánh chứa file.
+  khi workflow có trên default branch.
 - Đây là CI, không publish website hoặc deploy backend. Gate cũng chịu path
   filter của workflow; nếu muốn bắt buộc với mọi PR, cần bỏ filter hoặc thêm
   workflow điều phối luôn chạy trước khi cấu hình branch protection.

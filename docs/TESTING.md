@@ -52,9 +52,13 @@ test log và coverage ngay cả khi bước sau thất bại. Không phát hành
 thành bản release. Bản có voice cần model thật và manifest được xác minh bằng
 `frontend/scripts/prepare_voice_assets.py` trước build, rồi kiểm tra trên thiết bị.
 
-Java và Postman chạy trên **GitHub Actions → Backend Java E2E**, bằng push/PR
-chạm các đường dẫn backend/schema/test hoặc `postman/ci`; cũng có
-`workflow_dispatch`. Xem [hướng dẫn stack](../tests/backend-e2e/README.md).
+Cả bốn workflow CI chỉ chạy theo sự kiện push trên `main` và `develop`.
+Khi mở, mở lại hoặc cập nhật PR từ bất kỳ nhánh nào, CI vẫn chạy theo
+sự kiện `pull_request`. Cả hai sự kiện đều áp dụng bộ lọc đường dẫn riêng
+của từng workflow. Có thể chạy thủ công bằng `workflow_dispatch`.
+
+Java và Postman chạy trong **GitHub Actions → Backend Java E2E**.
+Xem [hướng dẫn stack](../tests/backend-e2e/README.md).
 Mỗi job sinh credential riêng, không dùng `.env` production, không mở cổng host,
 luôn thu báo cáo và xóa container/volume. Java và Postman có JUnit XML trong
 artifact `backend-java-e2e-<run_id>-<attempt>`; lỗi test giữ workflow thất bại.

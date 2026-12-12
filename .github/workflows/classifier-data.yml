@@ -3,6 +3,7 @@ name: Classifier data pipeline
 on:
   workflow_dispatch:
   push:
+    branches: [main, develop]
     paths:
       - 'backend/scripts/dataset_pipeline.py'
       - 'backend/scripts/prepare_classifier_data.py'
