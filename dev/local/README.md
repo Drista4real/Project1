@@ -1,5 +1,37 @@
 # Dữ liệu giả để thử app trên máy cá nhân
 
+## Mở demo Android bằng một lệnh trên Windows
+
+Từ thư mục gốc của repo, chạy trong PowerShell:
+
+```powershell
+.\start-local.ps1 -Cloud
+```
+
+Lệnh này kiểm tra Docker Engine, gọi `docker desktop start` nếu cần, chạy
+Supabase Local và FastAPI có PhoBERT + LoRA, bật Qwen và Gemini, rồi tìm
+hoặc khởi động máy ảo `Kakeibo_API_35`. Sau khi Android khởi động, script
+kiểm tra các cổng từ máy ảo và mở Flutter ở chế độ debug. Lệnh kết thúc
+sau khi mở app. Docker và máy ảo tiếp tục chạy. Đăng nhập lần đầu bằng
+tài khoản trong [runtime/login.json](runtime/login.json).
+
+| Lệnh | Khi nào dùng |
+| --- | --- |
+| `.\start-local.ps1 -Cloud` | Demo đầy đủ với hai khóa trong `backend/.env`. Khi dùng app, các yêu cầu cloud có thể tính phí. |
+| `.\start-local.ps1` | Chạy PhoBERT trên CPU, tắt Qwen và Gemini. |
+| `.\start-local.ps1 -Light` | Chạy bản nhẹ khi chưa có tệp mô hình, không kiểm tra `/ready/ai`. |
+| `.\start-local.ps1 -Avd Pixel_API_35 -Cloud` | Chọn máy ảo khác theo tên trong `flutter emulators`. |
+
+Cần Docker Desktop, Python, Flutter, Android SDK và một máy ảo đã tạo.
+Chuẩn bị [Model 1](#chạy-model-1-trong-container-fastapi) và
+[cấu hình cloud](#bật-qwen-trên-fpt-cloud-và-gemini) cho chế độ tương ứng.
+Nếu Docker Desktop chưa hỗ trợ lệnh `docker desktop start`, mở Docker Desktop
+trước. Script đợi tối đa 3 phút cho Android khởi động và không tự chọn điện
+thoại thật. Để dừng backend mà giữ dữ liệu, chạy `python dev/local/demo.py stop`.
+Đóng máy ảo riêng khi dùng xong.
+
+## Chạy thủ công và dùng hot reload
+
 Từ thư mục gốc của repo, khi Docker Desktop đang chạy:
 
 ```powershell

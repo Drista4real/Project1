@@ -15,17 +15,7 @@ if ($config.API_BASE_URL -ne 'http://10.0.2.2:18000' -or
     throw 'Unexpected Android demo URLs. Regenerate the local configuration.'
 }
 
-$adb = (Get-Command adb.exe -ErrorAction SilentlyContinue).Source
-if (-not $adb) {
-    $properties = Join-Path $PSScriptRoot '../../frontend/android/local.properties'
-    $sdk = $env:ANDROID_HOME
-    if (Test-Path -LiteralPath $properties) {
-        $line = Get-Content -LiteralPath $properties | Where-Object { $_ -like 'sdk.dir=*' }
-        if ($line) { $sdk = $line.Substring(8).Replace('\\', '\').Replace('\:', ':') }
-    }
-    if (-not $sdk) { throw 'Set ANDROID_HOME or add adb.exe to PATH.' }
-    $adb = Join-Path $sdk 'platform-tools/adb.exe'
-}
+$adb = & "$PSScriptRoot/get-adb.ps1"
 $booted = & $adb -s $Device shell getprop sys.boot_completed
 if ($LASTEXITCODE -ne 0 -or "$booted".Trim() -ne '1') {
     throw "Wait for $Device to boot. Check the ID with flutter devices."
