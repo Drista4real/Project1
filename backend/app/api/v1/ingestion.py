@@ -13,7 +13,6 @@ from app.api.dependencies import UserDependency
 from app.application.use_cases.ingest_receipt import IngestReceipt
 from app.application.use_cases.parse_transaction import ParseTransaction
 from app.domain.interfaces.transaction_parser_interface import TransactionDraft
-from app.domain.interfaces.vlm_interface import ReceiptData
 from app.infrastructure.ai.cloud_vlm._common import CloudVLMError
 from app.infrastructure.ai.transaction_parser import NaturalTransactionParser
 
@@ -79,11 +78,6 @@ async def ingest_text(
         return TextIngestionResponse(drafts=await use_case.execute_many(request.text))
     except ValueError as exc:
         raise HTTPException(422, "Nội dung giao dịch không hợp lệ.") from exc
-
-
-async def ingest_receipt(image: bytes, use_case: IngestReceipt) -> ReceiptData:
-    """Compatibility hook for callers that already own validated image bytes."""
-    return await use_case.execute(image)
 
 
 def validate_receipt_image(image: bytes, mime_type: str) -> None:

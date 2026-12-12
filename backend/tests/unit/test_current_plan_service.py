@@ -15,6 +15,7 @@ import pytest
 
 import app.api.v1.chat_tools as chat_tools
 from app.application.budget_plan import (
+    NEGATIVE_AVAILABLE_MESSAGE,
     NOT_CURRENT_PLAN_MESSAGE,
     PURCHASE_NEEDS_A_PLAN_MESSAGE,
     BudgetPlanService,
@@ -247,7 +248,12 @@ class TestRebalanceProposalUsesTheCurrentPlan:
             today=lambda: TODAY,
         )
 
-        proposal = service.propose(3, 3, Decimal("100000"))
+        review, stored = service.create_proposal(
+            3, Decimal("100000"), source_revision=0, group_key="lifestyle"
+        )
+        assert stored is None
+        proposal = review.proposal
+        assert proposal is not None
 
         assert proposal.remaining_days == 5
 
@@ -255,7 +261,9 @@ class TestRebalanceProposalUsesTheCurrentPlan:
         service = BudgetPlanService(_Repository(_owner_plans()), today=lambda: TODAY)
 
         with pytest.raises(TransactionError) as caught:
-            service.propose(2, 3, Decimal("100000"))
+            service.create_proposal(
+                2, Decimal("100000"), source_revision=0, group_key="lifestyle"
+            )
 
         assert caught.value.status == 409
 
@@ -280,25 +288,31 @@ class TestProposalReadsTheRecordedBalance:
     """
 
     @staticmethod
-    def _propose(balance: _Balance, plan_id: int = 3, amount: str = "100000"):
+    def _review(balance: _Balance, plan_id: int = 3, amount: str = "100000"):
         service = BudgetPlanService(
             _Repository(_owner_plans()), balance_source=balance, today=lambda: TODAY
         )
-        return service.propose(plan_id, 3, Decimal(amount))
+        review, stored = service.create_proposal(
+            plan_id, Decimal(amount), source_revision=0, group_key="lifestyle"
+        )
+        assert stored is None
+        return review
 
     def test_spending_less_than_the_pace_leaves_more_to_spread(self):
         # E = 1,000,000 so R = 4,600,000; A = 3,500,000 over 5 days.
         # The day ratio would give (4,000,000 - 1,100,000) / 5 = 580,000.
-        proposal = self._propose(_Balance(Decimal("4600000")), amount="1100000")
+        review = self._review(_Balance(Decimal("4600000")), amount="1100000")
 
-        assert proposal.daily_allowance_after == Decimal("700000.00")
+        assert review.proposal is not None
+        assert review.proposal.daily_allowance_after == Decimal("700000.00")
 
     def test_spending_more_than_the_pace_leaves_less_to_spread(self):
         # E = 2,000,000 so R = 3,600,000; A = 3,500,000 over 5 days.
         # The day ratio would give (4,000,000 - 100,000) / 5 = 780,000.
-        proposal = self._propose(_Balance(Decimal("3600000")))
+        review = self._review(_Balance(Decimal("3600000")))
 
-        assert proposal.daily_allowance_after == Decimal("700000.00")
+        assert review.proposal is not None
+        assert review.proposal.daily_allowance_after == Decimal("700000.00")
 
     def test_simulation_and_proposal_read_the_same_balance(self):
         balance = _Balance(Decimal("3600000"))
@@ -308,9 +322,13 @@ class TestProposalReadsTheRecordedBalance:
         ).simulate(
             PurchaseImpactRequest(plan_id=3, current_day=3, amount=Decimal("100000"))
         )
-        proposed = BudgetPlanService(
+        review, _ = BudgetPlanService(
             repository, balance_source=balance, today=lambda: TODAY
-        ).propose(3, 3, Decimal("100000"))
+        ).create_proposal(
+            3, Decimal("100000"), source_revision=0, group_key="lifestyle"
+        )
+        proposed = review.proposal
+        assert proposed is not None
 
         assert balance.calls == [(3, 3), (3, 3)]
         assert simulated.daily_allowance_after == proposed.daily_allowance_after
@@ -336,7 +354,7 @@ class TestProposalReadsTheRecordedBalance:
 
     def test_an_unknown_balance_is_insufficient_data(self):
         with pytest.raises(TransactionError) as caught:
-            self._propose(_Balance(None))
+            self._review(_Balance(None))
 
         assert caught.value.status == 422
         assert caught.value.code == "INSUFFICIENT_DATA"
@@ -345,20 +363,25 @@ class TestProposalReadsTheRecordedBalance:
         service = BudgetPlanService(_Repository(_owner_plans()), today=lambda: TODAY)
 
         with pytest.raises(TransactionError) as caught:
-            service.propose(3, 3, Decimal("100000"))
+            service.create_proposal(
+                3, Decimal("100000"), source_revision=0, group_key="lifestyle"
+            )
 
         assert caught.value.code == "INSUFFICIENT_DATA"
 
-    @pytest.mark.parametrize("client_day", [0, 1, 8], ids=["zero", "stale", "past"])
-    def test_the_proposal_ignores_the_client_day(self, client_day):
-        # Plan 3 lasts 7 days and today is its day 3, so n = 5 whatever the
-        # client sends: A = 3,500,000 over 5 days.
+    def test_the_proposal_uses_the_server_day(self):
+        # Plan 3 lasts seven days. Today is its third day, leaving five.
         balance = _Balance(Decimal("3600000"))
         service = BudgetPlanService(
             _Repository(_owner_plans()), balance_source=balance, today=lambda: TODAY
         )
 
-        proposal = service.propose(3, client_day, Decimal("100000"))
+        review, stored = service.create_proposal(
+            3, Decimal("100000"), source_revision=0, group_key="lifestyle"
+        )
+        assert stored is None
+        proposal = review.proposal
+        assert proposal is not None
 
         assert balance.calls == [(3, 3)]
         assert proposal.remaining_days == 5
@@ -390,7 +413,9 @@ class TestProposalReadsTheRecordedBalance:
         )
 
         with pytest.raises(TransactionError) as caught:
-            service.propose(3, 3, Decimal("100000"))
+            service.create_proposal(
+                3, Decimal("100000"), source_revision=0, group_key="lifestyle"
+            )
 
         assert caught.value.code == "INSUFFICIENT_DATA"
 
@@ -428,9 +453,13 @@ class TestProposalReadsTheRecordedBalance:
         repository.groups_on = groups_on
         balance = _Balance(Decimal("4000000"))
 
-        proposal = BudgetPlanService(
+        review, _ = BudgetPlanService(
             repository, balance_source=balance, today=lambda: TODAY
-        ).propose(3, 3, Decimal("100000"))
+        ).create_proposal(
+            3, Decimal("100000"), source_revision=0, group_key="lifestyle"
+        )
+        proposal = review.proposal
+        assert proposal is not None
         impact = PurchaseImpactService(
             repository, balance_source=balance, today=lambda: TODAY
         ).simulate(_impact(3))
@@ -452,7 +481,9 @@ class TestProposalReadsTheRecordedBalance:
         with pytest.raises(TransactionError) as proposed:
             BudgetPlanService(
                 repository, balance_source=balance, today=lambda: TODAY
-            ).propose(3, 3, Decimal("100000"))
+            ).create_proposal(
+                3, Decimal("100000"), source_revision=0, group_key="lifestyle"
+            )
         with pytest.raises(TransactionError) as simulated:
             PurchaseImpactService(
                 repository, balance_source=balance, today=lambda: TODAY
@@ -463,18 +494,18 @@ class TestProposalReadsTheRecordedBalance:
         assert balance.calls == []
 
     def test_a_negative_remaining_balance_is_infeasible(self):
-        with pytest.raises(TransactionError) as caught:
-            self._propose(_Balance(Decimal("-500000")))
+        review = self._review(_Balance(Decimal("-500000")))
 
-        assert caught.value.status == 422
-        assert getattr(caught.value, "code", None) != "INSUFFICIENT_DATA"
+        assert review.remaining_balance == Decimal("-500000")
+        assert review.infeasible_reason == NEGATIVE_AVAILABLE_MESSAGE
+        assert review.proposal is None
 
     @pytest.mark.parametrize("plan_id", [1, 2, 4])
     def test_the_balance_is_read_only_for_the_current_plan(self, plan_id):
         balance = _Balance(Decimal("4000000"))
 
         with pytest.raises(TransactionError) as caught:
-            self._propose(balance, plan_id=plan_id)
+            self._review(balance, plan_id=plan_id)
 
         assert caught.value.status == 409
         assert balance.calls == []

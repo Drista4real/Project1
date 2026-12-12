@@ -107,9 +107,8 @@ the finance revision. The pages of E are kept consistent by that revision
 instead, together with every other input, as the next paragraph describes.
 Every path that reads a result's inputs therefore reads `finance_revisions`:
 the simulation (`simulate_purchase_impact` and `POST
-/budget-plans/{id}/purchase-impact`), `review_rebalance` behind
-`propose_rebalance`, and `propose()`, which only the old confirm tool
-`confirm_and_rebalance_budget` calls.
+/budget-plans/{id}/purchase-impact`) and `BudgetPlanService.create_proposal`
+behind `propose_rebalance`. ADR 0015 retired the old confirmation tool.
 Apply `202611290001` before deploying the API. Without the table the
 repository raises `TransactionError(503)` with the message "Hệ thống chưa
 sẵn sàng cho tính năng này, hãy thử lại sau."; an HTTP endpoint such as

@@ -9,8 +9,6 @@ from pydantic import ValidationError
 from app.infrastructure.ai.cloud_vlm.schemas import (
     ReceiptExtractionResult,
     ReceiptItemSchema,
-    ReceiptSchema,
-    receipt_json_schema,
 )
 
 
@@ -226,74 +224,12 @@ class TestReceiptExtractionResult:
         assert [e["loc"] for e in exc_info.value.errors()] == [("extra_field",)]
 
 
-class TestReceiptSchema:
-    """Tests for legacy ReceiptSchema."""
-
-    def test_valid_receipt_schema(self):
-        """Test creating a valid legacy receipt schema."""
-        receipt = ReceiptSchema(
-            merchant="Test Shop",
-            total=Decimal("50000"),
-            currency="VND",
-            issued_on=date(2024, 1, 15),
-        )
-        assert receipt.merchant == "Test Shop"
-        assert receipt.total == Decimal("50000")
-        assert receipt.currency == "VND"
-        assert receipt.issued_on == date(2024, 1, 15)
-
-    def test_valid_receipt_schema_minimal(self):
-        """Test minimal valid receipt schema."""
-        receipt = ReceiptSchema(
-            merchant="Test",
-            total=Decimal("10000"),
-        )
-        assert receipt.merchant == "Test"
-        assert receipt.total == Decimal("10000")
-        assert receipt.currency == "VND"
-        assert receipt.issued_on is None
-
-    def test_negative_total_raises(self):
-        """Test negative total raises validation error."""
-        with pytest.raises(ValidationError) as exc_info:
-            ReceiptSchema(merchant="Test", total=Decimal("-100"))
-        assert [e["loc"] for e in exc_info.value.errors()] == [("total",)]
-
-    def test_currency_length(self):
-        """Test currency must be 3 characters."""
-        with pytest.raises(ValidationError) as exc_info:
-            ReceiptSchema(merchant="Test", total=Decimal("100"), currency="VN")
-        assert [e["loc"] for e in exc_info.value.errors()] == [("currency",)]
-        with pytest.raises(ValidationError) as exc_info:
-            ReceiptSchema(merchant="Test", total=Decimal("100"), currency="VNDD")
-        assert [e["loc"] for e in exc_info.value.errors()] == [("currency",)]
-
-    def test_to_domain(self):
-        """Test conversion to domain ReceiptData."""
-        receipt = ReceiptSchema(
-            merchant="Legacy Shop",
-            total=Decimal("25000"),
-            currency="VND",
-            issued_on=date(2024, 6, 20),
-        )
-        domain = receipt.to_domain()
-        assert domain.merchant == "Legacy Shop"
-        assert domain.total == Decimal("25000")
-        assert domain.currency == "VND"
-        assert domain.issued_on == date(2024, 6, 20)
-
-
 class TestReceiptJsonSchema:
-    """Tests for receipt_json_schema function."""
-
-    def test_returns_dict(self):
-        """Test receipt_json_schema returns a dictionary."""
-        schema = receipt_json_schema()
-        assert isinstance(schema, dict)
+    """Contract supplied to Qwen for structured receipt extraction."""
 
     def test_contains_required_fields(self):
         """Test schema contains required fields."""
-        schema = receipt_json_schema()
+        schema = ReceiptExtractionResult.model_json_schema()
         assert "properties" in schema
         assert "merchant_name" in schema["properties"]
         assert "items" in schema["properties"]
@@ -303,7 +239,7 @@ class TestReceiptJsonSchema:
 
     def test_category_enum_in_schema(self):
         """Test category enum is in schema."""
-        schema = receipt_json_schema()
+        schema = ReceiptExtractionResult.model_json_schema()
         category_prop = schema["properties"]["category"]
         assert "enum" in category_prop
         assert "Ăn uống" in category_prop["enum"]

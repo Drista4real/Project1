@@ -111,10 +111,10 @@ async def inspect_receipt() -> ReceiptExtractionResult:
 `extract_receipt` returns `ReceiptExtractionResult`. The protocol method
 `await extract(image, mime_type)` returns vendor-neutral `ReceiptData`, retaining
 items, category, confidence, and arithmetic validity so the application can
-request confirmation. The domain protocol, `IngestReceipt.execute`, and the
-legacy receipt hook use async/await. Domain/application layers do not import SDKs
-or Pydantic schemas. Accepted images are nonempty bytes with JPEG, PNG, or WebP
-MIME types.
+request confirmation. The receipt route awaits `IngestReceipt.draft`, which
+calls `IngestReceipt.execute` to extract the image. Domain and application
+layers do not import SDKs or Pydantic schemas. Accepted images are nonempty
+bytes with JPEG, PNG, or WebP MIME types.
 
 Arithmetic is computed only in Python:
 

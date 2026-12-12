@@ -16,22 +16,21 @@ from app.infrastructure.ai.cloud_vlm.client import (
 from app.infrastructure.ai.cloud_vlm.schemas import (
     ReceiptExtractionResult,
     ReceiptItemSchema,
-    receipt_json_schema,
 )
 from pydantic import ValidationError
 
 
 def receipt(**updates: object) -> ReceiptExtractionResult:
     """Create a valid extraction with optional overrides for each boundary test."""
-    values = dict(
-        merchant_name="Quán ăn",
-        transaction_date="2026-10-12",
-        items=[ReceiptItemSchema(name="Cơm", quantity=2, price=35_000)],
-        total_amount=70_000,
-        category="Ăn uống",
-        confidence_score=0.1,
-        is_arithmetic_valid=False,
-    )
+    values = {
+        "merchant_name": "Quán ăn",
+        "transaction_date": "2026-10-12",
+        "items": [ReceiptItemSchema(name="Cơm", quantity=2, price=35_000)],
+        "total_amount": 70_000,
+        "category": "Ăn uống",
+        "confidence_score": 0.1,
+        "is_arithmetic_valid": False,
+    }
     values.update(updates)
     return ReceiptExtractionResult.model_validate(values)
 
@@ -102,7 +101,7 @@ def test_receipt_validation(updates: dict[str, object]) -> None:
 )
 def test_item_validation(updates: dict[str, object]) -> None:
     """Require integral nonnegative prices and positive integral quantities."""
-    values = dict(name="Món", price=100)
+    values = {"name": "Món", "price": 100}
     values.update(updates)
     with pytest.raises(ValidationError):
         ReceiptItemSchema.model_validate(values)
@@ -111,8 +110,9 @@ def test_item_validation(updates: dict[str, object]) -> None:
 def test_receipt_json_schema() -> None:
     """Check the default item quantity and the full receipt JSON schema."""
     assert ReceiptItemSchema(name="Món", price=100).quantity == 1
-    assert "items" in receipt_json_schema()["properties"]
-    assert receipt_json_schema()["additionalProperties"] is False
+    schema = ReceiptExtractionResult.model_json_schema()
+    assert "items" in schema["properties"]
+    assert schema["additionalProperties"] is False
 
 
 def test_default_test_and_missing_key_mock(monkeypatch: pytest.MonkeyPatch) -> None:

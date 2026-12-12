@@ -332,10 +332,10 @@ Luồng này **phụ thuộc bắt buộc** vào endpoint nhập liệu đa phư
 | Endpoint | Trạng thái hiện tại | Ghi chú |
 |---|---|---|
 | `POST /api/v1/ingestion/text` | ✅ Đã có, đã dùng được | `backend/app/api/v1/ingestion.py:60` |
-| `POST /api/v1/ingestion/audio` | ❌ **Chưa có** | `execute_audio()` tồn tại trong `app/application/use_cases/parse_transaction.py:33` nhưng không route |
-| `POST /api/v1/ingestion/receipt` | ❌ **Chưa có** | `ingest_receipt()` là hook chưa đăng ký route (`ingestion.py:73`) |
+| `POST /api/v1/ingestion/audio` | Chưa mở route | Flutter phiên âm trên thiết bị và gửi văn bản. |
+| `POST /api/v1/ingestion/receipt` | Đã triển khai | Người dùng đã xác thực có thể gửi ảnh hóa đơn để tạo bản nháp chi tiêu. |
 
-> **Đây là điều kiện tiên quyết, không phải tuỳ chọn.** Không có 2 endpoint này thì tính năng cốt lõi "chụp màn hình chuyển khoản → hỏi mua được không" **không chạy được**.
+> Tính năng hỏi trước khi mua từ ảnh cần nhận diện đúng loại chứng từ và số tiền. Route hóa đơn hiện trả bản nháp chi tiêu.
 
 ### 5.3 Diễn biến (ví dụ đầy đủ)
 
@@ -976,15 +976,7 @@ flowchart LR
 - **ASR chạy on-device trên Flutter.** Nút "Nói nhanh" phiên âm bằng
   sherpa-onnx/PhoWhisper INT8 trên máy. **Không** mở `POST /api/v1/ingestion/audio`
   ở backend Python — server-side offline ASR không đáp ứng yêu cầu on-device.
-- **Không mở route upload hóa đơn.** ADR 0008: *"No receipt upload HTTP route is
-  added."* Hook `get_receipt_ingestor` (`backend/app/api/v1/ingestion.py:52`) giữ
-  nguyên, không gắn route. Nút "Hóa đơn" phải giải thích trạng thái thay vì im lặng
-  — **đã nối xong (#93)**: bấm sẽ hiện thông báo tiếng Việt nói rõ quét hóa đơn
-  bằng ảnh chưa được bật ở bản này và đường dẫn hiện tại là nhập văn bản hoặc
-  nói. Route upload hóa đơn **không** được mở ở đợt này; nếu sau này cần thì phải
-  là ticket riêng kèm quyết định kiến trúc cập nhật ADR 0008.
-- `POST /ingestion/audio` và `POST /ingestion/receipt` **hoãn sang milestone 4**
-  (`docs/APP_COMPLETION_CHECKLIST.md`).
+- **Hóa đơn** đã có route upload riêng theo [ADR 0008](adr/0008-shared-ingestion-model-runtime.md) và #102. Backend kiểm tra ảnh rồi gọi `IngestReceipt.draft`.
 
 **Phần đã xong, không làm lại:**
 - `backend/scripts/download_asr_model.py` và `frontend/scripts/prepare_voice_assets.py`.
@@ -1227,7 +1219,7 @@ writes chat sessions that ADR 0001 currently exposes as read-only.
 | Model 4 (Qwen VLM) | ⚠️ Adapter có, ❌ chưa có route HTTP, ❌ chưa nối nút Camera | `backend/app/infrastructure/ai/cloud_vlm/qwen_client.py` |
 | `/api/v1/ingestion/text` | ✅ Đang chạy, có test hồi quy transcript (#94) | `backend/app/api/v1/ingestion.py:60` |
 | `/api/v1/ingestion/audio` | ❌ Chưa có route | `execute_audio()` tồn tại, không route |
-| `/api/v1/ingestion/receipt` | ❌ Chưa có route (ADR 0008 — cố ý) | `ingest_receipt()` là hook; nút "Hóa đơn" giải thích trạng thái (#93) |
+| `/api/v1/ingestion/receipt` | Đã triển khai | `backend/app/api/v1/ingestion.py` |
 | `/api/v1/budget-plans` | ✅ Đang chạy — 6 endpoint | `backend/app/api/v1/endpoints/budget_plans.py` |
 | `/api/v1/chat` | ✅ Đang chạy — 5 endpoint | `backend/app/api/v1/endpoints/chat.py` |
 | `budgets` / 4 trụ cột | ✅ Đang chạy | `frontend/supabase/schema.sql:127` |

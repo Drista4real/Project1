@@ -273,42 +273,8 @@ class BudgetPlanService:
         self.repository.get(plan_id)
         return self.repository.events(plan_id)
 
-    def propose(self, plan_id: int, current_day: int, purchase_amount: Decimal):
-        """Return the deterministic rebalance proposal for a purchase.
-
-        Only the current plan is rebalanced, so a plan id the chat model
-        picked is refused unless it is the current one. The remaining budget
-        is R from the balance source the simulation reads; when R is unknown
-        the answer is ``INSUFFICIENT_DATA``, never an estimate.
-        """
-
-        def compute() -> RebalanceProposal:
-            plan, day, remaining = self._read_for_proposal(plan_id)
-            try:
-                return self._cut(plan, day, remaining, purchase_amount)
-            except ValueError as error:
-                raise TransactionError(422, str(error)) from error
-
-        proposal, _ = read_stably(self.repository.finance_revision, compute)
-        return proposal
-
-    def review_rebalance(
-        self, plan_id: int, purchase_amount: Decimal
-    ) -> RebalanceReview:
-        """The verdict and the cut for a purchase, from one read of R.
-
-        Unlike ``propose``, an infeasible cut is an answer, not an error: the
-        review says ``INFEASIBLE`` and why, so the user is told instead of
-        refused. ``INSUFFICIENT_DATA`` is still raised.
-        """
-        review, _ = read_stably(
-            self.repository.finance_revision,
-            lambda: self._review(plan_id, purchase_amount),
-        )
-        return review
-
     def _review(self, plan_id: int, purchase_amount: Decimal) -> RebalanceReview:
-        """``review_rebalance`` for one read of its inputs."""
+        """Evaluate the purchase and any feasible cut from the same balance."""
         plan, current_day, remaining = self._read_for_proposal(plan_id)
         try:
             impact = evaluate_purchase_impact(
@@ -416,7 +382,6 @@ class BudgetPlanService:
         today = self.today()
         require_current_plan(self.repository, plan_id, today)
         plan = self.repository.get(plan_id)
-        # The client's day is kept in the contract but never trusted.
         current_day = plan_day(plan, today)
         if not 1 <= current_day <= plan.duration_days:
             raise InsufficientPlanData(422, INSUFFICIENT_DATA_MESSAGE)

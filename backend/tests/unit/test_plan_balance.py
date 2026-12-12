@@ -10,7 +10,6 @@ import httpx
 import pytest
 from supabase import Client, ClientOptions, create_client
 
-import app.application.budget_plan as application_layer
 from app.application.budget_plan import (
     UNSTABLE_DATA_MESSAGE,
     BudgetPlanService,
@@ -616,11 +615,17 @@ class TestARebalanceAmongTheReads:
         repository, database = self._racing(rebalances=1)
 
         def review(store):
-            return BudgetPlanService(
+            result, _ = BudgetPlanService(
                 store,
                 balance_source=_source(database.client()),
                 today=lambda: AS_OF.date(),
-            ).review_rebalance(42, Decimal("100000"))
+            ).create_proposal(
+                42,
+                Decimal("100000"),
+                source_revision=store.finance_revision(),
+                group_key="lifestyle",
+            )
+            return result
 
         raced = review(repository)
 
@@ -815,7 +820,11 @@ class TestProposalThroughTheLedgerAdapter:
             balance_source=source,
             today=lambda: date(2026, 11, 5),
         )
-        return service.propose(42, 5, Decimal(amount))
+        review, _ = service.create_proposal(
+            42, Decimal(amount), source_revision=0, group_key="lifestyle"
+        )
+        assert review.proposal is not None
+        return review.proposal
 
     def test_marked_fixed_expenses_beyond_the_plan_still_count(self):
         # M = 3,500,000 against fixed expenses of 3,000,000: the 500,000
@@ -881,9 +890,13 @@ class TestSimulationAndProposalReadOneLedgerE:
         simulated = PurchaseImpactService(
             repository, balance_source=source, today=lambda: self.TODAY
         ).simulate(PurchaseImpactRequest(plan_id=42, current_day=5, amount=self.PRICE))
-        proposed = BudgetPlanService(
+        review, _ = BudgetPlanService(
             repository, balance_source=source, today=lambda: self.TODAY
-        ).propose(42, 5, self.PRICE)
+        ).create_proposal(
+            42, self.PRICE, source_revision=0, group_key="lifestyle"
+        )
+        proposed = review.proposal
+        assert proposed is not None
         return simulated, proposed
 
     def _run(self, transactions: list[dict]):
@@ -1021,7 +1034,9 @@ class TestSimulationAndProposalReadOneLedgerE:
         with pytest.raises(TransactionError) as proposed_older:
             BudgetPlanService(
                 repository, balance_source=source, today=lambda: self.TODAY
-            ).propose(41, 12, self.PRICE)
+            ).create_proposal(
+                41, self.PRICE, source_revision=0, group_key="lifestyle"
+            )
         assert simulated_older.value.status == proposed_older.value.status == 409
         assert len(database.reads) == 2
 
@@ -1045,7 +1060,9 @@ class TestSimulationAndProposalReadOneLedgerE:
         with pytest.raises(InsufficientPlanData) as proposed:
             BudgetPlanService(
                 repository, balance_source=source, today=lambda: self.TODAY
-            ).propose(42, 5, self.PRICE)
+            ).create_proposal(
+                42, self.PRICE, source_revision=0, group_key="lifestyle"
+            )
 
         # No day-ratio R stands in: nothing is computed from a guess.
         assert simulated.level == "INSUFFICIENT_DATA"
@@ -1057,48 +1074,27 @@ class TestSimulationAndProposalReadOneLedgerE:
         # Without allocation rows the ledger is never summed.
         assert database.reads == []
 
-    def test_a_negative_r_is_kept_and_currently_not_infeasible(self, monkeypatch):
-        """Lock the answer of the older propose() path to R < 0.
-
-        The simulation keeps R negative and says CRITICAL_DANGER. propose()
-        hands the negative R to the engine, which refuses with a plain 422
-        that carries no impact code. The propose_rebalance tool answers
-        INFEASIBLE instead (ADR 0013); see TestOneEForSimulationAndProposal.
-        """
+    def test_negative_balance_makes_the_purchase_infeasible(self):
         # E = 3,500,000 unmarked, so R = 3,000,000 - 3,500,000 = -500,000.
         database = UtcSessionPostgrest(
             [_expense("2026-11-02T03:00:00+00:00", "3500000.00")]
         )
         source = _source(database.client(), lambda: self.CLOCK)
         repository = _OnePlanRepository(_plan())
-        # A clamped R of 0 is refused the same way, so record what the engine
-        # is given.
-        handed: list[Decimal] = []
-        engine = application_layer.propose_rebalance
-
-        def recording_engine(**inputs):
-            handed.append(inputs["remaining_budget"])
-            return engine(**inputs)
-
-        monkeypatch.setattr(application_layer, "propose_rebalance", recording_engine)
-
         simulated = PurchaseImpactService(
             repository, balance_source=source, today=lambda: self.TODAY
         ).simulate(PurchaseImpactRequest(plan_id=42, current_day=5, amount=self.PRICE))
-        with pytest.raises(TransactionError) as proposed:
-            BudgetPlanService(
-                repository, balance_source=source, today=lambda: self.TODAY
-            ).propose(42, 5, self.PRICE)
+        review, stored = BudgetPlanService(
+            repository, balance_source=source, today=lambda: self.TODAY
+        ).create_proposal(42, self.PRICE, source_revision=0, group_key="lifestyle")
 
         assert simulated.remaining_balance == Decimal("-500000.00")
         assert simulated.daily_capacity == Decimal("-23076.92")
         assert simulated.level == "CRITICAL_DANGER"
-        assert handed == [Decimal("-500000.00")]
-        assert proposed.value.status == 422
-        assert getattr(proposed.value, "code", None) is None
-        assert proposed.value.message == (
-            "Purchase exceeds the remaining budget of the plan"
-        )
+        assert review.remaining_balance == simulated.remaining_balance
+        assert review.infeasible_reason
+        assert review.proposal is None
+        assert stored is None
         # Both paths summed the ledger once each.
         assert len(database.reads) == 2
 
@@ -1167,9 +1163,13 @@ class TestSavingsTargetChangedMidPlan:
         ).simulate(
             PurchaseImpactRequest(plan_id=42, current_day=10, amount=Decimal("2000000"))
         )
-        proposed = BudgetPlanService(
+        review, _ = BudgetPlanService(
             _OnePlanRepository(plan), balance_source=source, today=lambda: today
-        ).propose(42, 10, Decimal("2000000"))
+        ).create_proposal(
+            42, Decimal("2000000"), source_revision=0, group_key="lifestyle"
+        )
+        proposed = review.proposal
+        assert proposed is not None
 
         # R = 3,000,000 and A = 1,000,000 over n = 21 days.
         assert simulated.remaining_balance == Decimal("3000000.00")
