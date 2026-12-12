@@ -2,6 +2,7 @@
 
 Date: 2026-10-18. Status: accepted target architecture; Streamlit prototype only.
 [ADR 0019](0019-retire-cashflow-inference.md) supersedes the Model 2 and Advisor provisions.
+[ADR 0020](0020-lora-only-classification.md) supersedes the Model 1 classifier choice.
 Implementation ticket: [#59](https://github.com/Drista4real/Project1/issues/59).
 Specification and documentation ticket: [#52](https://github.com/Drista4real/Project1/issues/52).
 Automatic background fallback clarification: [#53](https://github.com/Drista4real/Project1/issues/53).

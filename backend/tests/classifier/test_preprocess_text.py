@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.infrastructure.ai.classifier.phobert_embedder import preprocess_text
+from app.infrastructure.ai.classifier.preprocessing import preprocess_text
 
 
 class TestPreprocessText:

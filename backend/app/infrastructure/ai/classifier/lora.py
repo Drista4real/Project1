@@ -11,7 +11,7 @@ from app.domain.interfaces.classifier_interface import (
     ITransactionClassifier,
 )
 from app.infrastructure.ai.classifier.config import CATEGORIES, CONFIDENCE_THRESHOLD
-from app.infrastructure.ai.classifier.phobert_embedder import preprocess_text
+from app.infrastructure.ai.classifier.preprocessing import preprocess_text
 
 
 def select_device(name: str) -> torch.device:

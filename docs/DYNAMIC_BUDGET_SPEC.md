@@ -1214,7 +1214,7 @@ writes chat sessions that ADR 0001 currently exposes as read-only.
 
 | Hạng mục | Trạng thái | Vị trí |
 |---|---|---|
-| Model 1 (PhoBERT + LightGBM) | ✅ **Đang chạy** — `/ready/ai` trả 200 | `backend/app/infrastructure/ai/classifier/runtime.py` |
+| Model 1 (PhoBERT + LoRA) | Kiểm tra `/ready/ai` sau khi cài adapter và cache nền | `backend/app/infrastructure/ai/classifier/runtime.py` |
 | Model 3 (PhoWhisper offline) | ✅ Artifact đã tải + bundle, `sherpa_onnx`/`av` đã cài — ⚠️ còn kiểm chứng thủ công trên Android | `backend/app/infrastructure/ai/edge_asr/recognizer.py`, `frontend/lib/features/ai/services/voice_input_native.dart` |
 | Model 4 (Qwen VLM) | ⚠️ Adapter có, ❌ chưa có route HTTP, ❌ chưa nối nút Camera | `backend/app/infrastructure/ai/cloud_vlm/qwen_client.py` |
 | `/api/v1/ingestion/text` | ✅ Đang chạy, có test hồi quy transcript (#94) | `backend/app/api/v1/ingestion.py:60` |

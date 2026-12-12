@@ -45,15 +45,15 @@ def test_settings_reject_invalid_redis_url(monkeypatch: pytest.MonkeyPatch) -> N
         Settings(_env_file=None)
 
 
-@pytest.mark.parametrize("backend", ["lora", "lightgbm"])
-def test_classifier_backend_from_environment(monkeypatch, backend):
-    """Only supported classifier implementations can be selected."""
-    monkeypatch.setenv("CLASSIFIER_BACKEND", backend)
-    assert Settings(_env_file=None).classifier_backend == backend
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_classifier_device_from_environment(monkeypatch, device):
+    """The LoRA adapter supports explicit CPU and CUDA selection."""
+    monkeypatch.setenv("CLASSIFIER_DEVICE", device)
+    assert Settings(_env_file=None).classifier_device == device
 
 
-def test_classifier_rejects_unknown_backend(monkeypatch):
-    """Do not silently accept typos that select an unintended model."""
-    monkeypatch.setenv("CLASSIFIER_BACKEND", "lorra")
+def test_classifier_rejects_unknown_device(monkeypatch):
+    """Catch a mistyped device before attempting model initialization."""
+    monkeypatch.setenv("CLASSIFIER_DEVICE", "cdua")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)

@@ -1,4 +1,4 @@
-"""Verify backend selection and graceful failure without loading real weights."""
+"""Verify offline LoRA loading, cache reuse and graceful failure."""
 
 import sys
 from types import SimpleNamespace
@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 from app.infrastructure.ai.classifier import runtime as parser
+from app.infrastructure.config.settings import Settings
 
 
 @pytest.fixture(autouse=True)
@@ -20,7 +21,6 @@ def clear_classifier_cache():
 def test_lora_selection_is_offline_and_reused(monkeypatch, tmp_path):
     """Requests reuse one adapter with the configured device and paths."""
     settings = SimpleNamespace(
-        classifier_backend="lora",
         classifier_cpu_threads=None,
         classifier_lora_merge=True,
         classifier_device="cpu",
@@ -44,29 +44,28 @@ def test_lora_selection_is_offline_and_reused(monkeypatch, tmp_path):
     )
 
 
-def test_lightgbm_can_still_be_selected(monkeypatch):
-    """Switching back selects the original classifier without loading LoRA."""
+@pytest.mark.parametrize("previous_backend", [None, "lightgbm"])
+def test_fresh_and_upgraded_installs_load_lora(monkeypatch, previous_backend):
+    """Neither a fresh checkout nor an old .env should load the retired model."""
+    if previous_backend is None:
+        monkeypatch.delenv("CLASSIFIER_BACKEND", raising=False)
+    else:
+        monkeypatch.setenv("CLASSIFIER_BACKEND", previous_backend)
+    settings = Settings(_env_file=None)
+    monkeypatch.setattr(parser, "get_settings", lambda: settings)
     loader = Mock(return_value=object())
-    monkeypatch.setattr(
-        parser,
-        "get_settings",
-        lambda: SimpleNamespace(
-            classifier_backend="lightgbm", classifier_cpu_threads=None
-        ),
-    )
     monkeypatch.setitem(
         sys.modules,
-        "app.infrastructure.ai.classifier.lgbm_inference",
-        SimpleNamespace(LightGBMTransactionClassifier=loader),
+        "app.infrastructure.ai.classifier.lora",
+        SimpleNamespace(LoRAClassifier=loader),
     )
-    assert parser.local_classifier().classifier is loader.return_value
-    loader.assert_called_once_with()
+    runtime = parser.local_classifier()
+    assert runtime is not None and runtime.classifier is loader.return_value
 
 
 def test_missing_lora_retains_review_fallback(monkeypatch, tmp_path, caplog):
     """A missing cache does not break transaction parsing or substitute a model."""
     settings = SimpleNamespace(
-        classifier_backend="lora",
         classifier_cpu_threads=None,
         classifier_lora_merge=True,
         classifier_device="cpu",

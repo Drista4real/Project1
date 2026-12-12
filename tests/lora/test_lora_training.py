@@ -258,7 +258,6 @@ def test_notebook_runs_lora_training_and_prediction(tmp_path, inputs, monkeypatc
         RUN_DIR=run_dir,
         DATASET_DIR=bundle,
         RUN_LORA=True,
-        RUN_CLASSIFIER=False,
         LORA_CACHE_DIR=tmp_path / "cache",
         LORA_MODEL=str(base_dir),
         LORA_REVISION="main",

@@ -99,7 +99,6 @@ Giải nén ZIP vào `MyDrive/Project1/datasets/`, giữ thư mục cha, rồi �
 ```python
 DATASET_DIR = "/content/drive/MyDrive/Project1/datasets/model1_merged_1000_per_label_20261018/bundle_v2"
 RUN_LORA = True
-RUN_CLASSIFIER = False
 ```
 
 Notebook: `notebooks/project1_colab.ipynb`; chọn T4 GPU để chạy LoRA.

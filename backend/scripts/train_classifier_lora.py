@@ -27,7 +27,7 @@ from transformers import (
 
 from app.infrastructure.ai.classifier.config import CATEGORIES, CONFIDENCE_THRESHOLD
 from app.infrastructure.ai.classifier.lora import LoRAClassifier, select_device
-from app.infrastructure.ai.classifier.phobert_embedder import preprocess_text
+from app.infrastructure.ai.classifier.preprocessing import preprocess_text
 from scripts.dataset_pipeline import Taxonomy, verify_bundle
 
 

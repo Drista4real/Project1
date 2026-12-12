@@ -1,7 +1,7 @@
 # CODEX INSTRUCTIONS & ARCHITECTURAL RULES
 
 ## 1. System Architecture: Clean Architecture (DDD-lite)
-- `domain/`: Pure business logic, Entities, Protocols/Interfaces only. NO external framework imports (no FastAPI, no torch, no lightgbm).
+- `domain/`: Pure business logic, Entities, Protocols/Interfaces only. NO external framework imports (no FastAPI, no torch, no peft).
 - `application/`: Use cases and orchestrators. Depends ONLY on domain interfaces.
 - `infrastructure/`: Concrete implementations (AI adapters, Database, External APIs).
 - `api/`: FastAPI routers and controllers. Only calls application use cases.
@@ -15,7 +15,7 @@
 ## 3. Technology Stack Constraints
 - Language: Python >= 3.10 with strict type annotations.
 - Edge ASR: `sherpa-onnx` (PhoWhisper INT8) + regex slang normalizer.
-- Local NLP: `underthesea` (word segmentation) + `transformers` (PhoBERT-base) + `lightgbm`.
+- Local NLP: `underthesea` (word segmentation) + `transformers` (PhoBERT-base-v2) + `peft` (LoRA).
 - Cloud Multimodal: `google-genai` SDK / vLLM client with structured JSON output.
 - Database: PostgreSQL (Supabase) via SQLAlchemy / asyncpg.
 

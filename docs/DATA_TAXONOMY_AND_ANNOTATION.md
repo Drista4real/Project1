@@ -144,13 +144,14 @@ Với dữ liệu lỗi không đủ nhóm, pipeline giữ audit, review và ann
 
 ## 6. Dùng bundle cho script train hiện có
 
-Đã thêm lựa chọn đọc bundle **không chia lại**:
+Dùng bundle có manifest đã xác minh và giữ nguyên các tập train, validation, test.
+Trong môi trường [huấn luyện LoRA](COLAB_SETUP.md), chọn thư mục đầu ra mới.
 
 ```powershell
-# Chỉ chạy ở bước training tiếp theo khi đã sẵn sàng, chưa chạy trong đợt này.
-python backend/scripts/train_classifier.py --dataset-dir data/prepared/expense_six_v1_20261015 --output-dir weights/experiments/baseline_grouped_v1 --local-files-only
+python backend/scripts/train_classifier_lora.py --dataset-dir <bundle> --output-dir <run_moi>/classifier_lora --device cuda
 ```
 
-Script kiểm tra bundle trước khi nạp model, fit chỉ train, in riêng validation/test và lưu `training_data_manifest.json` cùng checkpoint. Tham số baseline hiện cố định; script này chưa triển khai tìm siêu tham số/LoRA. Chế độ `--data` cũ vẫn có để tương thích, có cảnh báo random 80/20; không dùng chế độ đó cho thí nghiệm mới cần split đã chốt.
+Script kiểm tra bundle trước khi nạp mô hình, chỉ huấn luyện trên tập train và lưu
+`training_data_manifest.json` cùng adapter.
 
 Đợt này không ghi đè CSV/checkpoint cũ, không train model dự án, không khẳng định đã có test thật hoặc hoàn tất kiểm tra chéo nhãn bởi con người.
