@@ -8,7 +8,7 @@ Tài liệu này hướng dẫn chạy và giải thích phạm vi các bộ tes
 
 | Loại kiểm thử | Bộ test / cách chạy | Phạm vi và giới hạn |
 | --- | --- | --- |
-| Unit Python | `backend/tests/unit`, `classifier`, `forecaster` | Logic/config/model adapter; classifier/forecaster cần dependencies ML |
+| Unit Python | `backend/tests/unit`, `classifier` | Logic/config/model adapter; classifier cần dependencies ML |
 | API trong tiến trình | `backend/tests/api` qua pytest | FastAPI validation, parser và service; nhiều ca thay Auth/repository bằng fake, không chứng minh DB thật hoạt động |
 | Integration / API E2E | `tests/backend-e2e`, Java + REST Assured | HTTP thật qua FastAPI → Supabase Auth/PostgREST → PostgreSQL; migration, trigger, CRUD, precision tiền, hoàn số dư, chuyển ví, RLS và cách ly người dùng |
 | Integration text ingestion mới | `IngestionIT.java` | JWT thật → parser → bản nháp chưa lưu → người dùng sửa/xác nhận → lưu → đối soát số dư → xóa; từ chối input lỗi và truy cập chéo người dùng |
@@ -34,7 +34,7 @@ Từ thư mục `backend`, dùng môi trường dev đã cài dependencies:
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Lệnh cuối bao gồm ML tests, cần requirements classifier/forecaster. Không bỏ
+Lệnh cuối bao gồm ML tests, cần requirements classifier. Không bỏ
 qua lỗi thiếu dependency để báo toàn bộ backend đã đạt. CI backend sử dụng
 lockfile đầy đủ trong container `backend-checks`.
 
@@ -73,8 +73,8 @@ workspace; environment credential chỉ tồn tại trong container rồi đư�
 | P0 | Đường lỗi Auth/network | Hết hạn JWT/refresh bị thu hồi, logout/login đổi user không lộ cache; Supabase timeout/429/5xx; mất mạng khi lưu, thử lại không ghi trùng, UI thể hiện đúng trạng thái |
 | P1 | Đồng thời và tính toàn vẹn tiền | Hai request sửa cùng giao dịch, ghi song song cùng ví, xóa/sửa khi đang lưu; kiểm tra xung đột và đối soát transaction/account/profile sau mọi thao tác |
 | P1 | Queue và chịu lỗi AI | Sau khi triển khai job thật: Redis/Celery thật, worker restart, retry/backoff 429/timeout, payload JSON sai, job trùng, hết retry, giao dịch đã sửa/xóa; không ghi đè dữ liệu người dùng đã xác nhận |
-| P1 | Contract receipt/forecast/job | Chỉ thêm khi route được đăng ký và có auth/giới hạn upload; hiện receipt là hook, router inference forecast chưa được include, Celery mới có `health.ping`; không dùng CRUD bản ghi dự báo để nhận là đã test inference |
-| P1 | Model/thiết bị/cloud smoke | Model thật + bộ dữ liệu độc lập đã khử thông tin nhạy cảm: ASR WER/RTF/offline/quyền mic, VLM JSON và số học, classifier F1/fallback, forecast rolling-origin 7/14/30 ngày; cloud chạy riêng có giới hạn chi phí |
+| P1 | Contract receipt/job | Kiểm tra auth và giới hạn upload cho receipt. Thêm kiểm thử job khi có route trạng thái. |
+| P1 | Model/thiết bị/cloud smoke | Model thật + bộ dữ liệu độc lập đã khử thông tin nhạy cảm: ASR WER/RTF/offline/quyền mic, VLM JSON và số học, classifier F1/fallback; cloud chạy riêng có giới hạn chi phí |
 | P1 | Load/stress/soak | Workload user đã đăng nhập, transaction/overview/AI đo riêng; tăng tải đến 300 user, ghi RPS, p50/p95/p99, timeout, 4xx/5xx, CPU/RAM/DB connections và đối soát tiền; 500 RPS và 0% 5xx hiện là mục tiêu, chưa có bằng chứng đạt |
 | P1 | Security regression | Bổ sung token hết hạn/chữ ký sai, mass assignment mọi resource, truy cập liên kết chéo user, input/upload quá cỡ, CORS theo cấu hình triển khai; kiểm tra dependency/secret trên CI |
 | P1 | Triển khai và rollback | Staging tách biệt, migration từ schema phiên bản trước có dữ liệu, smoke sau deploy với user thử nghiệm, rollback image và phục hồi backup; kiểm tra model manifest trước phát hành |

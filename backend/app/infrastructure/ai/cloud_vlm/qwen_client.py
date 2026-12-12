@@ -128,7 +128,7 @@ def check_receipt_arithmetic(
 
 
 class QwenVLMReceiptExtractor(IReceiptExtractor):
-    """Extract receipts only; never call Gemini or generate financial advice."""
+    """Extract receipts with the configured Qwen provider."""
 
     def __init__(
         self,

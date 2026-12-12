@@ -9,7 +9,7 @@ Notebook: [project1_colab.ipynb](../notebooks/project1_colab.ipynb).
 2. Để huấn luyện Model 1 bằng LoRA, chọn **Runtime → Change runtime type → T4 GPU**. Baseline LightGBM vẫn dùng CPU. GPU được cấp tùy khả năng của Colab.
 3. Chuẩn bị mã nguồn theo một trong hai cách: clone GitHub bằng notebook nếu repo đọc công khai được; hoặc tải thư mục dự án lên Drive và đặt `SOURCE_MODE = "drive"`. Với repo riêng tư/chưa push thay đổi local, dùng cách Drive để không phải đưa token vào notebook. Thư mục phải chứa `backend/`, `data/`, và các file requirements mới.
 4. Chạy lần lượt các ô. Chấp nhận kết nối Drive trong giao diện Google. Các ô sẽ tạo thư mục `MyDrive/Project1/colab_runs/<run_id>` để giữ thông tin môi trường, log và checkpoint. Mỗi lần chạy ô cấu hình tạo một run mới.
-5. Giữ `RUN_CLASSIFIER = False`, `RUN_LORA = False`, `RUN_FORECASTER = False` khi chỉ chuẩn bị môi trường. Ô kiểm tra mặc định không tải PhoBERT hoặc gọi API cloud.
+5. Giữ `RUN_CLASSIFIER = False` và `RUN_LORA = False` khi chỉ chuẩn bị môi trường. Ô kiểm tra mặc định không tải PhoBERT hoặc gọi API cloud.
 
 Không cần MCP để mở hoặc chạy notebook. MCP/kết nối trực tiếp là nhu cầu riêng nếu muốn trợ lý điều khiển phiên Colab; không có kết nối Colab nào được cấu hình trong đợt chuẩn bị này. Xem [FAQ chính thức](https://research.google.com/colaboratory/faq.html) về tải notebook, Drive và thời hạn runtime.
 
@@ -33,7 +33,6 @@ Giải nén ZIP cùng tên lên Drive rồi cấu hình:
 DATASET_DIR = "/content/drive/MyDrive/Project1/datasets/model1_merged_1000_per_label_20261018/bundle_v2"
 RUN_LORA = True
 RUN_CLASSIFIER = False
-RUN_FORECASTER = False
 ```
 
 Bundle và CSV cào được giữ local theo `.gitignore`, không có sẵn khi chỉ clone
@@ -45,8 +44,6 @@ Classifier nhận **bundle đã đóng băng**, gồm train/validation/test, tax
 
 Không dùng lại bundle v1 đã bị báo lệch hash trong [báo cáo dữ liệu](DATASET_PREPARATION_REPORT.md). Tạo bundle mới theo [hướng dẫn taxonomy](DATA_TAXONOMY_AND_ANNOTATION.md), dùng taxonomy v2 khi áp dụng các quy ước mặc định đã chốt, kiểm tra nguồn và phần annotation trước khi gộp. Không sửa manifest để bỏ qua lỗi. Dữ liệu hiện có là synthetic, chỉ dùng kiểm tra quy trình; chưa đại diện cho dữ liệu thực tế.
 
-Forecaster chỉ kiểm tra dữ liệu và huấn luyện khi bật `RUN_FORECASTER`. Khi chỉ làm Model 1, không cần dữ liệu số dư. Forecaster nhận CSV `date,income,expense,balance` cho **thu nhập cố định**. Có thể đặt `FORECAST_CSV` sang file nhóm bàn giao; kiểm tra yêu cầu ngày liên tiếp bằng loader sẵn có. `balance_flexible.csv` thuộc luồng EWMA/runway, không có bước train riêng trong notebook này.
-
 ## Huấn luyện Model 1 với LoRA
 
 Pipeline được theo dõi tại [issue #29](https://github.com/Drista4real/Project1/issues/29). **Tải lại notebook đã cập nhật lên Colab**, đồng thời cập nhật mã nguồn trên nhánh `REPO_REF` hoặc Drive. Không cần merge vào `main`; nhánh được chọn chỉ cần chứa script `backend/scripts/train_classifier_lora.py` và requirements mới.
@@ -56,7 +53,6 @@ Trong ô cấu hình:
 ```python
 RUN_LORA = True
 RUN_CLASSIFIER = False
-RUN_FORECASTER = False
 DATASET_DIR = "/content/drive/MyDrive/Project1/datasets/<ten_bundle_da_verify>"
 ```
 

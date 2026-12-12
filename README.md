@@ -1,12 +1,11 @@
-﻿# Kakeibo Zen — Quản lý tài chính cá nhân và dự báo dòng tiền
+﻿# Kakeibo Zen — Quản lý tài chính cá nhân
 
-Đề tài 17: **Hệ thống Quản lý Tài chính Cá nhân Dự báo Dòng tiền Thông minh**
+Tên đề tài gốc (17): **Hệ thống Quản lý Tài chính Cá nhân Dự báo Dòng tiền Thông minh**
 (AI-driven Cash Flow Forecasting & Financial Management).
 
 Dự án gồm ứng dụng Flutter, backend FastAPI và demo AI độc lập bằng Streamlit.
 Ứng dụng quản lý thu/chi theo phương pháp Kakeibo, ngân sách, ví và các kế hoạch
-cá nhân. Phần AI hỗ trợ tạo nháp giao dịch từ ngôn ngữ tự nhiên và nghiên cứu
-các mô hình dự báo dòng tiền, nhận dạng giọng nói, đọc hóa đơn.
+cá nhân. AI hỗ trợ tạo nháp giao dịch từ văn bản, giọng nói và ảnh hóa đơn.
 
 ## Hiện trạng triển khai
 
@@ -20,8 +19,8 @@ các mô hình dự báo dòng tiền, nhận dạng giọng nói, đọc hóa �
 | Trang chủ hội thoại | Trang chủ (`/`) là canvas hội thoại: gọi chào, gợi ý câu hỏi nhanh, khung chat và ô soạn thảo. Backend giữ phiên, slot và trace tool; LLM chỉ trích xuất slot và đề xuất tool. Sổ thu chi chuyển sang route `/ledger`. |
 | Cài đặt thiết bị | Giao diện sáng/tối, khóa ứng dụng bằng xác thực thiết bị và nhắc nhập liệu hằng ngày. Tùy chọn lưu cục bộ theo UID; nhắc hằng ngày hỗ trợ Android/iOS/macOS. |
 | Nhập nhanh AI | Văn bản và bản phiên âm PhoWhisper trên Android đi qua Model 1 để tạo nháp; nút Hóa đơn chọn ảnh để Model 4 đọc tổng tiền/ngày qua `/api/v1/ingestion/receipt`. Người dùng kiểm tra, sửa và xác nhận trước khi lưu. |
-| Dự báo trong Flutter | Đọc dự báo, cảnh báo và tư vấn đã lưu; cập nhật trạng thái đã đọc/đã xử lý của cảnh báo. Chưa có luồng tự chạy Model 2 từ màn hình dự báo. |
-| Demo AI | Streamlit nạp trực tiếp adapter Model 1–4 để thử phân loại, phiên âm, đọc hóa đơn, dự báo và Advisor; có thử nghiệm fallback Gemini cho text/audio/ảnh. |
+| Dự báo trong Flutter | Đọc dự báo, cảnh báo và tư vấn đã lưu; cập nhật trạng thái đã đọc/đã xử lý của cảnh báo. |
+| Demo AI | Streamlit thử phân loại văn bản, phiên âm và đọc hóa đơn với fallback Gemini cho từng loại đầu vào. |
 
 Lịch sử dự báo, cảnh báo, tư vấn và hội thoại do hệ thống sinh ra được hiển thị
 để đọc trong Flutter; ứng dụng không cung cấp CRUD thủ công chung cho các nhóm
@@ -48,12 +47,11 @@ media theo kiến trúc đích còn cần tích hợp.
 
 Ba tầng vật lý theo [ADR 0004](docs/adr/0004-three-tier-ai-and-modality-fallback.md)
 là **thiết bị Flutter**, **backend CPU**, và **cloud GPU/Foundation API**.
-Bốn mô hình bên dưới là các phân hệ logic, không phải bốn tầng triển khai.
+Ba phân hệ AI giữ nguyên số hiệu theo [ADR 0019](docs/adr/0019-retire-cashflow-inference.md).
 
 | Mô hình | Vai trò | Cách sử dụng hiện tại |
 | --- | --- | --- |
 | Model 1 | Phân loại giao dịch tiếng Việt | PhoBERT + LightGBM là cấu hình mặc định; có backend PhoBERT + LoRA tùy chọn. API nhập nhanh và demo có thể dùng classifier này. |
-| Model 2 | Dự báo và chỉ số tài chính | LightGBM cho nhóm thu nhập cố định, EWMA cho nhóm linh hoạt; chạy trong demo/use case. Gemini Advisor diễn giải chỉ số đã tính. |
 | Model 3 | Phiên âm tiếng nói | PhoWhisper-tiny INT8 qua sherpa-onnx; Android chạy trên thiết bị, Python có adapter riêng cho demo. Transcript dùng được chuyển sang luồng phân loại. |
 | Model 4 | Trích xuất hóa đơn | Qwen Document VLM đọc ảnh JPEG/PNG/WebP tối đa 8 MB qua API có xác thực; trả một nháp theo tổng tiền hóa đơn, giữ ngày và cảnh báo cần kiểm tra. |
 
@@ -64,7 +62,7 @@ phân tích. Fallback media chưa được đấu nối vào Flutter/FastAPI. Lu
 xuất và phân loại từ media cùng các kiểm tra chất lượng ASR nâng cao cần đánh giá
 trước khi bật.
 
-Số dư, dự báo, runway và safe-to-spend do logic định lượng tính; LLM chỉ diễn giải
+Backend tính số dư và hạn mức từ kế hoạch cùng giao dịch đã xác nhận. LLM chỉ diễn giải
 hoặc đề xuất dữ liệu cần kiểm tra. SQLCipher, nháp offline và bộ điều phối fallback
 media chung là yêu cầu kiến trúc đích. Các ngưỡng F1, độ trễ và chất lượng trong
 [đặc tả](docs/SPECIFICATION.md) là mục tiêu, không phải kết quả đã đo của toàn hệ thống.
@@ -230,7 +228,6 @@ python -m streamlit run frontend/app.py
 Mở `http://localhost:8501`. Demo không cần khởi động FastAPI. Làm theo
 [hướng dẫn Streamlit](frontend/STREAMLIT_DEMO.md) để chuẩn bị checkpoint/dữ liệu,
 cấu hình Qwen/Gemini, xem giới hạn file và nhận biết chế độ MOCK.
-Model 2 cần dữ liệu/checkpoint riêng cho kịch bản dự báo tương ứng.
 Phiên bản model cloud chọn theo tác vụ và quyền truy cập của tài khoản; không
 coi tên model trong cấu hình mẫu là bảo đảm dịch vụ đang khả dụng.
 

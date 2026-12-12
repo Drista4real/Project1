@@ -1,5 +1,7 @@
 # Báo cáo rà soát huấn luyện model — 14/10/2026
 
+> Báo cáo lịch sử. Theo [ADR 0019](adr/0019-retire-cashflow-inference.md), dự án đã gỡ Model 2 và Advisor. Các lệnh huấn luyện dự báo bên dưới chỉ áp dụng cho phiên bản cũ.
+
 Phạm vi: dự án `D:\Project1_TPN\Project1`, gồm mã nguồn backend/frontend, scripts, dữ liệu, checkpoint, cache model trên máy, tài liệu, kiểm thử và lịch sử Git liên quan. Báo cáo phản ánh trạng thái cục bộ tại thời điểm rà soát; không kiểm tra database, dịch vụ cloud hoặc bản triển khai từ xa.
 
 **Có bằng chứng hai model LightGBM đã được huấn luyện và lưu checkpoint.** Hệ thống gọi chung là bốn nhóm Model 1–4, nhưng các nhóm còn lại gồm model có sẵn, công thức thống kê hoặc tích hợp API. Không có bằng chứng dự án tự train/fine-tune PhoBERT, PhoWhisper, Qwen hay Gemini.
@@ -85,7 +87,7 @@ Checkpoint dùng `gbdt`, 100 vòng/cây, learning rate 0,05, 15 lá, `min_child_
 
 Khi chạy: dự đoán delta ngày kế tiếp, cộng vào số dư trước, cập nhật lag bằng delta vừa dự đoán rồi lặp lại. Đây là dự báo tự hồi quy: càng xa thì sai số có thể tích lũy. Runtime cần ít nhất 8 số dư liên tiếp để có 7 delta quan sát. Cảnh báo `CASHFLOW_MISMATCH` nếu số dư hiện tại hoặc một số dư dự báo trước kỳ lương dưới 500.000 đồng.
 
-Nguồn: [train_forecaster.py](../backend/scripts/train_forecaster.py), [features.py](../backend/app/infrastructure/ai/forecaster/features.py), [fixed_income.py](../backend/app/infrastructure/ai/forecaster/fixed_income.py).
+Nguồn: [train_forecaster.py](https://github.com/Drista4real/Project1/blob/f99e3ca00af4727d42bbdabb9287949c1add3562/backend/scripts/train_forecaster.py), [features.py](https://github.com/Drista4real/Project1/blob/f99e3ca00af4727d42bbdabb9287949c1add3562/backend/app/infrastructure/ai/forecaster/features.py), [fixed_income.py](https://github.com/Drista4real/Project1/blob/f99e3ca00af4727d42bbdabb9287949c1add3562/backend/app/infrastructure/ai/forecaster/fixed_income.py).
 
 ### Model 2: EWMA cho thu nhập linh hoạt
 
@@ -101,7 +103,7 @@ safe_to_spend = số dư hiện tại / 30
 
 Runway là số ngày ước lượng còn đủ tiền. Số dư dương và burn bằng 0 được biểu diễn runway vô hạn bằng `None`. Dự báo giả định không có khoản thu tương lai; đọc chi tiêu quan sát thay vì dùng delta số dư để tránh khoản thu làm che mất tốc độ tiêu tiền. Cảnh báo `WINDFALL_DEPLETION` khi runway ≤7 hoặc chi trung bình 3 ngày gần nhất vượt 130% mức trung bình các ngày trước.
 
-CSV linh hoạt là đầu vào tính toán/demo, không phải tập train cho một LightGBM thứ ba. Nguồn: [flexible_income.py](../backend/app/infrastructure/ai/forecaster/flexible_income.py).
+CSV linh hoạt là đầu vào tính toán/demo, không phải tập train cho một LightGBM thứ ba. Nguồn: [flexible_income.py](https://github.com/Drista4real/Project1/blob/f99e3ca00af4727d42bbdabb9287949c1add3562/backend/app/infrastructure/ai/forecaster/flexible_income.py).
 
 ### Model 3: PhoWhisper và chuẩn hóa tiếng lóng
 
@@ -119,7 +121,7 @@ Qwen nhận ảnh Base64 và prompt/schema qua API chat completions tương thí
 
 Gemini nhận nhóm thu nhập và chỉ số đã được Model 2 tính, rồi viết lời khuyên. Code không cho Gemini tính lại số dư/runway hoặc đổi cờ rủi ro; phản hồi lỗi được thay bằng mẫu lời khuyên cục bộ. Không có dữ liệu fine-tune, script train hoặc trọng số cục bộ cho hai model này. Việc có adapter không chứng minh một lần gọi API thật đã thành công; đợt rà soát này không gọi cloud.
 
-Nguồn: [qwen_client.py](../backend/app/infrastructure/ai/cloud_vlm/qwen_client.py), [schemas.py](../backend/app/infrastructure/ai/cloud_vlm/schemas.py), [advisor.py](../backend/app/infrastructure/ai/cloud_vlm/advisor.py).
+Nguồn: [qwen_client.py](https://github.com/Drista4real/Project1/blob/f99e3ca00af4727d42bbdabb9287949c1add3562/backend/app/infrastructure/ai/cloud_vlm/qwen_client.py), [schemas.py](https://github.com/Drista4real/Project1/blob/f99e3ca00af4727d42bbdabb9287949c1add3562/backend/app/infrastructure/ai/cloud_vlm/schemas.py), [advisor.py](https://github.com/Drista4real/Project1/blob/f99e3ca00af4727d42bbdabb9287949c1add3562/backend/app/infrastructure/ai/cloud_vlm/advisor.py).
 
 ## 4. Chỉ số đo lại từ checkpoint hiện có
 

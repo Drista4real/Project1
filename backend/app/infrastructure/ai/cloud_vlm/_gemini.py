@@ -39,7 +39,7 @@ def configured_api_key() -> str | None:
 
 
 def configured_model_name() -> str:
-    """Allow the demo to select a supported Gemini version through local config."""
+    """Read the primary Gemini model for chat."""
     return _configured_value("GEMINI_MODEL") or "gemini-2.5-flash"
 
 

@@ -1,5 +1,7 @@
 # Bàn giao Ticket B — Nền API cho media
 
+> [ADR 0019](adr/0019-retire-cashflow-inference.md) đã thay thế phần #91 về API tạo dự báo. Phần mô tả route và kiểm thử của #91 bên dưới chỉ ghi lại lịch sử.
+
 Tài liệu này ghi lại trạng thái Ticket B sau khi hoàn tất #91 và #93, để có thể
 bổ sung và kiểm thử về sau. Ticket cha: [#90](https://github.com/Drista4real/Project1/issues/90).
 

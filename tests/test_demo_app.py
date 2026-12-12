@@ -36,9 +36,6 @@ def test_empty_inputs_and_mock_receipt(demo: AppTest) -> None:
     assert any(
         "Powered by Qwen2.5-VL (Document VLM)" in item.value for item in demo.markdown
     )
-    for key in ("qwen_api_key", "gemini_api_key"):
-        widget = demo.text_input(key=key)
-        assert widget.proto.type == widget.proto.PASSWORD
     assert any(
         item.label == "Tổng hóa đơn" and item.value == "35.000 ₫"
         for item in demo.metric
@@ -116,12 +113,10 @@ def test_standalone_lora_text_without_api(monkeypatch: pytest.MonkeyPatch) -> No
         demo.button(key="analyze_text").click().run()
         assert not demo.exception and not demo.error
         assert any(
-            item.label == "Danh mục" and item.value == "Ăn uống"
-            for item in demo.metric
+            item.label == "Danh mục" and item.value == "Ăn uống" for item in demo.metric
         )
         assert any(
-            item.label == "Số tiền" and item.value == "40.000 ₫"
-            for item in demo.metric
+            item.label == "Số tiền" and item.value == "40.000 ₫" for item in demo.metric
         )
         assert any("PhoBERT + LoRA" in item.value for item in demo.caption)
     finally:
@@ -129,60 +124,18 @@ def test_standalone_lora_text_without_api(monkeypatch: pytest.MonkeyPatch) -> No
         get_settings.cache_clear()
 
 
-def test_fixed_dashboard_and_custom_payday(demo: AppTest) -> None:
-    """Use the actual checkpoint, chart, and persona while changing a salary date."""
-    demo.button(key="update_forecast").click().run()
-    assert not demo.exception and not demo.error
-    assert any(
-        item.label == "Còn tới kỳ lương" and item.value == "6 ngày"
-        for item in demo.metric
-    )
-    assert len(demo.get("plotly_chart")) == 1
-    assert any(
-        "Powered by Gemini 2.5 Flash (Financial Advisor)" in item.value
-        for item in demo.markdown
-    )
-    payday = next(
-        item for item in demo.date_input if item.label == "Ngày nhận lương tiếp theo"
-    )
-    from datetime import timedelta
-
-    payday.set_value(payday.value + timedelta(days=2)).run()
-    assert not demo.exception
-    assert any("Cập nhật dự báo" in item.value for item in demo.info)
-    demo.button(key="update_forecast").click().run()
-    assert not demo.exception
-    assert any(
-        item.label == "Còn tới kỳ lương" and item.value == "8 ngày"
-        for item in demo.metric
-    )
-
-
-def test_flexible_zero_burn_and_low_balance(demo: AppTest) -> None:
-    """Exercise unbounded runway and an inclusive seven-day depletion warning."""
-    demo.radio(key="income_profile").set_value("Thu nhập linh hoạt").run()
-    expense = next(
-        item for item in demo.number_input if "Chi tiêu trung bình" in item.label
-    )
-    expense.set_value(0.0).run()
-    demo.button(key="update_forecast").click().run()
-    assert not demo.exception
-    assert any(
-        item.label == "Runway" and item.value == "Không giới hạn"
-        for item in demo.metric
-    )
-    expense = next(
-        item for item in demo.number_input if "Chi tiêu trung bình" in item.label
-    )
-    expense.set_value(200_000.0).run()
-    balance = next(
-        item for item in demo.number_input if item.label == "Số dư hiện tại (VND)"
-    )
-    balance.set_value(1_000_000.0).run()
-    demo.button(key="update_forecast").click().run()
-    assert not demo.exception
-    assert any("Tốc độ chi tiêu" in item.value for item in demo.warning)
-    assert len(demo.get("plotly_chart")) == 1
+def test_ingestion_tabs_and_provider_settings(demo: AppTest) -> None:
+    """Expose the three input modes directly and keep provider keys private."""
+    assert [tab.label for tab in demo.tabs] == ["Văn bản", "Giọng nói", "Hóa đơn"]
+    assert not demo.sidebar.radio
+    assert not demo.sidebar.date_input
+    assert not demo.sidebar.number_input
+    assert {widget.key for widget in demo.sidebar.text_input} == {
+        "qwen_api_key",
+        "gemini_api_key",
+    }
+    for widget in demo.sidebar.text_input:
+        assert widget.proto.type == widget.proto.PASSWORD
 
 
 def test_uploaded_voice_never_uses_mock(monkeypatch: pytest.MonkeyPatch) -> None:

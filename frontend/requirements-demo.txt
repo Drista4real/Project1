@@ -5,4 +5,3 @@ pydantic-settings>=2,<3
 -r ../backend/requirements-asr.txt
 -r ../backend/requirements-cloud-vlm.txt
 streamlit>=1.50,<2
-plotly>=6,<8

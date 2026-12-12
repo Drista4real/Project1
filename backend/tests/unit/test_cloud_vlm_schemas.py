@@ -7,7 +7,6 @@ import pytest
 from pydantic import ValidationError
 
 from app.infrastructure.ai.cloud_vlm.schemas import (
-    AdvisorAlertResponse,
     ReceiptExtractionResult,
     ReceiptItemSchema,
     ReceiptSchema,
@@ -222,67 +221,6 @@ class TestReceiptExtractionResult:
                 total_amount=1000,
                 category="Khác",
                 confidence_score=0.5,
-                extra_field="not_allowed",
-            )
-        assert [e["loc"] for e in exc_info.value.errors()] == [("extra_field",)]
-
-
-class TestAdvisorAlertResponse:
-    """Tests for AdvisorAlertResponse."""
-
-    def test_valid_alert(self):
-        """Test creating a valid alert response."""
-        alert = AdvisorAlertResponse(
-            alert_type="CASHFLOW_MISMATCH",
-            message="Bạn đã chi tiêu quá mức tháng này",
-            suggested_action="Giảm chi tiêu không cần thiết",
-        )
-        assert alert.alert_type == "CASHFLOW_MISMATCH"
-        assert alert.message == "Bạn đã chi tiêu quá mức tháng này"
-        assert alert.suggested_action == "Giảm chi tiêu không cần thiết"
-
-    def test_valid_alert_without_action(self):
-        """Test valid alert without suggested_action."""
-        alert = AdvisorAlertResponse(
-            alert_type="SAFE",
-            message="Cảnh báo ngân sách",
-        )
-        assert alert.suggested_action is None
-
-    def test_empty_message_raises(self):
-        """Test empty message raises validation error."""
-        with pytest.raises(ValidationError) as exc_info:
-            AdvisorAlertResponse(
-                alert_type="SAFE",
-                message="",
-            )
-        assert [e["loc"] for e in exc_info.value.errors()] == [("message",)]
-
-    def test_message_too_long_raises(self):
-        """Test message > 1000 chars raises validation error."""
-        with pytest.raises(ValidationError) as exc_info:
-            AdvisorAlertResponse(
-                alert_type="SAFE",
-                message="x" * 1001,
-            )
-        assert [e["loc"] for e in exc_info.value.errors()] == [("message",)]
-
-    def test_suggested_action_too_long_raises(self):
-        """Test suggested_action > 1000 chars raises validation error."""
-        with pytest.raises(ValidationError) as exc_info:
-            AdvisorAlertResponse(
-                alert_type="SAFE",
-                message="Test",
-                suggested_action="x" * 1001,
-            )
-        assert [e["loc"] for e in exc_info.value.errors()] == [("suggested_action",)]
-
-    def test_extra_fields_forbidden(self):
-        """Test extra fields are forbidden."""
-        with pytest.raises(ValidationError) as exc_info:
-            AdvisorAlertResponse(
-                alert_type="SAFE",
-                message="Test",
                 extra_field="not_allowed",
             )
         assert [e["loc"] for e in exc_info.value.errors()] == [("extra_field",)]

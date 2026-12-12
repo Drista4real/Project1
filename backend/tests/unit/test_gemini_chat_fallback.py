@@ -119,8 +119,7 @@ class TestConfiguredFallback:
         assert model.model_name == "gemini-3.8-flash"
         assert model.fallback_model_name == "gemini-3.6-flash"
 
-    def test_the_shared_primary_default_is_unchanged(self):
-        # Ingestion and the Streamlit advisor read the same default.
+    def test_the_chat_primary_default_is_unchanged(self):
         assert _gemini.configured_model_name() == "gemini-2.5-flash"
 
 

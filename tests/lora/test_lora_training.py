@@ -218,9 +218,7 @@ def test_no_gpu_fails_explicitly(monkeypatch):
     assert select_device("cpu").type == "cpu"
 
 
-def test_notebook_model1_only_runs_cli_without_balance_data(
-    tmp_path, inputs, monkeypatch
-):
+def test_notebook_runs_lora_training_and_prediction(tmp_path, inputs, monkeypatch):
     """Run the actual notebook data/train cells and both CLIs on a tiny CPU model."""
     bundle, base_dir, _ = inputs
     notebook = json.loads(
@@ -261,7 +259,6 @@ def test_notebook_model1_only_runs_cli_without_balance_data(
         DATASET_DIR=bundle,
         RUN_LORA=True,
         RUN_CLASSIFIER=False,
-        RUN_FORECASTER=False,
         LORA_CACHE_DIR=tmp_path / "cache",
         LORA_MODEL=str(base_dir),
         LORA_REVISION="main",
@@ -271,10 +268,9 @@ def test_notebook_model1_only_runs_cli_without_balance_data(
         LORA_MAX_LENGTH=32,
         LORA_LEARNING_RATE=0.01,
     )
-    # No FORECAST_CSV or run_python: accessing Model 2 would fail this test.
     exec(cells["project1-10"], context)
     exec(cells["project1-12"], context)
     assert context["CLASSIFIER_READY"]
     assert (run_dir / "classifier_lora/metrics.json").is_file()
     assert "Epoch 1/1" in (run_dir / "classifier_lora.log").read_text(encoding="utf-8")
-    assert not (run_dir / "forecaster").exists()
+    assert not (run_dir / "classifier").exists()
