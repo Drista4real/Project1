@@ -42,6 +42,27 @@ nạp `flutter-android.json`. Giữ cổng Docker trên loopback.
 Địa chỉ `10.0.2.2` chỉ dùng cho máy ảo Android. Windows desktop dùng
 `-Device windows`.
 
+### Kiểm thử giao dịch trên Android
+
+Dùng tài khoản demo và chọn **Tháng này** trong **Sổ thu chi**. Ghi lại số dư,
+tổng chi, ngân sách còn lại và số giao dịch từ `python -X utf8 dev/local/demo.py verify`.
+Nếu bật cloud, nội dung cần phân loại dự phòng có thể dùng hạn mức Gemini.
+
+1. Nhấn **+ → Nhập nhanh AI**, nhập `an trua zen 47k` và chọn **Xem giao dịch**.
+   Kiểm tra khoản chi 47.000 ₫, danh mục, ngày và ví trên bản nháp. Chọn
+   **Áp dụng thay đổi**. Số giao dịch trong sổ vẫn phải giữ nguyên.
+2. Bỏ chọn **Nhớ danh mục cho lần sau** và chọn **Lưu 1 giao dịch**. Số giao
+   dịch tăng một, số dư giảm 47.000 ₫, tổng chi tăng 47.000 ₫. Mở **Ngân sách**
+   và so sánh số còn lại với dự báo trên bản nháp. Tổng thu không thay đổi.
+3. Mở đúng dòng vừa tạo trong **Sổ thu chi**. Chọn **Sửa giao dịch**, thay số
+   tiền bằng 52.000 ₫ và lưu. Số dư giảm thêm 5.000 ₫, không có dòng mới.
+4. Chỉ xóa dòng thử vừa sửa và xác nhận. Chạy lại `verify` rồi đối chiếu với
+   số liệu ban đầu. Tổng chi cạnh danh sách phải khớp tổng chi của tháng
+   đang xem, không tính thu nhập hoặc chuyển ví.
+
+Ứng dụng dùng số dư gộp và ghi giao dịch nhập nhanh vào ví chính. Trong bộ
+mẫu, ví chính ban đầu có 0 ₫ nên số dư riêng của ví có thể âm khi thử chi.
+
 ## Dữ liệu ban đầu
 
 | Nội dung | Dữ liệu |
