@@ -37,6 +37,11 @@ class TestConfiguredValue:
             assert configured_value("TEST_CLOUD_VLM_KEY") == "env_value"
             mock_dotenv.assert_not_called()
 
+    def test_explicit_empty_environment_disables_local_value(self, monkeypatch):
+        self.write_env("backend/.env", "backend_value")
+        monkeypatch.setenv("TEST_CLOUD_VLM_KEY", "")
+        assert configured_value("TEST_CLOUD_VLM_KEY") == ""
+
     def test_configured_value_from_backend_dotenv(self):
         self.write_env("backend/.env", "backend_value")
         self.write_env(".env", "root_value")

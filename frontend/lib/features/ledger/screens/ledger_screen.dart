@@ -1,7 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:project_one/features/ledger/cubit/ledger_cubit.dart';
 import 'package:flutter/material.dart';
-import 'package:project_one/app/widgets/app_profile_button.dart';
+import 'package:project_one/app/widgets/section_app_bar.dart';
 import 'package:project_one/app/app_dependencies.dart';
 import 'package:project_one/core/theme/app_theme.dart';
 import 'package:project_one/features/finance/domain/entities/financial_overview.dart';
@@ -11,7 +11,7 @@ import 'package:project_one/features/finance/domain/repositories/management_repo
 import 'package:project_one/features/management/open_finance_module.dart';
 import 'package:project_one/app/widgets/app_screen_navigation.dart';
 import 'package:project_one/features/auth/screens/auth_screen.dart';
-import 'package:project_one/shared/widgets/kakeibo_logo.dart';
+import 'package:project_one/shared/formatters/currency_formatter.dart';
 import 'package:project_one/features/transactions/screens/transaction_detail_screen.dart';
 
 part '../widgets/ledger_content.dart';
@@ -63,16 +63,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
     if (signedIn == true && mounted) await _loadAllData();
   }
 
-  String _formatVND(double amount) {
-    final formatted = amount
-        .abs()
-        .toStringAsFixed(0)
-        .replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (m) => '${m[1]}.',
-        );
-    return '$formatted₫';
-  }
+  String _formatVND(double amount) => formatVnd(amount, suffix: '₫');
 
   Future<void> _manageFinance(String resource) async {
     await openFinanceModule(
@@ -91,59 +82,12 @@ class _LedgerScreenState extends State<LedgerScreen> {
 
   Widget _buildContent(BuildContext context) {
     return Scaffold(
-      appBar: _buildKakeiboAppBar(),
+      appBar: sectionAppBar(context, 'Sổ thu chi'),
       body: _buildLedgerContent(),
       bottomNavigationBar: AppScreenNavigation(
         selectedIndex: 1,
         onTransactionAdded: _loadAllData,
       ),
-    );
-  }
-
-  PreferredSizeWidget _buildKakeiboAppBar() {
-    return AppBar(
-      automaticallyImplyLeading: false,
-      title: Row(
-        children: [
-          // Logo Kakeibo Zen
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primaryContainer,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const KakeiboLogo(size: 26),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Kakeibo Zen',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 18,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                ),
-                Text(
-                  'Sổ thu chi',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-      actions: const [AppProfileButton()],
     );
   }
 }

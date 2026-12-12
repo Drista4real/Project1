@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'budget_month_selector.dart';
+
 class EnvelopeToolbar extends StatelessWidget {
   const EnvelopeToolbar({
     super.key,
@@ -18,29 +20,7 @@ class EnvelopeToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      Row(
-        children: [
-          Expanded(
-            child: Text(
-              'Phong bao tháng ${month.month}/${month.year}',
-              style: TextStyle(
-                fontSize: 12,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Tháng trước',
-            onPressed: () => onMonth(-1),
-            icon: const Icon(Icons.chevron_left, size: 22),
-          ),
-          IconButton(
-            tooltip: 'Tháng sau',
-            onPressed: () => onMonth(1),
-            icon: const Icon(Icons.chevron_right, size: 22),
-          ),
-        ],
-      ),
+      BudgetMonthSelector(label: 'Phong bao', month: month, onMonth: onMonth),
       TextField(
         key: const ValueKey('category-search'),
         controller: search,

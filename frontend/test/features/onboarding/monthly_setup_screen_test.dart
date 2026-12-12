@@ -180,6 +180,38 @@ void main() {
     expect(find.text('PLAN'), findsOneWidget);
   });
 
+  testWidgets('edited expenses and custom savings reach the preview in VND', (
+    tester,
+  ) async {
+    final repository = FakeSetupRepository();
+    await _pumpSetup(tester, repository);
+    await _next(tester);
+    await _next(tester);
+
+    final rent = find.byKey(const ValueKey('setup-fixed-amount-0'));
+    await tester.enterText(rent, '');
+    await tester.pump();
+    expect(find.text('600.000 ₫'), findsOneWidget);
+    await tester.enterText(rent, '1.200.000 ₫');
+    await tester.pump();
+    expect(find.text('1.200.000'), findsOneWidget);
+    await _next(tester);
+    expect(repository.previews.single.fixedExpenses, 1800000);
+
+    await tester.tap(find.text('Tự nhập'));
+    await tester.pumpAndSettle();
+    final savings = find.byKey(const ValueKey('setup-custom-savings'));
+    await tester.enterText(savings, '450');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(savings, '450000');
+    await tester.pump(const Duration(milliseconds: 599));
+    expect(find.text('450.000'), findsOneWidget);
+    expect(repository.previews, hasLength(1));
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(repository.previews, hasLength(2));
+    expect(repository.previews.last.savingsTarget, 450000);
+  });
+
   testWidgets('the start is locked while the money does not cover the plan', (
     tester,
   ) async {

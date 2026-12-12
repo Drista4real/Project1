@@ -20,7 +20,7 @@ from app.infrastructure.ai.chat.gemini_chat import (
     GeminiChatModel,
     generate_with_fallback,
 )
-from app.infrastructure.ai.cloud_vlm import _gemini
+from app.infrastructure.ai.cloud_vlm import _common, _gemini
 
 PRIMARY = "primary-model"
 FALLBACK = "fallback-model"
@@ -33,7 +33,7 @@ SLOW = object()
 @pytest.fixture(autouse=True)
 def isolated_gemini_config(tmp_path, monkeypatch):
     """No local .env or shell variable may choose the models of a test."""
-    monkeypatch.setattr(_gemini, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(_common, "PROJECT_ROOT", tmp_path)
     for name in ("GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_FALLBACK_MODEL"):
         monkeypatch.delenv(name, raising=False)
 

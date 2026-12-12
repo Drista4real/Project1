@@ -1439,6 +1439,20 @@ class TestQuestionBatch:
         assert turn.questions[0].multi_select is True
         assert turn.questions[0].options[2].exclusive is True
         assert turn.questions[1].options[0].amount == "200000.00"
+        # Reopening the conversation must preserve both the captions and
+        # the answers that the client sends when a chip is tapped.
+        from unittest.mock import Mock
+
+        from app.infrastructure.repositories.chat import SupabaseChatRepository
+
+        client = Mock()
+        query = client.table.return_value.select.return_value.eq.return_value
+        query.order.return_value.limit.return_value.execute.return_value.data = [
+            repository.stored_messages[-1].model_dump()
+        ]
+        restored = SupabaseChatRepository(client, "user-1").messages(1, 1)[0]
+        assert restored.questions == turn.questions
+        assert restored.options == turn.options
         # The reply introduces the batch; the questions are the captions of
         # the chip groups, so the reply does not repeat them.
         assert turn.reply == "Mình cần bạn trả lời mấy câu sau:"
@@ -1707,7 +1721,7 @@ class TestServerWalletChips:
         ],
     )
     async def test_the_wallet_chips_reach_the_turn(self, tool, arguments):
-        from app.api.v1.chat_tools import wallet_choice
+        from app.api.v1.chat_proposals import wallet_choice
 
         async def needs_wallet(_arguments):
             return wallet_choice(
@@ -1790,7 +1804,7 @@ class TestServerWalletChips:
 
 def _wallet_offer() -> dict:
     """The tool result of a turn that offered the owner's wallets."""
-    from app.api.v1.chat_tools import wallet_choice
+    from app.api.v1.chat_proposals import wallet_choice
 
     return wallet_choice(
         [{"id": 7, "name": "Tiền mặt"}, {"id": 9, "name": "Ngân hàng"}]
@@ -1946,7 +1960,7 @@ class TestAWalletChoiceBelongsToItsOffer:
 
     @pytest.mark.asyncio
     async def test_a_name_two_wallets_share_picks_neither(self):
-        from app.api.v1.chat_tools import wallet_choice
+        from app.api.v1.chat_proposals import wallet_choice
 
         offer = wallet_choice(
             [{"id": 7, "name": "Tiền mặt"}, {"id": 8, "name": "Tiền mặt"}]

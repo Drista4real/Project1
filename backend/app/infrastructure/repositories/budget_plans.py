@@ -129,9 +129,7 @@ class SupabaseBudgetPlanRepository:
         if active_only:
             query = query.in_("status", list(OPEN_PLAN_STATUSES))
         result = (
-            query.order("id", desc=True)
-            .range(offset, offset + limit - 1)
-            .execute()
+            query.order("id", desc=True).range(offset, offset + limit - 1).execute()
         )
         groups = self._shown_groups(result.data)
         items = [_to_plan(record, groups[record["id"]]) for record in result.data]
@@ -150,9 +148,7 @@ class SupabaseBudgetPlanRepository:
         how many plans expired.
         """
         try:
-            expired = (
-                self.client.rpc("expire_overdue_budget_plans", {}).execute().data
-            )
+            expired = self.client.rpc("expire_overdue_budget_plans", {}).execute().data
         except APIError as error:
             raise _rpc_error(error) from error
         return int(expired or 0)
@@ -213,9 +209,7 @@ class SupabaseBudgetPlanRepository:
             .eq("month_year", month_start.isoformat())
             .execute()
         )
-        capacity = {
-            pillar: EnvelopeCapacity(pillar=pillar) for pillar in _PILLARS
-        }
+        capacity = {pillar: EnvelopeCapacity(pillar=pillar) for pillar in _PILLARS}
         total_budget: Decimal | None = None
         category_totals: dict[str, Decimal] = {}
         category_pillars: dict[int, str | None] = {}
@@ -230,10 +224,9 @@ class SupabaseBudgetPlanRepository:
                     entry.pillar_envelope or Decimal("0")
                 ) + _decimal(row["limit_amount"])
             else:
-                category_totals[row["category_id"]] = (
-                    category_totals.get(row["category_id"], Decimal("0"))
-                    + _decimal(row["limit_amount"])
-                )
+                category_totals[row["category_id"]] = category_totals.get(
+                    row["category_id"], Decimal("0")
+                ) + _decimal(row["limit_amount"])
         if category_totals:
             categories = (
                 self.client.table("categories")
@@ -241,9 +234,7 @@ class SupabaseBudgetPlanRepository:
                 .in_("id", list(category_totals))
                 .execute()
             )
-            category_pillars = {
-                row["id"]: row.get("pillar") for row in categories.data
-            }
+            category_pillars = {row["id"]: row.get("pillar") for row in categories.data}
         for category_id, amount in category_totals.items():
             pillar = category_pillars.get(category_id)
             if pillar not in capacity:
@@ -269,26 +260,13 @@ class SupabaseBudgetPlanRepository:
         and the cut itself. A conflict keeps the database's sentence, which
         says what changed.
         """
-        try:
-            data: dict[str, Any] | None = (
-                self.client.rpc(
-                    "confirm_budget_plan_proposal",
-                    {
-                        "p_proposal_id": str(proposal_id),
-                        "p_option_id": option_id,
-                        "p_confirmation_message_id": confirmation_message_id,
-                        "p_idempotency_key": str(idempotency_key),
-                    },
-                )
-                .execute()
-                .data
-            )
-        except APIError as error:
-            if error.code == "PT409" and error.message:
-                raise TransactionError(409, error.message) from error
-            raise _rpc_error(error) from error
-        if not data:
-            raise TransactionError(409, "Đề xuất chưa được áp dụng.")
+        data = self._confirm(
+            "confirm_budget_plan_proposal",
+            proposal_id,
+            option_id,
+            confirmation_message_id,
+            idempotency_key,
+        )
         return _rebalance_result(data)
 
     def confirm_goal_proposal(
@@ -304,10 +282,28 @@ class SupabaseBudgetPlanRepository:
         the key travel. The receipt is returned as the database wrote it, so
         every figure the assistant may quote comes from the database.
         """
+        data = self._confirm(
+            "confirm_goal_plan_proposal",
+            proposal_id,
+            option_id,
+            confirmation_message_id,
+            idempotency_key,
+        )
+        return dict(data[0] if isinstance(data, list) else data)
+
+    def _confirm(
+        self,
+        rpc: str,
+        proposal_id: UUID,
+        option_id: str,
+        confirmation_message_id: int,
+        idempotency_key: UUID,
+    ) -> Any:
+        """Send only the stored choice and tap evidence, preserving RPC conflicts."""
         try:
             data = (
                 self.client.rpc(
-                    "confirm_goal_plan_proposal",
+                    rpc,
                     {
                         "p_proposal_id": str(proposal_id),
                         "p_option_id": option_id,
@@ -324,7 +320,7 @@ class SupabaseBudgetPlanRepository:
             raise _rpc_error(error) from error
         if not data:
             raise TransactionError(409, "Đề xuất chưa được áp dụng.")
-        return dict(data[0] if isinstance(data, list) else data)
+        return data
 
     def goal(self, goal_id: int) -> dict | None:
         """The owner's saving goal, or None when it is not theirs."""
@@ -434,9 +430,7 @@ class SupabaseBudgetPlanRepository:
             )
             params |= {f"p_{name}": value for name, value in goal.items()}
         try:
-            data = (
-                self.client.rpc("create_budget_plan_proposal", params).execute().data
-            )
+            data = self.client.rpc("create_budget_plan_proposal", params).execute().data
         except APIError as error:
             # The database's sentence says what changed: the plan, the day,
             # the revision or the goal.
@@ -613,9 +607,7 @@ def _to_plan(record: dict[str, Any], groups: tuple[PlanGroup, ...]) -> BudgetPla
         config_version=record["config_version"],
         groups=groups,
         idempotency_key=(
-            UUID(record["idempotency_key"])
-            if record.get("idempotency_key")
-            else None
+            UUID(record["idempotency_key"]) if record.get("idempotency_key") else None
         ),
         goal_id=record.get("goal_id"),
         created_at=record.get("created_at"),

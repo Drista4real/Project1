@@ -4,53 +4,36 @@ import asyncio
 import math
 import os
 import sys
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel, SecretStr, ValidationError
 
-from app.infrastructure.ai.cloud_vlm._common import CloudVLMError
+from app.infrastructure.ai.cloud_vlm._common import CloudVLMError, configured_value
 
 if TYPE_CHECKING:
     from google import genai
 
 Schema = TypeVar("Schema", bound=BaseModel)
-PROJECT_ROOT = Path(__file__).resolve().parents[5]
-
-
-def _configured_value(name: str) -> str | None:
-    """Read environment first, then ignored local dotenv files without mutating it."""
-    environment_key = os.getenv(name)
-    if environment_key is not None:
-        return environment_key
-    from dotenv import dotenv_values
-
-    for path in (PROJECT_ROOT / "backend/.env", PROJECT_ROOT / ".env"):
-        if path.is_file():
-            value = dotenv_values(path, encoding="utf-8").get(name)
-            if value:
-                return value
-    return None
 
 
 def configured_api_key() -> str | None:
     """Read the key without logging or exposing its value."""
-    return _configured_value("GEMINI_API_KEY")
+    return configured_value("GEMINI_API_KEY")
 
 
 def configured_model_name() -> str:
     """Read the primary Gemini model for chat."""
-    return _configured_value("GEMINI_MODEL") or "gemini-2.5-flash"
+    return configured_value("GEMINI_MODEL") or "gemini-2.5-flash"
 
 
 def configured_fallback_model_name() -> str | None:
     """The chat's second model for an outage of the first; unset means none."""
-    return (_configured_value("GEMINI_FALLBACK_MODEL") or "").strip() or None
+    return (configured_value("GEMINI_FALLBACK_MODEL") or "").strip() or None
 
 
 def configured_input_model_name() -> str:
     """Use a separately configurable fast model for transaction classification."""
-    return _configured_value("GEMINI_INPUT_MODEL") or "gemini-3.1-flash-lite"
+    return configured_value("GEMINI_INPUT_MODEL") or "gemini-3.1-flash-lite"
 
 
 def create_client(
@@ -75,7 +58,7 @@ def create_client(
     key = api_key if api_key is not None else configured_api_key()
     if isinstance(key, SecretStr):
         key = key.get_secret_value()
-    if testing or not key or not key.strip():
+    if not key or not key.strip():
         return None
     try:
         from google import genai

@@ -2,16 +2,14 @@
 
 import os
 import sys
-from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from pydantic import BaseModel
 
-from app.infrastructure.ai.cloud_vlm import _gemini
+from app.infrastructure.ai.cloud_vlm import _common
 from app.infrastructure.ai.cloud_vlm._common import CloudVLMError
 from app.infrastructure.ai.cloud_vlm._gemini import (
-    _configured_value,
     configured_api_key,
     configured_input_model_name,
     configured_model_name,
@@ -22,10 +20,8 @@ from app.infrastructure.ai.cloud_vlm._gemini import (
 
 @pytest.fixture(autouse=True)
 def isolated_gemini_config(tmp_path, monkeypatch):
-    monkeypatch.setattr(_gemini, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(_common, "PROJECT_ROOT", tmp_path)
     for name in (
-        "TEST_KEY",
-        "MISSING_KEY",
         "GEMINI_API_KEY",
         "GEMINI_MODEL",
         "GEMINI_INPUT_MODEL",
@@ -38,32 +34,6 @@ class SampleSchema(BaseModel):
     value: int
 
 
-class TestConfiguredValue:
-    """Tests for _configured_value function."""
-
-    def test_reads_from_environment(self):
-        """Test reading value from environment variable."""
-        with patch.dict(os.environ, {"TEST_KEY": "env_value"}):
-            result = _configured_value("TEST_KEY")
-            assert result == "env_value"
-
-    def test_reads_from_dotenv_file(self, tmp_path: Path):
-        """Test reading value from .env file when not in environment."""
-        env_file = tmp_path / ".env"
-        env_file.write_text("TEST_KEY=dotenv_value\n")
-        with patch("app.infrastructure.ai.cloud_vlm._gemini.PROJECT_ROOT", tmp_path):
-            with patch.dict(os.environ, {}, clear=True):
-                result = _configured_value("TEST_KEY")
-                assert result == "dotenv_value"
-
-    def test_returns_none_when_missing(self, tmp_path, monkeypatch):
-        """Test returning None when key not found."""
-        monkeypatch.setattr(_gemini, "PROJECT_ROOT", tmp_path)
-        monkeypatch.delenv("MISSING_KEY", raising=False)
-        result = _configured_value("MISSING_KEY")
-        assert result is None
-
-
 class TestConfiguredApiKey:
     """Tests for configured_api_key function."""
 
@@ -74,48 +44,16 @@ class TestConfiguredApiKey:
             assert result == "test_key_123"
 
 
-class TestConfiguredModelName:
-    """Tests for configured_model_name function."""
-
-    def test_default_model(self):
-        """Test default model when not configured."""
-        with patch(
-            "app.infrastructure.ai.cloud_vlm._gemini._configured_value",
-            return_value=None,
-        ):
-            result = configured_model_name()
-            assert result == "gemini-2.5-flash"
-
-    def test_custom_model(self):
-        """Test custom model from environment."""
-        with patch(
-            "app.infrastructure.ai.cloud_vlm._gemini._configured_value",
-            return_value="gemini-custom",
-        ):
-            result = configured_model_name()
-            assert result == "gemini-custom"
+def test_chat_and_input_have_separate_model_defaults():
+    assert configured_model_name() == "gemini-2.5-flash"
+    assert configured_input_model_name() == "gemini-3.1-flash-lite"
 
 
-class TestConfiguredInputModelName:
-    """Tests for configured_input_model_name function."""
-
-    def test_default_input_model(self):
-        """Test default input model when not configured."""
-        with patch(
-            "app.infrastructure.ai.cloud_vlm._gemini._configured_value",
-            return_value=None,
-        ):
-            result = configured_input_model_name()
-            assert result == "gemini-3.1-flash-lite"
-
-    def test_custom_input_model(self):
-        """Test custom input model from environment."""
-        with patch(
-            "app.infrastructure.ai.cloud_vlm._gemini._configured_value",
-            return_value="gemini-input-custom",
-        ):
-            result = configured_input_model_name()
-            assert result == "gemini-input-custom"
+def test_models_use_independent_configuration(tmp_path, monkeypatch):
+    (tmp_path / ".env").write_text("GEMINI_MODEL=chat-local\n", encoding="utf-8")
+    monkeypatch.setenv("GEMINI_INPUT_MODEL", "input-custom")
+    assert configured_model_name() == "chat-local"
+    assert configured_input_model_name() == "input-custom"
 
 
 class TestCreateClient:

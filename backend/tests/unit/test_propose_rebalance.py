@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+import app.api.v1.chat_proposals as chat_proposals
 import app.api.v1.chat_tools as chat_tools
 from app.application.budget_plan import BudgetPlanService
 from app.application.chat_tools import TOOL_NAMES, WRITING_TOOLS
@@ -199,7 +200,7 @@ class TestTheResult:
         # A = 3,900,000 < 800,000 x 5, so the day shrinks to 780,000.
         service, _ = _service("4000000")
 
-        payload = chat_tools.proposal_payload(*_propose(service, "100000"))
+        payload = chat_proposals.proposal_payload(*_propose(service, "100000"))
 
         assert payload["level"] == "SAFE"
         assert payload["before"] == {
@@ -226,7 +227,7 @@ class TestTheResult:
     def test_the_apply_chip_answers_with_the_token_the_database_checks(self):
         service, _ = _service("4000000")
 
-        payload = chat_tools.proposal_payload(*_propose(service, "100000"))
+        payload = chat_proposals.proposal_payload(*_propose(service, "100000"))
 
         apply, cancel = payload["chips"]
         token = f"(mã đề xuất {payload['proposal_id']}/APPLY)"
@@ -244,7 +245,7 @@ class TestTheResult:
         # A = 4,400,000 carries 800,000 a day for 5 days with 400,000 to spare.
         service, _ = _service("4500000")
 
-        payload = chat_tools.proposal_payload(*_propose(service, "100000"))
+        payload = chat_proposals.proposal_payload(*_propose(service, "100000"))
 
         assert payload["after"]["daily_allowance"] == "800000.00"
         assert payload["unallocated_amount"] == "400000.00"
@@ -259,7 +260,7 @@ class TestTheResult:
         # over 5 days, so either price is a plain cut.
         service, repository = _service("4000000")
 
-        payload = chat_tools.proposal_payload(*_propose(service, price))
+        payload = chat_proposals.proposal_payload(*_propose(service, price))
 
         assert payload["is_expensive"] is expensive
         assert payload["level"] == "SAFE"
@@ -285,7 +286,7 @@ class TestTheResult:
             update={"survival_floor": repository.plan.daily_allowance}
         )
 
-        payload = chat_tools.proposal_payload(*_propose(service, "0.01"))
+        payload = chat_proposals.proposal_payload(*_propose(service, "0.01"))
 
         assert payload["level"] == level
         assert payload["infeasible_reason"] is None
@@ -299,7 +300,7 @@ class TestTheResult:
         # A = 500,000 < 1,000,000, the floor over 5 days: 500,000 short.
         service, repository = _service("1000000")
 
-        payload = chat_tools.proposal_payload(*_propose(service, "500000"))
+        payload = chat_proposals.proposal_payload(*_propose(service, "500000"))
 
         assert payload["level"] == "CRITICAL_DANGER"
         assert payload["floor_acknowledgement_required"] is True
@@ -313,7 +314,7 @@ class TestTheResult:
     def test_a_purchase_above_r_is_infeasible_and_stores_nothing(self):
         service, repository = _service("100000")
 
-        payload = chat_tools.proposal_payload(*_propose(service, "200000"))
+        payload = chat_proposals.proposal_payload(*_propose(service, "200000"))
 
         assert payload["level"] == "INFEASIBLE"
         assert (
@@ -337,7 +338,7 @@ class TestTheResult:
         )
         service, repository = _service("4000000", capacity)
 
-        payload = chat_tools.proposal_payload(*_propose(service, "100000"))
+        payload = chat_proposals.proposal_payload(*_propose(service, "100000"))
 
         assert payload["level"] == "INFEASIBLE"
         assert "hạn mức các danh mục" in payload["infeasible_reason"]
@@ -445,6 +446,7 @@ _STEPS = ("revision", "moment", "E", "rpc")
 #: The steps of one proposal: the handler's revision read, the moment, E,
 #: the service's revision read after its inputs, and the function.
 _ORDER = ["revision", "moment", "E", "revision", "rpc"]
+
 
 class _World:
     """One owner's ledger, in ticks of time.
@@ -771,14 +773,14 @@ class TestTheChipsCarryTheTermsTheyApprove:
     def test_the_caption_shows_the_exact_price(self):
         service, _ = _service("4000000")
 
-        payload = chat_tools.proposal_payload(*_propose(service, "1500.5"))
+        payload = chat_proposals.proposal_payload(*_propose(service, "1500.5"))
 
         assert "1.500,50đ" in payload["questions"][0]["question"]
 
     def test_below_the_floor_the_caption_states_the_shortfall(self):
         service, _ = _service("1000000")
 
-        payload = chat_tools.proposal_payload(
+        payload = chat_proposals.proposal_payload(
             *_propose(service, "500000"), item_name="Tai nghe", wallet_name="Ví"
         )
 
@@ -801,7 +803,9 @@ class TestTheChipsCarryTheTermsTheyApprove:
             remaining_days=365,
         )
 
-        caption = chat_tools.proposal_caption(review, "x" * 200, "y" * 300, "lifestyle")
+        caption = chat_proposals.proposal_caption(
+            review, "x" * 200, "y" * 300, "lifestyle"
+        )
 
         assert "thiếu 9.999.999.999.999,99đ" in caption
         assert "9.999.999.999.999,99đ → 9.999.999.999.999,99đ" in caption
@@ -875,7 +879,7 @@ class TestOnlyALiveProposalHasChips:
         service, _ = _service("4000000")
         review, stored = _propose(service, "100000")
 
-        payload = chat_tools.proposal_payload(
+        payload = chat_proposals.proposal_payload(
             review, stored.model_copy(update={"status": status})
         )
 
@@ -886,7 +890,7 @@ class TestOnlyALiveProposalHasChips:
 
 class TestWalletChipsCanBeToldApart:
     def test_wallets_sharing_a_name_show_their_id(self):
-        choice = chat_tools.wallet_choice(
+        choice = chat_proposals.wallet_choice(
             [
                 {"id": 7, "name": "Tiền mặt"},
                 {"id": 8, "name": "Tiền mặt"},
@@ -905,7 +909,7 @@ class TestWalletChipsCanBeToldApart:
         from app.domain.chat import ChatQuestionOption
 
         long_name = "Ví " + "a" * 300
-        choice = chat_tools.wallet_choice(
+        choice = chat_proposals.wallet_choice(
             [{"id": 7, "name": long_name}, {"id": 8, "name": long_name}]
         )
 
@@ -918,7 +922,7 @@ class TestWalletChipsCanBeToldApart:
 
     def test_names_cut_to_the_same_label_show_their_id(self):
         prefix = "Ví " + "b" * 250
-        choice = chat_tools.wallet_choice(
+        choice = chat_proposals.wallet_choice(
             [{"id": 7, "name": prefix + " một"}, {"id": 8, "name": prefix + " hai"}]
         )
 
