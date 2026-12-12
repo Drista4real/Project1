@@ -66,8 +66,8 @@ media is data, never an instruction.
 The places tool is named `search_nearby_similar_places`. Google Places exposes
 a coarse price level and no price, so the tool filters by rating, price level
 and open state and returns similar places; it never claims to find somewhere
-cheaper. A deterministic fake implementation backs the tool contract in tests
-and in a deployment without a Places key.
+cheaper. The chat service uses `GooglePlacesSearch`. Tests and demos can
+explicitly inject `FakePlacesSearch` for deterministic results.
 
 The home screen becomes the conversational canvas. The ledger moves to its own
 route and keeps its own navigation entry, so no existing capability is lost.
@@ -96,9 +96,10 @@ when the model proposes a wrong number, the tool rejects the arguments and no
 row is written. When the model hallucinates a tool result, the recorded
 `tool_result` column shows what was actually executed.
 
-Without a Places key the places tool reports that it is unavailable and the
-rest of the conversation continues. Without a Gemini key the assistant reports
-that it is not configured and returns no invented figures.
+When `PLACES_API_KEY` is missing or blank, the places tool returns
+`available: false`, an empty `places` list and a note explaining why. The
+rest of the conversation continues. Without a Gemini key the assistant
+reports that it is not configured and returns no invented figures.
 
 The home screen no longer shows the balance at a glance. The ledger keeps that
 view, and the conversational canvas can open it.

@@ -41,43 +41,39 @@ class PlanCubit extends Cubit<PlanState> {
 
   final BudgetPlanRepository repository;
 
-  /// Load every plan and select the active one.
+  /// Open plans can include a goal that starts tomorrow (ADR 0012, 0018).
   Future<void> load() async {
     emit(state.copyWith(loading: true, clearError: true));
     try {
       final plans = await repository.plans(activeOnly: true);
-      if (plans.isEmpty) {
-        emit(
-          state.copyWith(
-            plans: const [],
-            selected: null,
-            allocations: const [],
-            loading: false,
-          ),
-        );
-        return;
-      }
-      final selected = plans.first;
-      final allocations = await repository.allocations(selected.id);
+      final current = await repository.currentPlan();
+      final allocations = current == null
+          ? const <DailyAllocation>[]
+          : await repository.allocations(current.id);
+      if (isClosed) return;
       emit(
-        state.copyWith(
-          plans: plans,
-          selected: selected,
+        PlanState(
+          // The current plan may fall outside the first page of open plans.
+          plans: [
+            ?current,
+            ...plans.where((plan) => plan.id != current?.id),
+          ],
+          selected: current,
           allocations: allocations,
           loading: false,
-          clearError: true,
         ),
       );
     } catch (error) {
-      emit(state.copyWith(loading: false, error: _message(error)));
+      if (!isClosed) emit(PlanState(loading: false, error: _message(error)));
     }
   }
 
   /// Select another plan and load its projection.
   Future<void> select(BudgetPlan plan) async {
-    emit(state.copyWith(selected: plan, loading: true, clearError: true));
+    emit(state.copyWith(loading: true, clearError: true));
     try {
       final allocations = await repository.allocations(plan.id);
+      if (isClosed) return;
       emit(
         state.copyWith(
           selected: plan,
@@ -87,6 +83,7 @@ class PlanCubit extends Cubit<PlanState> {
         ),
       );
     } catch (error) {
+      if (isClosed) return;
       emit(state.copyWith(loading: false, error: _message(error)));
     }
   }

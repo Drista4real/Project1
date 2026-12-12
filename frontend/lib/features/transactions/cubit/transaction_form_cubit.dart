@@ -76,6 +76,7 @@ class TransactionFormState {
     bool clearSaveError = false,
     bool? saved,
     int? planId,
+    bool clearPlan = false,
     bool? fixedExpense,
     List<String>? fixedExpenseNames,
   }) => TransactionFormState(
@@ -91,8 +92,8 @@ class TransactionFormState {
     loadError: clearLoadError ? null : loadError ?? this.loadError,
     saveError: clearSaveError ? null : saveError ?? this.saveError,
     saved: saved ?? this.saved,
-    planId: planId ?? this.planId,
-    fixedExpense: fixedExpense ?? this.fixedExpense,
+    planId: clearPlan ? null : planId ?? this.planId,
+    fixedExpense: clearPlan ? false : fixedExpense ?? this.fixedExpense,
     fixedExpenseNames: fixedExpenseNames ?? this.fixedExpenseNames,
   );
 }
@@ -174,19 +175,24 @@ class TransactionFormCubit extends Cubit<TransactionFormState> {
     }
   }
 
-  /// The active plan, as the plan screen picks it, and its recurring items.
-  ///
-  /// Both are optional: without them the marker or the suggestion is hidden,
-  /// and a marker already saved on the transaction is kept.
+  /// Only use today's plan for a new link. Preserve an existing marker.
   Future<void> _loadPlan(int generation) async {
     final plans = this.plans;
     if (plans == null) return;
+    if (transaction?.fixedExpensePlanId == null) {
+      final previous = state;
+      // A stale ID must not be saved during a refresh or after a failed read.
+      if (previous.planId != null) emit(state.copyWith(clearPlan: true));
+      final current = await plans.currentPlan().catchError((_) => null);
+      if (isClosed || generation != _generation || current == null) return;
+      emit(
+        state.copyWith(
+          planId: current.id,
+          fixedExpense: previous.planId == current.id && previous.fixedExpense,
+        ),
+      );
+    }
     try {
-      final active = await plans.plans(activeOnly: true);
-      if (isClosed || generation != _generation) return;
-      if (state.planId == null && active.isNotEmpty) {
-        emit(state.copyWith(planId: active.first.id));
-      }
       final defaults = await plans.setupDefaults();
       if (isClosed || generation != _generation) return;
       emit(
@@ -197,7 +203,7 @@ class TransactionFormCubit extends Cubit<TransactionFormState> {
         ),
       );
     } catch (_) {
-      // An unreadable plan only hides the marker; it never blocks saving.
+      // Missing suggestions do not invalidate an existing plan link.
     }
   }
 

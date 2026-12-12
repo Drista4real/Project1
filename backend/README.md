@@ -94,17 +94,16 @@ Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` to the same project used by
 Flutter. These settings are required for finance endpoints; `/health` still works
 without them. Use a publishable key (or legacy anon key), never a service role key.
 
-Apply `../frontend/supabase/schema.sql` if this is a new Supabase project, then
-apply [the transaction reference guard](supabase/migrations/202610030001_transaction_reference_guard.sql)
-through the Supabase SQL editor. The guard checks wallet/category ownership
-before the existing balance trigger executes. These scripts are not applied
-automatically. Existing users need an account in `public.accounts`; the base
+For a new Supabase project, start with `../frontend/supabase/schema.sql`, then
+apply the migrations below in order. The first migration checks wallet and
+category ownership before the balance trigger executes.
+Existing users need an account in `public.accounts`. The base
 schema creates a cash account when a new user signs up.
 
 ### Apply the migrations
 
-Migrations are not applied automatically. Two of them are needed for the
-budget engine and the chat agent:
+Migrations are not applied automatically. The budget engine and chat agent
+start with these two migrations and also depend on later changes.
 
 - `supabase/migrations/202611010001_budget_plan_engine.sql` — the plan tables,
   the RLS policies and the `rebalance_plan` RPC (ADR 0009), closed to every
@@ -136,6 +135,25 @@ python -m scripts.apply_migrations --check   # report what is missing
 python -m scripts.apply_migrations           # apply every migration in order
 python -m scripts.apply_migrations --only 202611010002_chat_agent_slots.sql
 ```
+
+`--check` only reads the database. It checks the public tables, columns and
+exact function signatures listed in `scripts/apply_migrations.py`. Update
+those lists when a migration changes the API's database contract.
+It also compares local SQL filenames with the versions recorded in
+`supabase_migrations.schema_migrations`, or with the local demo's filename
+journal when the Supabase journal is absent.
+
+- `[MISSING]` means the expected object is absent or invisible to this role.
+- `[PENDING]` means the journal has no entry for that file. Check whether its
+  SQL was already run manually before applying it again.
+- `[UNKNOWN]` means history could not be verified. Check the connection role
+  and the journal before assuming a migration is missing.
+
+The check exits with status 1 if any of these conditions occur. A successful
+check confirms object presence and history, without comparing function bodies,
+permissions or data. Use `check_function_drift` for function differences.
+Applying SQL with this script still requires recording the version separately
+as described below.
 
 Without the migrations the chat still answers, but the collected slots and
 the tool trace are dropped, and `/api/v1/budget-plans` answers 503.

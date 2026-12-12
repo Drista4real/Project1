@@ -355,6 +355,35 @@ class TestToolRegistry:
     """Argument validation and the one-call-per-turn rule."""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("key", [None, "", "   "])
+    async def test_places_reports_unavailable_without_a_key(
+        self, monkeypatch, tmp_path, key
+    ):
+        from app.api.v1.chat_tools import build_tool_registry
+        from app.infrastructure.ai.cloud_vlm import _common
+        from app.infrastructure.ai.places import build_places_search
+
+        monkeypatch.setattr(_common, "PROJECT_ROOT", tmp_path)
+        if key is None:
+            monkeypatch.delenv("PLACES_API_KEY", raising=False)
+        else:
+            monkeypatch.setenv("PLACES_API_KEY", key)
+        registry = build_tool_registry(
+            client=None, user_id="u", places=build_places_search()
+        )
+        outcome = await registry.run(
+            ToolCall(
+                name="search_nearby_similar_places",
+                arguments={"query": "cà phê", "latitude": 10.77, "longitude": 106.7},
+            )
+        )
+
+        assert outcome.ok
+        assert outcome.data["available"] is False
+        assert outcome.data["places"] == []
+        assert outcome.data["note"]
+
+    @pytest.mark.asyncio
     async def test_valid_arguments_reach_the_handler(self):
         calls: list[dict] = []
         registry = _registry(calls)
@@ -1692,12 +1721,13 @@ class TestFakePlacesSearch:
         )
         assert [item.name for item in first] == [item.name for item in second]
 
-    def test_google_adapter_is_unavailable_without_a_key(self):
+    def test_google_adapter_is_unavailable_without_a_key(self, monkeypatch):
         from app.infrastructure.ai.places.places_search import (
             GooglePlacesSearch,
         )
 
-        assert not GooglePlacesSearch(api_key="").available
+        monkeypatch.setenv("PLACES_API_KEY", "")
+        assert not GooglePlacesSearch().available
 
 
 class TestServerWalletChips:
