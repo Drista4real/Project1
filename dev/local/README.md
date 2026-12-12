@@ -104,6 +104,28 @@ python -X utf8 dev/local/demo.py verify --ai --cloud
   quản lý Docker có thể đọc các biến này. Không chia sẻ đầu ra đầy đủ của
   `docker inspect` hay `docker compose config`. Không đưa khóa vào Flutter.
 
+### Kiểm thử thật qua API và Supabase Local
+
+Sau khi chạy `start --ai --cloud`, mở PowerShell tại thư mục gốc. Cần
+`pytest` và `Pillow>=10.1` trên máy chạy kiểm thử. Lệnh sau **dùng hạn mức
+và có thể phát sinh phí**. Chỉ định rõ tệp để chạy, vì pytest không tự thu
+thập `live_ai.py` khi chạy cả thư mục.
+
+```powershell
+python -X utf8 -m pytest tests/dev/live_ai.py -v --durations=5
+```
+
+Thêm `-k gemini` hoặc `-k qwen` để chỉ thử một dịch vụ. Gemini phân loại
+khoản thu giả từ thiết kế logo. Qwen đọc một hóa đơn cà phê 40.000 đồng
+tạo trong bộ nhớ. Bài kiểm thử dùng tài khoản demo hiện có, không gửi
+giao dịch thật hay thông tin đăng nhập tới nhà cung cấp. Không sửa giao
+dịch trong lúc chạy vì bài kiểm thử so sánh tổng quan tài chính và danh
+sách giao dịch trước và sau khi tạo bản nháp.
+
+Bộ đầy đủ cũng kiểm tra `/health`, `/ready/ai`, phân loại qua PhoBERT
+và phản hồi HTTP 401 khi thiếu phiên đăng nhập. Kết quả Gemini áp dụng
+cho `GEMINI_INPUT_MODEL`. Model chat và hạn mức còn lại cần kiểm tra riêng.
+
 ## Quản lý local
 
 ```powershell
