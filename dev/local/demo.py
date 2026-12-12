@@ -1,10 +1,11 @@
-"""Persistent synthetic demo; never reads backend/.env or contacts a remote API."""
+"""Persistent local demo with opt-in cloud providers for the API only."""
 
 import argparse
 import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import subprocess
 import time
@@ -102,7 +103,41 @@ def configure():
     return values
 
 
-def compose(*args, ai=False):
+def cloud_settings():
+    """Select only provider settings. Never merge backend/.env into the demo."""
+    try:
+        from dotenv import dotenv_values
+    except ImportError:
+        raise SystemExit(
+            "Install python-dotenv with python -m pip install python-dotenv"
+        ) from None
+
+    values = dotenv_values(
+        ROOT / "backend/.env", encoding="utf-8-sig", interpolate=False
+    )
+    names = (
+        "FPT_API_KEY",
+        "QWEN_BASE_URL",
+        "QWEN_MODEL",
+        "GEMINI_API_KEY",
+        "GEMINI_MODEL",
+        "GEMINI_INPUT_MODEL",
+        "GEMINI_FALLBACK_MODEL",
+    )
+    settings = {
+        name: (os.environ.get(name, values.get(name)) or "").strip() for name in names
+    }
+    for key in ("FPT_API_KEY", "GEMINI_API_KEY"):
+        if not settings[key] or settings[key].startswith("${"):
+            raise SystemExit(f"Set {key} in backend/.env or the environment.")
+    endpoint = "https://mkp-api.fptcloud.com/v1"
+    if (settings["QWEN_BASE_URL"] or endpoint).rstrip("/") != endpoint:
+        raise SystemExit(f"Local cloud demo requires QWEN_BASE_URL={endpoint}")
+    settings["QWEN_BASE_URL"] = endpoint
+    return settings
+
+
+def compose(*args, ai=False, cloud=None, stdin=None):
     subprocess.run(
         [
             "docker",
@@ -116,8 +151,11 @@ def compose(*args, ai=False):
             "-f",
             str(HERE / "compose.yaml"),
             *(["-f", str(HERE / "compose.ai.yaml")] if ai else []),
+            *(["-f", str(HERE / "compose.cloud.yaml")] if cloud else []),
             *args,
         ],
+        env={**os.environ, **cloud} if cloud else None,
+        input=stdin,
         cwd=ROOT,
         check=True,
     )
@@ -344,7 +382,7 @@ def verify(api):
     )
 
 
-def verify_ai(api):
+def verify_ai(api, *, ready_only=False):
     """Check real inference without saving a transaction."""
     try:
         with urlopen("http://127.0.0.1:18000/ready/ai", timeout=10) as response:
@@ -356,6 +394,10 @@ def verify_ai(api):
         ) from None
     if ready.get("status") != "ready":
         raise SystemExit("Model 1 is not ready.")
+    if ready_only:
+        # A low-confidence draft could otherwise trigger paid classification.
+        print("Model 1 ready")
+        return
     drafts = api.request("POST", "/ingestion/text", {"text": "ăn trưa 40k"})["drafts"]
     if (
         len(drafts) != 1
@@ -373,10 +415,14 @@ def main():
     parser.add_argument(
         "--ai", action="store_true", help="Start or verify Model 1 on CPU"
     )
+    parser.add_argument(
+        "--cloud", action="store_true", help="Enable or verify FPT Qwen and Gemini"
+    )
     args = parser.parse_args()
     command = args.command
-    if args.ai and command not in {"start", "verify"}:
-        parser.error("--ai is only available for start and verify")
+    if (args.ai or args.cloud) and command not in {"start", "verify"}:
+        parser.error("--ai and --cloud are only available for start and verify")
+    cloud = cloud_settings() if args.cloud and command == "start" else None
     if command in {"stop", "reset"}:
         if not ENV.exists():
             raise RuntimeError("No local demo configuration. Nothing to stop/reset.")
@@ -388,7 +434,7 @@ def main():
         return
     values = configure()
     if command == "start":
-        compose("config", "--quiet", ai=args.ai)
+        compose("config", "--quiet", ai=args.ai, cloud=cloud)
         compose(
             "up",
             "--detach",
@@ -398,6 +444,7 @@ def main():
             "240",
             "api",
             ai=args.ai,
+            cloud=cloud,
         )
     api = LocalApi(values["TEST_ANON_KEY"])
     api.login()
@@ -405,7 +452,16 @@ def main():
         seed(api)
     verify(api)
     if args.ai:
-        verify_ai(api)
+        verify_ai(api, ready_only=args.cloud)
+    if args.cloud:
+        compose(
+            "exec",
+            "-T",
+            "api",
+            "python",
+            "-",
+            stdin=(HERE / "check_cloud.py").read_bytes(),
+        )
     print("Local API: http://localhost:18000 | Auth: http://localhost:18001")
     print("Demo login: dev/local/runtime/login.json | Run app: dev/local/run-app.ps1")
 
@@ -413,6 +469,8 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(error.returncode) from None
     except HTTPError as error:
         raise SystemExit(
             f"Local request failed: HTTP {error.code}. "

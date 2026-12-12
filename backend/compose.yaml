@@ -27,6 +27,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       SUPABASE_URL: ${SUPABASE_URL:-}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-}
+      FPT_API_KEY: ${FPT_API_KEY:-}
+      QWEN_BASE_URL: ${QWEN_BASE_URL:-https://mkp-api.fptcloud.com/v1}
+      QWEN_MODEL: ${QWEN_MODEL:-Qwen2.5-VL-7B-Instruct}
       CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}

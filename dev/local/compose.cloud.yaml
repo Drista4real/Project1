@@ -1,0 +1,11 @@
+# Only the API receives these variables. The local Supabase configuration is unchanged.
+services:
+  api:
+    environment:
+      FPT_API_KEY: ${FPT_API_KEY:?Missing FPT_API_KEY}
+      QWEN_BASE_URL: ${QWEN_BASE_URL:?Missing QWEN_BASE_URL}
+      QWEN_MODEL: ${QWEN_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Missing GEMINI_API_KEY}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GEMINI_INPUT_MODEL: ${GEMINI_INPUT_MODEL:-}
+      GEMINI_FALLBACK_MODEL: ${GEMINI_FALLBACK_MODEL:-}

@@ -76,6 +76,34 @@ xem `docker logs project1-local-demo-api-1` rồi chạy lại `start --ai`.
 Lệnh `start` không có `--ai` chuyển về bản nhẹ. Hai chế độ dùng chung dữ liệu
 demo và cùng lệnh `stop`. Không cần `reset` khi đổi chế độ.
 
+## Bật Qwen trên FPT Cloud và Gemini
+
+Từ thư mục gốc, dùng `--ai --cloud` để chạy cả PhoBERT, đọc hóa đơn qua
+FPT và phân loại dự phòng hoặc trò chuyện qua Gemini. Cần `python-dotenv`
+trên máy chạy lệnh khởi động. Nếu thiếu, chạy `python -m pip install python-dotenv`.
+
+```powershell
+python -X utf8 dev/local/demo.py start --ai --cloud
+python -X utf8 dev/local/demo.py verify --ai --cloud
+```
+
+- Chỉ `start --cloud` (có hoặc không có `--ai`) đọc cấu hình dịch vụ từ
+  `backend/.env`. Cần cả `FPT_API_KEY` và `GEMINI_API_KEY`. Biến của tiến trình
+  được ưu tiên, kể cả giá trị rỗng. Dùng giá trị trực tiếp, không dùng tham
+  chiếu `${...}` trong tệp này. Chạy lại lệnh khởi động sau khi đổi khóa.
+- `QWEN_BASE_URL` dùng `https://mkp-api.fptcloud.com/v1`. Có thể chọn model
+  qua `QWEN_MODEL`, `GEMINI_MODEL` (chat), `GEMINI_INPUT_MODEL` (phân loại)
+  và `GEMINI_FALLBACK_MODEL` (để trống để tắt model chat dự phòng).
+- Hai lệnh trên kiểm tra Model 1 qua `/ready/ai` và khởi tạo hai bộ kết nối
+  trong container API. Chúng bỏ qua bước gửi giao dịch thử để tránh gọi cloud
+  ngoài ý muốn. Kết quả không xác nhận hiệu lực khóa, quyền dùng model hay hạn mức.
+- Khi dùng app, ảnh hóa đơn, nội dung cần phân loại hoặc trò chuyện có thể
+  được gửi tới nhà cung cấp và tính phí. Chạy lại `start --ai` để tắt cloud.
+  `verify` chỉ kiểm tra, không đổi chế độ.
+- Khóa được truyền qua biến môi trường của container API. Người có quyền
+  quản lý Docker có thể đọc các biến này. Không chia sẻ đầu ra đầy đủ của
+  `docker inspect` hay `docker compose config`. Không đưa khóa vào Flutter.
+
 ## Quản lý local
 
 ```powershell
@@ -88,8 +116,8 @@ python dev/local/demo.py start  # Tạo lại bộ mẫu từ đầu sau reset
 
 API: `http://localhost:18000`; Auth/PostgREST: `http://localhost:18001`;
 Mailpit thử email: `http://localhost:18025`. Chỉ bind loopback. File cấu hình và
-tài khoản sinh trong `runtime/` được Git bỏ qua. Không dùng `backend/.env`, không
-trỏ frontend demo vào Supabase thật và không seed dữ liệu vào tài khoản thật.
+tài khoản sinh trong `runtime/` được Git bỏ qua. Supabase và dữ liệu mẫu luôn
+dùng cấu hình local riêng, kể cả khi bật `--cloud`.
 URL HTTP chỉ dùng cho cổng Docker bind loopback. Android emulator dùng alias
 `10.0.2.2` để truy cập chính các cổng đó; đây không phải cấu hình LAN/production.
 Khóa local giữ nguyên giữa các lần chạy; app/test account không bị đổi khi start.
