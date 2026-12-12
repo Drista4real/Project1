@@ -1,6 +1,6 @@
 # Dữ liệu giả để thử app trên máy cá nhân
 
-Từ thư mục gốc `D:\Project1`, khi Docker Desktop đang chạy:
+Từ thư mục gốc của repo, khi Docker Desktop đang chạy:
 
 ```powershell
 python dev/local/demo.py start
@@ -51,6 +51,30 @@ cố định ghi đè lên màn hình. Không nạp lịch sử AI/dự báo ho�
 4. Chọn thêm chip **Gia đình** khi đang tìm `#dulich`: chỉ vé máy bay khớp cả hai.
 5. Gắn hoặc gỡ một thẻ, quay lại để tải dữ liệu và kiểm tra tìm kiếm/xuất báo cáo.
    Khoảng thời gian đang chọn cũng được áp dụng; dữ liệu mẫu thuộc tháng tạo mẫu.
+
+## Chạy Model 1 trong container FastAPI
+
+Dùng chế độ này để thử phân loại giao dịch tiếng Việt trên CPU. Chuẩn bị
+[LoRA adapter và cache PhoBERT](../../backend/app/infrastructure/ai/classifier/README.md#setup-after-cloning)
+theo đúng phiên bản trong `lora_config.json`. Docker gắn hai thư mục
+`weights/checkpoints/classifier_lora/` và `weights/cache/phobert-lora/` ở chế độ
+chỉ đọc. Giữ cả thư mục `blobs` lẫn `snapshots` trong cache.
+
+```powershell
+python -X utf8 dev/local/demo.py start --ai
+python -X utf8 dev/local/demo.py verify --ai
+```
+
+Lần build đầu cần Internet để tải thư viện CPU. Khi chạy, Model 1 dùng tệp
+trên máy. Lệnh `start --ai` đợi Docker kiểm tra `/health`, đăng nhập Supabase
+Local, kiểm tra `/ready/ai` và gửi “ăn trưa 40k” đến `/api/v1/ingestion/text`.
+Kết quả mong đợi là `LOCAL | Ăn uống | 40000 VND`. Bản nháp không được lưu.
+Lệnh `verify --ai` chạy lại kiểm tra trên hệ thống đang hoạt động.
+
+Nếu `/health` trả 200 nhưng `/ready/ai` trả 503, kiểm tra hai thư mục trên,
+xem `docker logs project1-local-demo-api-1` rồi chạy lại `start --ai`.
+Lệnh `start` không có `--ai` chuyển về bản nhẹ. Hai chế độ dùng chung dữ liệu
+demo và cùng lệnh `stop`. Không cần `reset` khi đổi chế độ.
 
 ## Quản lý local
 
