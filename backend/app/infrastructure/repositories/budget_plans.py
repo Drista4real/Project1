@@ -292,6 +292,65 @@ class SupabaseBudgetPlanRepository:
             raise TransactionError(409, "Đề xuất chưa được áp dụng.")
         return _rebalance_result(data)
 
+    def confirm_goal_proposal(
+        self,
+        proposal_id: UUID,
+        option_id: str,
+        confirmation_message_id: int,
+        idempotency_key: UUID,
+    ) -> dict:
+        """Apply a stored goal plan through the RPC that recomputes it (ADR 0018).
+
+        As ``confirm_proposal``: only the proposal, the option, the tap and
+        the key travel. The receipt is returned as the database wrote it, so
+        every figure the assistant may quote comes from the database.
+        """
+        try:
+            data = (
+                self.client.rpc(
+                    "confirm_goal_plan_proposal",
+                    {
+                        "p_proposal_id": str(proposal_id),
+                        "p_option_id": option_id,
+                        "p_confirmation_message_id": confirmation_message_id,
+                        "p_idempotency_key": str(idempotency_key),
+                    },
+                )
+                .execute()
+                .data
+            )
+        except APIError as error:
+            if error.code == "PT409" and error.message:
+                raise TransactionError(409, error.message) from error
+            raise _rpc_error(error) from error
+        if not data:
+            raise TransactionError(409, "Đề xuất chưa được áp dụng.")
+        return dict(data[0] if isinstance(data, list) else data)
+
+    def goal(self, goal_id: int) -> dict | None:
+        """The owner's saving goal, or None when it is not theirs."""
+        result = (
+            self.client.table("saving_goals")
+            .select("id, name, target_amount, current_amount, target_date, status")
+            .eq("user_id", self.user_id)
+            .eq("id", goal_id)
+            .execute()
+        )
+        return result.data[0] if result.data else None
+
+    def goals_in_progress(self) -> list[dict]:
+        """The owner's goals in progress (id, name), the newest first."""
+        result = (
+            self.client.table("saving_goals")
+            .select("id, name")
+            .eq("user_id", self.user_id)
+            .eq("status", "in_progress")
+            .order("created_at", desc=True)
+            .order("id", desc=True)
+            .execute()
+        )
+        return list(result.data or [])
+
     # -- proposals -----------------------------------------------------------
 
     def finance_revision(self) -> int:
@@ -360,11 +419,30 @@ class SupabaseBudgetPlanRepository:
             "p_description": draft.description,
             "p_chat_session_id": draft.chat_session_id,
         }
+        if draft.kind == "GOAL":
+            # Only a goal proposal names them, so a purchase sends the
+            # parameters every version of the function takes.
+            goal = draft.model_dump(
+                mode="json",
+                include={
+                    "goal_id",
+                    "goal_name",
+                    "goal_target_amount",
+                    "goal_current_amount",
+                    "goal_target_date",
+                    "goal_saved_amount",
+                },
+            )
+            params |= {f"p_{name}": value for name, value in goal.items()}
         try:
             data = (
                 self.client.rpc("create_budget_plan_proposal", params).execute().data
             )
         except APIError as error:
+            # The database's sentence says what changed: the plan, the day,
+            # the revision or the goal.
+            if error.code == "PT409" and error.message:
+                raise TransactionError(409, error.message) from error
             raise _rpc_error(error) from error
         if not data:
             raise TransactionError(409, "Không lưu được đề xuất.")
@@ -540,6 +618,7 @@ def _to_plan(record: dict[str, Any], groups: tuple[PlanGroup, ...]) -> BudgetPla
             if record.get("idempotency_key")
             else None
         ),
+        goal_id=record.get("goal_id"),
         created_at=record.get("created_at"),
         updated_at=record.get("updated_at"),
     )

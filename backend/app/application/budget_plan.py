@@ -140,12 +140,17 @@ def find_current_plan(
     Every page of open plans is read: the list is ordered by id, so the plan
     with the latest start date can sit on any page.
     """
+    return select_current_plan(open_plans(repository), today)
+
+
+def open_plans(repository: BudgetPlanRepository) -> list[BudgetPlan]:
+    """Expire the owner's overdue plans, then read every open one."""
     plans: list[BudgetPlan] = []
     while True:
         page = repository.list_plans(True, _OPEN_PLAN_PAGE, len(plans))
         plans.extend(page["items"])
         if not page["items"] or len(plans) >= page["total"]:
-            return select_current_plan(plans, today)
+            return plans
 
 
 def require_current_plan(

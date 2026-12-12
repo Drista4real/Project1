@@ -161,6 +161,8 @@ class BudgetPlan(BaseModel):
     config_version: str
     groups: tuple[PlanGroup, ...]
     idempotency_key: UUID | None = None
+    #: The goal a goal plan sets money aside for (ADR 0018); None otherwise.
+    goal_id: int | None = None
     created_at: str | None = None
     updated_at: str | None = None
 
@@ -375,6 +377,14 @@ class ProposalDraft(BaseModel):
     group_key: GroupKey | None = None
     description: str | None = None
     chat_session_id: int | None = None
+    # A GOAL proposal's goal as the user reviewed it (ADR 0018); no goal id
+    # for a goal the confirmation creates.
+    goal_id: int | None = None
+    goal_name: str | None = None
+    goal_target_amount: Decimal | None = None
+    goal_current_amount: Decimal | None = None
+    goal_target_date: date | None = None
+    goal_saved_amount: Decimal | None = None
 
 
 class StoredProposal(BaseModel):
@@ -432,11 +442,52 @@ class BudgetPlanRepository(Protocol):
         """The owner's wallets in use (id, name), oldest first."""
         ...
 
+    def goal(self, goal_id: int) -> dict | None:
+        """The owner's saving goal, or None when it is not theirs."""
+        ...
+
+    def goals_in_progress(self) -> list[dict]:
+        """The owner's goals in progress (id, name), the newest first."""
+        ...
+
+    def confirm_goal_proposal(
+        self,
+        proposal_id: UUID,
+        option_id: str,
+        confirmation_message_id: int,
+        idempotency_key: UUID,
+    ) -> dict:
+        """Apply a goal plan the user tapped; returns the database's receipt."""
+        ...
+
 
 class RemainingBalanceSource(Protocol):
     """Provides the money left on a given plan day, or `None` when unknown."""
 
     def remaining_balance(self, plan: BudgetPlan, day_index: int) -> Decimal | None: ...
+
+
+class SpendingSnapshot(BaseModel):
+    """What a goal plan reads of the current plan's spending (ADR 0018).
+
+    The three figures come from one read of the expenses in the plan's
+    window, as ``confirm_goal_plan_proposal`` reads them.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    #: R = B_spendable − E.
+    remaining_balance: Decimal
+    #: M: the expenses in the window marked as this plan's fixed expenses.
+    marked_fixed: Decimal
+    #: The expenses dated today in the window, less those marked.
+    today_spent: Decimal
+
+
+class SpendingSnapshotSource(Protocol):
+    """Reads a plan's spending once, or `None` when the plan has no rows."""
+
+    def spending_snapshot(self, plan: BudgetPlan) -> SpendingSnapshot | None: ...
 
 
 def exempt_fixed_expenses(

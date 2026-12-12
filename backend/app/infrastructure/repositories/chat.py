@@ -57,13 +57,29 @@ def _is_missing_column(error: Exception) -> bool:
 
 
 def _slots_from_record(record: dict[str, Any]) -> BudgetSlots:
-    """Read the stored slots, ignoring an unusable payload."""
+    """Read the stored slots, dropping only the keys that cannot be read.
+
+    A broken goal slot must not cost the user the plan inputs they gave, so
+    each key is checked on its own when the whole payload does not validate.
+    """
     raw = record.get("budget_slots")
     if not isinstance(raw, dict) or not raw:
         return BudgetSlots()
     try:
         return BudgetSlots.model_validate(raw)
-    except Exception:  # noqa: BLE001 - a broken payload must not break the chat
+    except ValueError:
+        pass
+    readable = {}
+    for key, value in raw.items():
+        try:
+            BudgetSlots.model_validate({key: value})
+        except ValueError:
+            logger.warning("Dropped an unreadable chat slot")
+            continue
+        readable[key] = value
+    try:
+        return BudgetSlots.model_validate(readable)
+    except ValueError:  # the keys are independent; kept for safety
         return BudgetSlots()
 
 

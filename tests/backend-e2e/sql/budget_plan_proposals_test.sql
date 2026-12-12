@@ -1,4 +1,5 @@
--- Proposals and finance revisions (202611290001). Runs as the migrating
+-- Proposals and finance revisions (202611290001), with the goal columns of
+-- 202612110001. Runs as the migrating
 -- superuser after every migration. The catalog block is read-only; the
 -- behaviour block runs in a transaction that is rolled back; the last block
 -- re-runs the migration and removes the one user it creates, so the HTTP
@@ -16,7 +17,7 @@ DECLARE
   v_privilege text;
   v_fn regprocedure;
   v_create constant regprocedure := to_regprocedure(
-    'public.create_budget_plan_proposal(text, bigint, int, bigint, date, numeric, jsonb, text, text, boolean, uuid, text, bigint, bigint, text, text, bigint)');
+    'public.create_budget_plan_proposal(text, bigint, int, bigint, date, numeric, jsonb, text, text, boolean, uuid, text, bigint, bigint, text, text, bigint, bigint, text, numeric, numeric, date, numeric)');
   v_cancel constant regprocedure := to_regprocedure('public.cancel_budget_plan_proposal(uuid)');
   v_bump constant regprocedure := to_regprocedure('public.bump_finance_revision()');
 BEGIN
@@ -31,7 +32,11 @@ BEGIN
       ('floor_acknowledgement_required', 'boolean'),
       ('expires_at', 'timestamp with time zone'), ('applied_event_id', 'bigint'),
       ('idempotency_key', 'uuid'), ('request_fingerprint', 'text'),
-      ('created_at', 'timestamp with time zone')
+      ('created_at', 'timestamp with time zone'),
+      ('goal_id', 'bigint'), ('goal_is_new', 'boolean'), ('goal_name', 'text'),
+      ('goal_target_amount', 'numeric'), ('goal_current_amount', 'numeric'),
+      ('goal_target_date', 'date'), ('goal_sets_target_date', 'boolean'),
+      ('goal_saved_amount', 'numeric')
     ) AS expected(name, type)
   LOOP
     IF NOT EXISTS (
@@ -43,8 +48,8 @@ BEGIN
     END IF;
   END LOOP;
   IF (SELECT count(*) FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = 'budget_plan_proposals') <> 23 THEN
-    v_failures := v_failures || 'budget_plan_proposals does not have exactly 23 columns'::text;
+       WHERE table_schema = 'public' AND table_name = 'budget_plan_proposals') <> 31 THEN
+    v_failures := v_failures || 'budget_plan_proposals does not have exactly 31 columns'::text;
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
@@ -458,10 +463,13 @@ BEGIN
   BEGIN
     INSERT INTO public.budget_plan_proposals (
       user_id, plan_id, kind, plan_version, source_revision, local_date, amount,
-      options, digest, algorithm_version, expires_at, idempotency_key, request_fingerprint)
+      options, digest, algorithm_version, expires_at, idempotency_key, request_fingerprint,
+      goal_is_new, goal_name, goal_target_amount, goal_current_amount, goal_target_date,
+      goal_sets_target_date)
     VALUES (u2, v_plan2, 'GOAL', 1, 0, CURRENT_DATE, 100, '[]',
       repeat('c', 64), 'test', now() + interval '10 minutes',
-      'aaaaaaaa-0000-4000-8000-000000000001', repeat('d', 64));
+      'aaaaaaaa-0000-4000-8000-000000000001', repeat('d', 64),
+      true, 'Đà Lạt', 100, 0, CURRENT_DATE + 30, false);
   EXCEPTION WHEN unique_violation THEN
     v_refused := true;
   END;
@@ -489,19 +497,93 @@ ROLLBACK;
 INSERT INTO auth.users (id, email, aud, role)
 VALUES ('cccccccc-0000-4000-8000-000000000001', 'backfill-check@example.com',
         'authenticated', 'authenticated');
+-- A plan for the GOAL proposals below; its revision is reset with the rest.
+INSERT INTO public.budget_plans (user_id, status, total_income, duration_days, start_date,
+  spendable_budget, daily_allowance)
+VALUES ('cccccccc-0000-4000-8000-000000000001', 'ACTIVE', 1000, 10, CURRENT_DATE, 1000, 100);
 DELETE FROM public.finance_revisions WHERE user_id = 'cccccccc-0000-4000-8000-000000000001';
 
 \i /migrations/202611290001_budget_plan_proposals.sql
 -- That re-run puts back the old proposal function; the later body replaces it.
 \i /migrations/202611300001_proposal_source_wallet.sql
 
+-- GOAL proposals as the earlier function stored them, without a goal, in a
+-- chat session: one open, one open but past its expiry, one cancelled. The
+-- goal migration must apply over them.
+ALTER TABLE public.budget_plan_proposals DROP CONSTRAINT budget_plan_proposals_goal_fields;
+INSERT INTO public.ai_chat_sessions (user_id) VALUES ('cccccccc-0000-4000-8000-000000000001');
+INSERT INTO public.budget_plan_proposals (
+  user_id, plan_id, kind, status, plan_version, source_revision, local_date, amount,
+  options, digest, algorithm_version, expires_at, idempotency_key, request_fingerprint,
+  created_at, chat_session_id)
+SELECT 'cccccccc-0000-4000-8000-000000000001', p.id, 'GOAL', l.status, 1, 0, CURRENT_DATE, 100,
+       '[]', repeat('a', 64), 'legacy', now() + l.ttl, l.key, repeat('b', 64),
+       now() - interval '1 hour',
+       (SELECT id FROM public.ai_chat_sessions
+         WHERE user_id = 'cccccccc-0000-4000-8000-000000000001')
+  FROM public.budget_plans p,
+       (VALUES ('ACTIVE', interval '10 minutes', 'cccccccc-0000-4000-8000-0000000000a1'::uuid),
+               ('ACTIVE', interval '-1 minute', 'cccccccc-0000-4000-8000-0000000000a2'::uuid),
+               ('CANCELLED', interval '10 minutes', 'cccccccc-0000-4000-8000-0000000000a3'::uuid))
+         AS l(status, ttl, key)
+ WHERE p.user_id = 'cccccccc-0000-4000-8000-000000000001';
+
+-- And the goal parameters drop that signature again, so one function remains.
+\i /migrations/202612110001_goal_plan_proposals.sql
+
 DO $$
+DECLARE
+  v_refused boolean := false;
+  v_reopen_refused boolean := false;
 BEGIN
+  -- The old GOAL proposals stay, closed as a cancel would close them.
+  IF (SELECT string_agg(status, ',' ORDER BY idempotency_key) FROM public.budget_plan_proposals
+       WHERE user_id = 'cccccccc-0000-4000-8000-000000000001')
+     IS DISTINCT FROM 'CANCELLED,EXPIRED,CANCELLED' THEN
+    RAISE EXCEPTION 'The goal migration did not close the GOAL proposals stored without a goal';
+  END IF;
+  -- Deleting their chat session still clears it on them.
+  DELETE FROM public.ai_chat_sessions WHERE user_id = 'cccccccc-0000-4000-8000-000000000001';
+  IF EXISTS (SELECT 1 FROM public.budget_plan_proposals
+              WHERE user_id = 'cccccccc-0000-4000-8000-000000000001'
+                AND chat_session_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'Deleting a chat session did not clear it on the old GOAL proposals';
+  END IF;
+  -- They cannot be reopened without a goal.
+  BEGIN
+    UPDATE public.budget_plan_proposals SET status = 'ACTIVE'
+     WHERE idempotency_key = 'cccccccc-0000-4000-8000-0000000000a3';
+  EXCEPTION WHEN check_violation THEN
+    v_reopen_refused := true;
+  END;
+  IF NOT v_reopen_refused THEN
+    RAISE EXCEPTION 'An old GOAL proposal without its goal was reopened';
+  END IF;
+  -- And a GOAL proposal without its goal is still refused from now on.
+  BEGIN
+    INSERT INTO public.budget_plan_proposals (
+      user_id, plan_id, kind, plan_version, source_revision, local_date, amount,
+      options, digest, algorithm_version, expires_at, idempotency_key, request_fingerprint)
+    SELECT user_id, id, 'GOAL', 1, 0, CURRENT_DATE, 100, '[]', repeat('a', 64), 'legacy',
+           now() + interval '10 minutes', gen_random_uuid(), repeat('b', 64)
+      FROM public.budget_plans WHERE user_id = 'cccccccc-0000-4000-8000-000000000001';
+  EXCEPTION WHEN check_violation THEN
+    v_refused := true;
+  END;
+  IF NOT v_refused THEN
+    RAISE EXCEPTION 'A GOAL proposal without its goal was stored after the goal migration';
+  END IF;
   IF NOT EXISTS (
     SELECT 1 FROM public.finance_revisions
      WHERE user_id = 'cccccccc-0000-4000-8000-000000000001' AND revision = 0
   ) THEN
     RAISE EXCEPTION 'The migration did not backfill an existing user at revision 0';
+  END IF;
+  -- Two overloads would make a call by name ambiguous to PostgREST (PGRST203).
+  IF (SELECT count(*) FROM pg_proc
+       WHERE proname = 'create_budget_plan_proposal'
+         AND pronamespace = 'public'::regnamespace) <> 1 THEN
+    RAISE EXCEPTION 'create_budget_plan_proposal does not have exactly one overload';
   END IF;
 END;
 $$;

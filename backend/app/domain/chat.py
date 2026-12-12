@@ -6,7 +6,10 @@ This module holds the value objects, the slot rules and the ports that the
 application layer needs, so the language model stays outside the domain.
 """
 
+import calendar
+import re
 from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal
 from typing import Literal, Protocol
 
@@ -65,6 +68,32 @@ class ChatUnavailable(ChatError):
         super().__init__(status, message, code=code)
 
 
+class GoalSlots(BaseModel):
+    """The goal the last goal plan call carried, as the server validated it.
+
+    Only the server writes these, from the arguments of ``propose_goal_plan``
+    (ADR 0018): the model never reports a slot. The fields are those of the
+    tool, so the next call can send them back unchanged.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    goal_id: int | None = Field(default=None, gt=0)
+    name: str | None = Field(default=None, min_length=1, max_length=500)
+    target_amount: Decimal | None = Field(
+        default=None, gt=0, max_digits=15, decimal_places=2
+    )
+    ratio: float | None = Field(default=None, gt=0, le=1)
+    base_amount: Decimal | None = Field(
+        default=None, gt=0, max_digits=15, decimal_places=2
+    )
+    target_date: date | None = None
+
+
+#: The arguments of ``propose_goal_plan`` kept as goal slots.
+GOAL_SLOTS: tuple[str, ...] = tuple(GoalSlots.model_fields)
+
+
 class BudgetSlots(BaseModel):
     """The plan inputs collected so far, stored server-side.
 
@@ -89,6 +118,8 @@ class BudgetSlots(BaseModel):
         default=None, ge=0, max_digits=15, decimal_places=2
     )
     group_ratios: dict[str, int] | None = None
+    #: The goal flow's slots, apart from the plan's (ADR 0018).
+    goal: GoalSlots | None = None
 
     @model_validator(mode="after")
     def validate_ratios(self):
@@ -154,20 +185,65 @@ MAX_QUESTIONS_PER_BATCH = 5
 QUESTION_TOOL = "ask_user_question"
 
 #: The tools whose result may carry chips: the question tool, and the
-#: proposal tool, which offers the owner's wallets (ADR 0014) and the options
-#: of a stored proposal (ADR 0015).
-CHOICE_TOOLS = frozenset({QUESTION_TOOL, "propose_rebalance"})
+#: proposal tools, which offer the owner's wallets (ADR 0014) and the options
+#: of a stored proposal (ADR 0015, ADR 0018).
+CHOICE_TOOLS = frozenset({QUESTION_TOOL, "propose_rebalance", "propose_goal_plan"})
 
 #: The budget tools whose account_id must be a wallet the user picked.
 WALLET_TOOLS = frozenset({"propose_rebalance"})
 
-#: The tool that applies a stored proposal the user tapped.
-CONFIRM_TOOL = "confirm_and_rebalance_budget"
+#: The tools that apply a stored proposal the user tapped.
+CONFIRM_TOOLS = frozenset({"confirm_and_rebalance_budget", "confirm_goal_plan"})
 
 
 def wallet_answer(name: str, account_id: int) -> str:
     """What a wallet chip sends back when the user taps it."""
     return f"Dùng ví {name} (mã ví {account_id})"
+
+
+#: The chip that starts a new goal instead of a stored one.
+GOAL_NEW = "Tạo mục tiêu mới"
+
+#: The same, when a goal in progress already has the name the user gave.
+GOAL_NEW_SAME_NAME = "Tạo mục tiêu mới cùng tên"
+
+#: The evidence of a goal chip in the user's message: the goal and, for the
+#: goal the current plan names, whether its savings were set aside.
+GOAL_TOKEN = re.compile(r"\(mã mục tiêu (\d+)(?:, (đã|chưa) để dành)?\)")
+
+
+def goal_answer(name: str, goal_id: int, saved: bool | None) -> str:
+    """What a goal chip sends back when the user taps it."""
+    if saved is None:
+        return f"Dùng mục tiêu {name[:60]} (mã mục tiêu {goal_id})"
+    state = "đã" if saved else "chưa"
+    return f"Tiếp tục mục tiêu {name[:60]} (mã mục tiêu {goal_id}, {state} để dành)"
+
+
+def same_goal_name(first: str, second: str) -> bool:
+    """Two goal names a user would call the same: case and spacing aside."""
+    return " ".join(first.split()).casefold() == " ".join(second.split()).casefold()
+
+
+def months_later(day: date, months: int) -> date:
+    """The same day ``months`` calendar months on, or that month's last day."""
+    index = day.month - 1 + months
+    year, month = day.year + index // 12, index % 12 + 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def deadline_label(months: int, deadline: date) -> str:
+    """The deadline chip a goal's question shows; the server wrote the date."""
+    return f"{months} tháng ({deadline:%d/%m/%Y})"
+
+
+def deadline_answer(deadline: date) -> str:
+    """What a deadline chip sends back: the date the model copies verbatim."""
+    return f"Hạn {deadline:%d/%m/%Y} ({deadline.isoformat()})"
+
+
+#: A deadline chip's answer, case-folded, with the date it carries.
+DEADLINE_TOKEN = re.compile(r"hạn \d{2}/\d{2}/\d{4} \((\d{4}-\d{2}-\d{2})\)")
 
 
 def proposal_answer(label: str, proposal_id: str, option_id: str) -> str:

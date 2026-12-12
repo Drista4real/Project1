@@ -124,6 +124,9 @@ class BudgetPlanProposalIT {
                 anon().body(Map.of("p_proposal_id", UUID.randomUUID().toString(), "p_option_id", "APPLY",
                     "p_confirmation_message_id", 1, "p_idempotency_key", UUID.randomUUID().toString()))
                     .post("/rest/v1/rpc/confirm_budget_plan_proposal"),
+                anon().body(Map.of("p_proposal_id", UUID.randomUUID().toString(), "p_option_id", "APPLY",
+                    "p_confirmation_message_id", 1, "p_idempotency_key", UUID.randomUUID().toString()))
+                    .post("/rest/v1/rpc/confirm_goal_plan_proposal"),
                 anon().body(Map.of("p_proposal_id", UUID.randomUUID().toString(), "p_kind", "PURCHASE",
                     "p_idempotency_key", UUID.randomUUID().toString(), "p_request_fingerprint", HEX))
                     .post("/rest/v1/rpc/claim_budget_plan_proposal"))) {
@@ -166,7 +169,39 @@ class BudgetPlanProposalIT {
         // Another request, of either kind, cannot reuse the key.
         conflict(create(owner, proposal(planId, 1, current, "GOAL", key, "b".repeat(64))));
         conflict(create(owner, proposal(planId, 1, current, "PURCHASE", key, "c".repeat(64))));
-        expect(create(owner, proposal(planId, 1, current, "GOAL", UUID.randomUUID().toString(), HEX)), 200);
+        expect(create(owner, withNewGoal(proposal(planId, 1, current, "GOAL",
+            UUID.randomUUID().toString(), HEX))), 200);
+    }
+
+    /** A goal the confirmation would create, due a month from today. */
+    private static Map<String, Object> withNewGoal(Map<String, Object> body) {
+        body.put("p_goal_name", "Đà Lạt");
+        body.put("p_goal_target_amount", "100000.00");
+        body.put("p_goal_current_amount", "0.00");
+        body.put("p_goal_target_date",
+            LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(30).toString());
+        return body;
+    }
+
+    @Test
+    void aGoalProposalCarriesItsGoalAndAPurchaseNone() {
+        Api owner = Api.newUser();
+        long planId = plan(owner);
+        long current = revision(owner);
+        Response bare = create(owner, proposal(planId, 1, current, "GOAL", UUID.randomUUID().toString(), HEX));
+        expect(bare, 400);
+        assertEquals("22023", bare.jsonPath().getString("code"));
+        Response purchase = create(owner, withNewGoal(proposal(planId, 1, current, "PURCHASE",
+            UUID.randomUUID().toString(), HEX)));
+        expect(purchase, 400);
+        assertEquals("22023", purchase.jsonPath().getString("code"));
+
+        String id = expect(create(owner, withNewGoal(proposal(planId, 1, current, "GOAL",
+            UUID.randomUUID().toString(), HEX))), 200).jsonPath().getString("id");
+        Response stored = expect(owner.databaseApi().get(PROPOSALS + "?id=eq." + id), 200);
+        assertTrue(stored.jsonPath().getBoolean("[0].goal_is_new"));
+        assertEquals("Đà Lạt", stored.jsonPath().getString("[0].goal_name"));
+        assertFalse(stored.jsonPath().getBoolean("[0].goal_sets_target_date"));
     }
 
     @Test

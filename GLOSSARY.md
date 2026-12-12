@@ -138,6 +138,10 @@
   plan's days and rounded up to the cent, or the whole missing amount when
   the deadline falls inside the plan. It is fixed when the user confirms the
   plan and never follows later edits of the goal.
+- **Saved amount**: X of "đã để dành X": the savings target of the current
+  plan, which the user says they set aside for the goal that plan names.
+  Confirming the next goal plan adds it to the goal's current amount; nothing
+  adds it on its own (ADR 0018). _Avoid_: deposit, contribution.
 - **Goal cost estimate**: a list of what a goal costs, each price tied to a
   web source, offered as advice in the chat and never stored as data. Not
   available yet (ADR 0018); until then a goal's amount is one the user
@@ -163,6 +167,17 @@
   (`total_income`, `duration_days`, `savings_target`, `fixed_expenses`). They are
   stored on the chat session, so the context survives a turn change or an app
   restart.
+- **Goal slots**: the saving goal the assistant collects for a goal plan: the
+  goal's id or name, one amount source and the deadline. The server writes
+  them from the goal plan tool's checked arguments, under the `goal` key of
+  the budget slots, and clears them when the plan is confirmed or put off
+  (ADR 0018). _Avoid_: goal draft.
+- **Goal chips**: the question options that name the user's goals in
+  progress, built by the server from the database, at most four plus "Tạo
+  mục tiêu mới". Only the user's tap on one names a stored goal; the
+  assistant never does (ADR 0018). _Avoid_: goal list.
+- **Deadline chips**: the options of a deadline question, 3, 6 or 12 months
+  from today, whose dates the server computes (ADR 0018).
 - **Tool trace**: the record of one tool invocation on a message
   (`tool_name`, `tool_args`, `tool_result`). It is written for auditing only; the
   ledger never stores the trace as finance data.

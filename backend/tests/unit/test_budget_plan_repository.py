@@ -30,6 +30,7 @@ from app.domain.transactions import TransactionError
 from app.infrastructure.repositories.budget_plans import (
     SupabaseBudgetPlanRepository,
     _rpc_error,
+    _to_plan,
 )
 
 USER = "11111111-1111-4111-8111-111111111111"
@@ -151,6 +152,17 @@ def _input(**overrides) -> BudgetPlanCreateInput:
     }
     payload.update(overrides)
     return BudgetPlanCreateInput(**payload)
+
+
+class TestAPlanShowsItsGoal:
+    """A goal plan names its goal (ADR 0018); an ordinary plan names none."""
+
+    def test_the_goal_of_a_goal_plan_is_read(self):
+        assert _to_plan(_stored_plan(goal_id=7), ()).goal_id == 7
+
+    @pytest.mark.parametrize("record", [_stored_plan(), _stored_plan(goal_id=None)])
+    def test_a_plan_without_a_goal_names_none(self, record):
+        assert _to_plan(record, ()).goal_id is None
 
 
 class TestRpcErrorMapping:
@@ -883,6 +895,42 @@ class TestProposals:
         assert payload["p_amount"] == "100000"
         assert payload["p_idempotency_key"] == str(draft.idempotency_key)
         assert not any("user" in key for key in payload)
+        assert not any(key.startswith("p_goal_") for key in payload)
+
+    def test_a_goal_proposal_sends_the_reviewed_goal(self):
+        rpc = _RpcQuery(
+            result=_result(
+                {
+                    "id": "00000000-0000-4000-8000-000000000004",
+                    "status": "ACTIVE",
+                    "expires_at": "2026-11-05T03:10:00+00:00",
+                }
+            )
+        )
+        client = _Client(rpc=rpc)
+        draft = self._draft().model_copy(
+            update={
+                "kind": "GOAL",
+                "group_key": None,
+                "goal_id": 7,
+                "goal_name": "Đà Lạt",
+                "goal_target_amount": Decimal("10000000.00"),
+                "goal_current_amount": Decimal("0"),
+                "goal_target_date": date(2027, 3, 31),
+                "goal_saved_amount": Decimal("1891891.90"),
+            }
+        )
+
+        SupabaseBudgetPlanRepository(client, USER).create_proposal(draft)
+
+        payload = client.rpc_payloads[0]["payload"]
+        assert payload["p_kind"] == "GOAL"
+        assert payload["p_goal_id"] == 7
+        assert payload["p_goal_name"] == "Đà Lạt"
+        assert payload["p_goal_target_amount"] == "10000000.00"
+        assert payload["p_goal_current_amount"] == "0"
+        assert payload["p_goal_target_date"] == "2027-03-31"
+        assert payload["p_goal_saved_amount"] == "1891891.90"
 
     def test_a_stale_revision_is_a_conflict(self):
         rpc = _RpcQuery(
