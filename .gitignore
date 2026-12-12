@@ -23,6 +23,9 @@ __pycache__/
 .nox/
 .ipynb_checkpoints/
 
+# Local skill checkout, independent of the application repository
+/agent-skills/
+
 # Local IDE state
 .idea/
 *.iml
