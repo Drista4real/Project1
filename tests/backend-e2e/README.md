@@ -66,7 +66,7 @@ Không đặt `GITHUB_ACTIONS=true` để giả môi trường CI trên máy cá
 
 Workflow: [Backend Java E2E](../../.github/workflows/backend-java-e2e.yml).
 
-1. Push nhánh có thay đổi backend, schema, bộ test hoặc workflow; hoặc mở PR.
+1. Mở hoặc cập nhật PR, hoặc push lên `main` hay `develop` với thay đổi thuộc các đường dẫn của workflow.
 2. Vào repository trên GitHub → **Actions → Backend Java E2E**.
 3. Mở job `backend-e2e` để xem build, khởi tạo database và kết quả Maven.
 4. Tải artifact `backend-java-e2e-<run_id>-<attempt>` để xem
@@ -99,8 +99,7 @@ Không tạo lockfile bằng pip trên Windows với `--platform`: tùy chọn �
 wheel, vẫn đánh giá điều kiện dependency theo Windows và có thể bỏ sót `uvloop`.
 
 Workflow cũng hỗ trợ **Run workflow** khi file workflow đã có trên nhánh mặc định
-của repository. Sau đó có thể chọn nhánh cần test. Push trigger hoạt động ngay
-trên nhánh chứa workflow.
+của repository. Sau đó có thể chọn nhánh cần test.
 
 Mật khẩu database và khóa JWT được sinh ngẫu nhiên mỗi job, che trong Actions log,
 và ghi vào `.env.ci` đã được gitignore. Không cần khai báo GitHub Secrets hoặc đưa
@@ -150,7 +149,7 @@ PostgREST và RLS kiểm soát.
 - Đặt tên theo hành vi, assert trạng thái sau thao tác và các trường hợp bị từ chối.
 - Không log password, Authorization header hoặc response đăng nhập.
 - Khi thêm migration, giữ tên SQL có tiền tố thời gian; job áp dụng theo thứ tự tên.
-- Đẩy thay đổi lên nhánh để kiểm tra bằng workflow; xem báo cáo trước khi merge.
+- Mở PR hoặc chạy workflow thủ công để xem báo cáo trước khi merge.
 
 Lỗi tại bước `Start isolated backend and database` thường cần xem log `db`, `auth`
 hoặc `migrate`. Lỗi biên dịch Java nằm ở bước chạy Maven; nếu Maven chưa vào pha test

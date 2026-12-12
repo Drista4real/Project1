@@ -3,6 +3,7 @@ name: Backend Java E2E
 on:
   workflow_dispatch:
   push:
+    branches: [main, develop]
     paths:
       - 'backend/**'
       - 'data/taxonomy/**'

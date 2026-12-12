@@ -3,6 +3,7 @@ name: Selenium web browsers
 on:
   workflow_dispatch:
   push:
+    branches: [main, develop]
     paths:
       - 'frontend/**'
       - 'tests/browser/**'
