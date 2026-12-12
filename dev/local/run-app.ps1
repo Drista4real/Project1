@@ -1,4 +1,4 @@
-param([string]$Device = 'chrome')
+param([string]$Device = 'chrome', [switch]$Detach)
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $webDevices = @('chrome', 'edge', 'web-server')
@@ -10,10 +10,9 @@ if (-not (Test-Path -LiteralPath $configPath)) {
 }
 Push-Location (Join-Path $projectRoot 'frontend')
 try {
-    if ($Device -in $webDevices) {
-        flutter run -d $Device --web-port=5173 "--dart-define-from-file=$configPath"
-    } else {
-        flutter run -d $Device "--dart-define-from-file=$configPath"
-    }
+    $options = @('run', '-d', $Device, "--dart-define-from-file=$configPath")
+    if ($Device -in $webDevices) { $options += '--web-port=5173' }
+    if ($Detach) { $options += '--no-resident' }
+    flutter @options
     if ($LASTEXITCODE -ne 0) { throw 'Flutter run failed.' }
 } finally { Pop-Location }

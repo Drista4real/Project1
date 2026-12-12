@@ -387,6 +387,11 @@ Compose exposes the API on port `8000` and Redis on `6379`. Its health check
 waits for Redis before starting the API and worker; `/health` checks only the
 API process.
 
+The API service in `backend/compose.yaml` reads FPT/Qwen and Gemini settings
+from the Compose environment. The worker receives neither provider key.
+For the isolated demo on port 18000 with local Supabase and optional CPU
+inference, follow the [local demo instructions](../dev/local/README.md).
+
 Compose builds the API and worker from the current source on `docker compose up`
 (`pull_policy: build`, use Docker Compose v2 from Docker Desktop). Build cache
 keeps unchanged layers fast; a BuildKit pip cache also retains downloads across

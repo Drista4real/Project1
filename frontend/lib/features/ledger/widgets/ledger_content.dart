@@ -10,15 +10,16 @@ extension LedgerContent on _LedgerScreenState {
         child: CircularProgressIndicator(color: AppTheme.primaryForestGreen),
       );
     }
-    final today = DateTime.now();
-    final todayExpense = _transactions
+    final monthly = _transactions
         .where(
-          (tx) =>
-              tx.transactionType == 'expense' &&
-              tx.transactionDate.year == today.year &&
-              tx.transactionDate.month == today.month &&
-              tx.transactionDate.day == today.day,
+          (tx) => DateUtils.isSameMonth(tx.transactionDate, _displayedMonth),
         )
+        .toList(growable: false);
+    final income = monthly
+        .where((tx) => tx.isIncome)
+        .fold<double>(0, (sum, tx) => sum + tx.amount);
+    final expense = monthly
+        .where((tx) => tx.transactionType == 'expense')
         .fold<double>(0, (sum, tx) => sum + tx.amount);
 
     return RefreshIndicator(
@@ -57,7 +58,7 @@ extension LedgerContent on _LedgerScreenState {
                 ),
               ),
             ),
-          _buildHeroBalanceCard(),
+          _buildHeroBalanceCard(income: income, expense: expense),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
@@ -121,7 +122,7 @@ extension LedgerContent on _LedgerScreenState {
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Text(
-                  'Chi: -${_formatVND(todayExpense)}',
+                  'Chi: -${_formatVND(expense)}',
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -132,7 +133,7 @@ extension LedgerContent on _LedgerScreenState {
             ],
           ),
           const SizedBox(height: 12),
-          _buildTransactionList(),
+          _buildTransactionList(monthly),
           const SizedBox(height: 8),
           _buildLedgerQuote(),
           const SizedBox(height: 72),
@@ -219,19 +220,11 @@ extension LedgerContent on _LedgerScreenState {
     );
   }
 
-  Widget _buildHeroBalanceCard() {
+  Widget _buildHeroBalanceCard({
+    required double income,
+    required double expense,
+  }) {
     final now = _displayedMonth;
-    final monthly = _transactions.where(
-      (tx) =>
-          tx.transactionDate.year == now.year &&
-          tx.transactionDate.month == now.month,
-    );
-    final income = monthly
-        .where((tx) => tx.isIncome)
-        .fold<double>(0, (sum, tx) => sum + tx.amount);
-    final expense = monthly
-        .where((tx) => tx.transactionType == 'expense')
-        .fold<double>(0, (sum, tx) => sum + tx.amount);
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -583,14 +576,8 @@ extension LedgerContent on _LedgerScreenState {
     );
   }
 
-  Widget _buildTransactionList() {
-    final today = _displayedMonth;
-    final todayTransactions = _transactions.where(
-      (tx) =>
-          tx.transactionDate.year == today.year &&
-          tx.transactionDate.month == today.month,
-    );
-    if (todayTransactions.isEmpty) {
+  Widget _buildTransactionList(List<Transaction> monthly) {
+    if (monthly.isEmpty) {
       return Container(
         padding: const EdgeInsets.all(32),
         alignment: Alignment.center,
@@ -599,7 +586,7 @@ extension LedgerContent on _LedgerScreenState {
     }
 
     return Column(
-      children: todayTransactions.map((tx) {
+      children: monthly.map((tx) {
         final isIncome = tx.isIncome;
         return GestureDetector(
           onTap: () => _openTransaction(tx),

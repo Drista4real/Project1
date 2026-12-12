@@ -7,6 +7,20 @@ Dự án gồm ứng dụng Flutter, backend FastAPI và demo AI độc lập b�
 Ứng dụng quản lý thu/chi theo phương pháp Kakeibo, ngân sách, ví và các kế hoạch
 cá nhân. AI hỗ trợ tạo nháp giao dịch từ văn bản, giọng nói và ảnh hóa đơn.
 
+## Chạy local lần đầu
+
+Đọc **[Hướng dẫn cho máy mới và trợ lý AI](LOCAL_SETUP.md)** để cài công cụ,
+tạo máy ảo, đăng nhập và kiểm tra kết quả. Trên Windows đã chuẩn bị sẵn
+Docker Desktop, Flutter và AVD `Kakeibo_API_35`, chạy từ thư mục gốc:
+
+```powershell
+.\start-local.ps1 -Light
+```
+
+Bản này tạo Supabase Local và dữ liệu mẫu, không cần tài khoản Supabase
+của nhóm hoặc khóa AI. Sau khi mở app, dùng thông tin đăng nhập do máy
+tạo trong `dev/local/runtime/login.json`. Xem [các chế độ khác](dev/local/README.md).
+
 ## Hiện trạng triển khai
 
 | Phân hệ | Chức năng trong mã nguồn hiện tại |
@@ -93,7 +107,10 @@ Project1/
 └── render.yaml                # Cấu hình triển khai backend trên Render
 ```
 
-## Thiết lập ứng dụng cục bộ
+## Chạy backend riêng với dự án Supabase bên ngoài
+
+Nếu đang dùng demo Docker ở cổng 18000, bỏ qua toàn bộ phần này.
+Hướng dẫn dưới đây dành cho backend riêng ở cổng 8000.
 
 Các lệnh bên dưới dùng PowerShell. Bắt đầu tại thư mục gốc repository.
 
@@ -101,7 +118,7 @@ Các lệnh bên dưới dùng PowerShell. Bắt đầu tại thư mục gốc r
 
 - Python **3.12 trở lên**, theo `backend/pyproject.toml`.
 - Flutter có Dart tương thích **`^3.11.1`**, theo `frontend/pubspec.yaml`.
-  CI hiện dùng Flutter **3.41.3**.
+  CI hiện dùng Flutter **3.47.7**.
 - Một project Supabase cho Auth và PostgreSQL.
 - Docker Desktop/Compose nếu chạy Redis, worker hoặc backend bằng container.
 

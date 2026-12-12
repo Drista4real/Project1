@@ -1,0 +1,23 @@
+# Paths are relative to tests/backend-e2e/compose.yaml.
+services:
+  api:
+    build:
+      target: local-ai
+    environment:
+      CLASSIFIER_DEVICE: cpu
+      CLASSIFIER_LORA_DIR: /weights/checkpoints/classifier_lora
+      CLASSIFIER_LORA_CACHE_DIR: /weights/cache/phobert-lora
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - type: bind
+        source: ../../weights/checkpoints/classifier_lora
+        target: /weights/checkpoints/classifier_lora
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../../weights/cache/phobert-lora
+        target: /weights/cache/phobert-lora
+        read_only: true
+        bind:
+          create_host_path: false
