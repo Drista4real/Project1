@@ -65,7 +65,7 @@ def test_cached_classification_missing_settings_dependency(
 
 
 def test_local_text_and_voice(demo: AppTest) -> None:
-    """Exercise actual cached PhoBERT/LightGBM plus the missing-model ASR mock."""
+    """Exercise actual cached PhoBERT/LoRA plus the missing-model ASR mock."""
     demo.text_input(key="transaction_text").set_value("cơm sườn 35k").run()
     demo.button(key="analyze_text").click().run()
     assert not demo.exception and not demo.error
@@ -95,18 +95,18 @@ def test_prepare_local_models_and_stage_timings(demo: AppTest) -> None:
 
 def test_standalone_lora_text_without_api(monkeypatch: pytest.MonkeyPatch) -> None:
     """The real LoRA adapter works through Streamlit with no API server."""
-    import sys
-
     import streamlit as st
 
-    sys.path.insert(0, str(ROOT / "backend"))
+    monkeypatch.syspath_prepend(str(ROOT / "backend"))
+    from app.infrastructure.ai.classifier import runtime
     from app.infrastructure.config.settings import get_settings
 
-    monkeypatch.setenv("CLASSIFIER_BACKEND", "lora")
+    monkeypatch.delenv("CLASSIFIER_BACKEND", raising=False)
     monkeypatch.setenv("CLASSIFIER_DEVICE", "cpu")
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     st.cache_resource.clear()
     get_settings.cache_clear()
+    runtime._load_local_classifier.cache_clear()
     try:
         demo = AppTest.from_file(str(APP), default_timeout=60).run()
         demo.text_input(key="transaction_text").set_value("ăn trưa 40k").run()
@@ -122,6 +122,7 @@ def test_standalone_lora_text_without_api(monkeypatch: pytest.MonkeyPatch) -> No
     finally:
         st.cache_resource.clear()
         get_settings.cache_clear()
+        runtime._load_local_classifier.cache_clear()
 
 
 def test_ingestion_tabs_and_provider_settings(demo: AppTest) -> None:

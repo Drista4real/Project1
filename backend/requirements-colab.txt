@@ -1,4 +1,4 @@
 # ML notebook only; the API/database stack is not required.
 -r requirements-classifier.txt
-# Stay on Transformers 4 for the existing PhoBERT baseline.
+# Stay on Transformers 4 for PhoBERT LoRA compatibility.
 transformers>=4.44,<5

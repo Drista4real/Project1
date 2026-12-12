@@ -167,11 +167,13 @@ dùng dữ liệu bạn có quyền xử lý theo chính sách của nhà cung c
 
 ## Chuẩn bị dữ liệu và trọng số
 
-Nếu thiếu dữ liệu hoặc checkpoint, chạy từ thư mục gốc repository:
+Chuẩn bị thư mục adapter theo [hướng dẫn Model 1](../backend/app/infrastructure/ai/classifier/README.md).
+Sau khi cài `frontend/requirements-demo.txt`, chạy từ thư mục gốc để tải phiên bản
+PhoBERT nền đã ghim và kiểm tra phân loại offline.
 
 ```powershell
-python backend/scripts/generate_synthetic_data.py
-python backend/scripts/train_classifier.py
+python backend/scripts/prepare_lora_model.py
+python backend/scripts/prepare_lora_model.py --local-files-only
 ```
 
 Tải model PhoWhisper-tiny INT8 đã phát hành và cài thư viện ASR:

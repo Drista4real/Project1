@@ -89,7 +89,7 @@ PyTorch dùng wheel CPU cố định cho Python 3.13/Linux amd64.
 Các dependency test như `pytest-asyncio`, `numpy` và `coverage` cũng phải có
 trong lockfile này. Runner yêu cầu plugin `pytest-asyncio>=1.4` và bật
 `--strict-markers` để báo lỗi ngay nếu môi trường thiếu plugin hoặc sai marker.
-Image có `libgomp1` cho LightGBM và giữ cấu trúc `backend/` cùng `data/taxonomy/`
+Image giữ cấu trúc `backend/` cùng `data/taxonomy/`
 để các test import training scripts và đọc taxonomy được như trong repo.
 Sau khi cập nhật các requirements nguồn hoặc phiên bản PyTorch CPU, chạy
 `python docker/lock_dependencies.py` từ thư mục này để tạo lại lockfile, rồi

@@ -142,11 +142,9 @@ def main() -> None:
     report = {
         "python": platform.python_version(),
         "platform": platform.platform(),
-        "backend": settings.classifier_backend,
+        "backend": "lora",
         "device": settings.classifier_device,
-        "lora_merged": settings.classifier_lora_merge
-        if settings.classifier_backend == "lora"
-        else None,
+        "lora_merged": settings.classifier_lora_merge,
         "torch_threads": torch.get_num_threads(),
         "cold_acquire_ms": round(cold_ms, 3),
         "startup": ready,

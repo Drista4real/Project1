@@ -51,7 +51,7 @@ Ba phân hệ AI giữ nguyên số hiệu theo [ADR 0019](docs/adr/0019-retire-
 
 | Mô hình | Vai trò | Cách sử dụng hiện tại |
 | --- | --- | --- |
-| Model 1 | Phân loại giao dịch tiếng Việt | PhoBERT + LightGBM là cấu hình mặc định; có backend PhoBERT + LoRA tùy chọn. API nhập nhanh và demo có thể dùng classifier này. |
+| Model 1 | Phân loại giao dịch tiếng Việt | API và demo dùng chung PhoBERT-base-v2 + LoRA. |
 | Model 3 | Phiên âm tiếng nói | PhoWhisper-tiny INT8 qua sherpa-onnx; Android chạy trên thiết bị, Python có adapter riêng cho demo. Transcript dùng được chuyển sang luồng phân loại. |
 | Model 4 | Trích xuất hóa đơn | Qwen Document VLM đọc ảnh JPEG/PNG/WebP tối đa 8 MB qua API có xác thực; trả một nháp theo tổng tiền hóa đơn, giữ ngày và cảnh báo cần kiểm tra. |
 
@@ -194,19 +194,21 @@ mảng JSON trong `backend/.env` rồi khởi động lại backend.
 
 ## Chuẩn bị model và chạy demo AI
 
-CRUD tài chính không cần tải toàn bộ model. Để API phân loại bằng PhoBERT +
-LightGBM, dùng môi trường Python của backend, chạy từ thư mục gốc:
+CRUD tài chính không cần tải mô hình. Để API và Streamlit phân loại bằng Model 1,
+hãy đặt **toàn bộ thư mục adapter LoRA** tại `weights/checkpoints/classifier_lora/`.
+Git không chứa adapter. Dùng kết quả huấn luyện đã lưu hoặc [huấn luyện trên Colab](docs/COLAB_SETUP.md).
+Chạy từ thư mục gốc trong môi trường Python của backend.
 
 ```powershell
-python -m pip install -r backend/requirements-classifier.txt
-python backend/scripts/download_classifier_model.py
+python -m pip install -r backend/requirements.txt -r backend/requirements-lora-inference.txt
+python backend/scripts/prepare_lora_model.py
+python backend/scripts/prepare_lora_model.py --local-files-only
 ```
 
-Script tải cache PhoBERT còn thiếu và kiểm tra checkpoint, không huấn luyện lại.
-Cấu hình `CLASSIFIER_BACKEND=lightgbm` hoặc `lora` trong `backend/.env`;
-[README classifier](backend/app/infrastructure/ai/classifier/README.md) có hướng
-dẫn chuẩn bị adapter/cache riêng cho LoRA. Thiếu model/khóa cloud thì kết quả có
-thể cần sửa thủ công; không coi nháp đó là suy luận thành công từ model local.
+Script tải đúng phiên bản PhoBERT nền mà adapter yêu cầu và kiểm tra suy luận
+offline. Biến `CLASSIFIER_BACKEND` cũ được bỏ qua. Nếu thiếu mô hình, ứng dụng
+vẫn có thể dùng dịch vụ dự phòng hoặc yêu cầu kiểm tra danh mục thủ công.
+Xem [cấu hình đường dẫn và thiết bị](backend/app/infrastructure/ai/classifier/README.md).
 
 Để dùng phiên âm offline trên Android, tải model rồi chuẩn bị assets:
 

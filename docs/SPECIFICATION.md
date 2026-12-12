@@ -122,7 +122,7 @@
 | Tầng vật lý | Thành phần và trách nhiệm |
 | :--- | :--- |
 | **1 — Client / On-device** | Flutter; Model 3 PhoWhisper-tiny INT8 qua `sherpa-onnx` (C++ FFI), có thể đánh giá bản base sau; thu âm/phiên âm offline, chuẩn hóa từ lóng cơ bản, review và Optimistic UI. SQLCipher cho kho SQLite theo thiết kế đích. |
-| **2 — Local Backend & Edge Serving (CPU)** | FastAPI xác thực; bộ điều phối fallback chung chọn text/audio/ảnh, kiểm định kết quả và quản lý ngân sách gọi cloud/retry; Model 1 PhoBERT-base + LightGBM phân loại văn bản; Redis/Celery cho tác vụ nặng. “Local” ở đây là server ứng dụng, không phải thiết bị người dùng. |
+| **2 — Local Backend & Edge Serving (CPU)** | FastAPI xác thực; bộ điều phối fallback chung chọn text/audio/ảnh, kiểm định kết quả và quản lý ngân sách gọi cloud/retry; Model 1 PhoBERT-base-v2 + LoRA phân loại văn bản; Redis/Celery cho tác vụ nặng. “Local” ở đây là server ứng dụng, không phải thiết bị người dùng. |
 | **3 — Cloud GPU & Foundation Inference** | Model 4 Qwen2.5-VL-7B-Instruct đọc hóa đơn qua vLLM hoặc API provider; Gemini cung cấp classification fallback, audio/receipt fallback theo khả năng đa phương thức của endpoint đã chọn. Tách request/schema/timeout theo tác vụ. |
 
 Gemini 2.5 Flash là lựa chọn trong bản kiến trúc được cung cấp, không phải phiên bản bắt buộc cho mọi tác vụ. Dùng cấu hình model riêng cho phân loại, audio và ảnh; xác minh endpoint hỗ trợ đúng loại đầu vào/structured output trước khi tích hợp. Không mặc định endpoint phân loại text nhận được audio/ảnh. vLLM/GPU tự quản và provider API là các phương án triển khai, không đồng nghĩa repo đã vận hành GPU riêng.
@@ -131,7 +131,7 @@ Các mục tiêu 2–15 ms cho Model 1, <350 ms cho ASR và <1.600 ms cho hóa �
 
 ### 5.2. Ba mô hình AI nhập liệu
 
-- **Model 1 — Bộ phân loại giao dịch phân tầng (NLP):** PhoBERT-base trích xuất embedding + LightGBM Classifier tại Tầng 2. Nhận văn bản gõ, transcript từ Model 3 và phần mô tả từ hóa đơn nếu cần. Khi `P_class < 0.8` hoặc classifier không khả dụng, dùng Gemini phân loại text tại Tầng 3. Ngưỡng cần đánh giá/hiệu chuẩn trên tập validation. Tiền xử lý trích số tiền bằng quy tắc; fallback danh mục không được tự tạo hay sửa số tiền.
+- **Model 1 — Bộ phân loại giao dịch phân tầng (NLP):** PhoBERT-base-v2 + LoRA tại Tầng 2. Nhận văn bản gõ, transcript từ Model 3 và phần mô tả từ hóa đơn nếu cần. Khi `P_class < 0.8` hoặc classifier không khả dụng, dùng Gemini phân loại text tại Tầng 3. Ngưỡng cần đánh giá/hiệu chuẩn trên tập validation. Tiền xử lý trích số tiền bằng quy tắc; fallback danh mục không được tự tạo hay sửa số tiền.
 - **Model 3 — ASR tiếng Việt on-device:** PhoWhisper-tiny INT8 qua `sherpa-onnx` chuyển audio thành transcript, không trực tiếp gán danh mục giao dịch. Luồng chính: transcript → chuẩn hóa → Model 1, dùng chung fallback phân loại text. Nhánh lỗi phiên âm gửi audio gốc sang Gemini; nếu trả cả dữ liệu và danh mục đạt kiểm định thì chuyển review, còn transcript-only vẫn qua Model 1. WER <6% là mục tiêu đánh giá, không phải điểm tin cậy từng câu; xem điều kiện ban đầu/nâng cao ở mục 5.5.
 - **Model 4 — Document VLM hóa đơn:** Qwen2.5-VL-7B-Instruct đọc trực tiếp ảnh thành JSON gồm merchant, date, items, total_amount, category; có thể phân loại tổng hóa đơn ngay trong request. Model 1 chỉ hỗ trợ danh mục còn thiếu/mơ hồ từ phần mô tả đã đọc được. Khi đọc ảnh thất bại, dùng Gemini multimodal với ảnh gốc theo mục 5.5. Backend kiểm định Pydantic, danh mục hợp lệ và số học; schema hiện tại có danh mục tổng hóa đơn, phân loại từng item cần mở rộng schema riêng. Không coi GOT-OCR/Vintern là thay thế tương đương trước khi kiểm tra đầu ra và runtime.
 
@@ -142,7 +142,7 @@ PhoBERT/PhoWhisper/Qwen/Gemini là model nền có sẵn; việc export, lượn
   - `data/processed/data_transactions.csv` (1.500 dòng text, 6 nhãn).
   - Mẫu âm thanh tại `data/raw/audio/` và mẫu hóa đơn tại `data/raw/receipts/`.
 - **Gói 2: Phân loại Phân tầng (Hybrid NLP):**
-  - Huấn luyện Model 1, lưu mô hình vào `weights/checkpoints/lgbm_classifier.pkl`.
+  - Huấn luyện Model 1, lưu adapter, tokenizer và cấu hình vào `weights/checkpoints/classifier_lora/`.
   - Logic fallback sang Gemini khi $P < 0.8$. Đo đạc F1-Score, Latency, tỷ lệ xử lý nội bộ.
 - **Gói 3 — Xử lý hóa đơn**
   - Xây dựng pipeline VLM bóc tách hóa đơn, ép kiểu JSON Schema:
@@ -171,7 +171,7 @@ flowchart TD
     M3 --> V["Transcript dùng được"]
     V --> N
     M3 -. "Runtime lỗi / transcript rỗng" .-> O["Bộ điều phối fallback chung: chọn đầu vào, kiểm soát ngân sách"]
-    N --> M1["Model 1: PhoBERT + LightGBM"]
+    N --> M1["Model 1: PhoBERT-base-v2 + LoRA"]
     M1 -. "P_class dưới 0.8 / không khả dụng" .-> O
     O -. "Lỗi phân loại; còn ngân sách" .-> CF["Gemini: phân loại text"]
     O -. "Lỗi phiên âm; còn ngân sách" .-> AF["Gemini: audio gốc → dữ liệu + danh mục"]

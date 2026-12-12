@@ -57,33 +57,25 @@ def _load_local_classifier() -> ClassifierRuntime | None:
             import torch
 
             torch.set_num_threads(settings.classifier_cpu_threads)
-        if settings.classifier_backend == "lora":
-            from app.infrastructure.ai.classifier.lora import LoRAClassifier
 
-            adapter = LoRAClassifier(
-                settings.classifier_lora_dir,
-                device=settings.classifier_device,
-                cache_dir=settings.classifier_lora_cache_dir,
-                local_files_only=True,
-                merge_adapter=settings.classifier_lora_merge,
-            )
-        else:
-            from app.infrastructure.ai.classifier.lgbm_inference import (
-                LightGBMTransactionClassifier,
-            )
+        from app.infrastructure.ai.classifier.lora import LoRAClassifier
 
-            adapter = LightGBMTransactionClassifier()
+        adapter = LoRAClassifier(
+            settings.classifier_lora_dir,
+            device=settings.classifier_device,
+            cache_dir=settings.classifier_lora_cache_dir,
+            local_files_only=True,
+            merge_adapter=settings.classifier_lora_merge,
+        )
         runtime = ClassifierRuntime(adapter, (perf_counter() - started) * 1000)
         logger.info(
-            "Local classifier loaded backend=%s load_ms=%.2f",
-            settings.classifier_backend,
+            "Local classifier loaded backend=lora load_ms=%.2f",
             runtime.load_ms,
         )
         return runtime
     except (ImportError, OSError, RuntimeError, ValueError):
         logger.warning(
-            "Local classifier %s unavailable; transaction drafts need review",
-            settings.classifier_backend,
+            "Local classifier lora unavailable; transaction drafts need review",
             exc_info=True,
         )
         return None

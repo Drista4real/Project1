@@ -23,7 +23,7 @@ class ColabSourceTests(unittest.TestCase):
         for name in (
             "backend/requirements-colab.txt",
             "backend/scripts/prepare_classifier_data.py",
-            "backend/scripts/train_classifier.py",
+            "backend/scripts/train_classifier_lora.py",
         ):
             target = self.origin / name
             target.parent.mkdir(parents=True, exist_ok=True)

@@ -47,7 +47,6 @@ Trong ô cấu hình notebook, đặt đường dẫn tới **bundle_v1**, ví d
 ```python
 DATASET_DIR = "/content/drive/MyDrive/Project1/datasets/model1_teacher_200_per_label_20261017/bundle_v1"
 RUN_LORA = True
-RUN_CLASSIFIER = False
 ```
 
 Không cần thay CSV hiện có của dự án. Notebook dùng split đã đóng băng trong bundle.

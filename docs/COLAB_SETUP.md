@@ -6,10 +6,10 @@ Notebook: [project1_colab.ipynb](../notebooks/project1_colab.ipynb).
 ## Mở và chạy
 
 1. Vào <https://colab.research.google.com/>, chọn **File → Upload notebook** và tải file notebook trên máy lên.
-2. Để huấn luyện Model 1 bằng LoRA, chọn **Runtime → Change runtime type → T4 GPU**. Baseline LightGBM vẫn dùng CPU. GPU được cấp tùy khả năng của Colab.
+2. Để huấn luyện Model 1 bằng LoRA, chọn **Runtime → Change runtime type → T4 GPU**. GPU được cấp tùy khả năng của Colab.
 3. Chuẩn bị mã nguồn theo một trong hai cách: clone GitHub bằng notebook nếu repo đọc công khai được; hoặc tải thư mục dự án lên Drive và đặt `SOURCE_MODE = "drive"`. Với repo riêng tư/chưa push thay đổi local, dùng cách Drive để không phải đưa token vào notebook. Thư mục phải chứa `backend/`, `data/`, và các file requirements mới.
 4. Chạy lần lượt các ô. Chấp nhận kết nối Drive trong giao diện Google. Các ô sẽ tạo thư mục `MyDrive/Project1/colab_runs/<run_id>` để giữ thông tin môi trường, log và checkpoint. Mỗi lần chạy ô cấu hình tạo một run mới.
-5. Giữ `RUN_CLASSIFIER = False` và `RUN_LORA = False` khi chỉ chuẩn bị môi trường. Ô kiểm tra mặc định không tải PhoBERT hoặc gọi API cloud.
+5. Giữ `RUN_LORA = False` khi chỉ chuẩn bị môi trường. Ô kiểm tra mặc định không tải PhoBERT hoặc gọi API cloud.
 
 Không cần MCP để mở hoặc chạy notebook. MCP/kết nối trực tiếp là nhu cầu riêng nếu muốn trợ lý điều khiển phiên Colab; không có kết nối Colab nào được cấu hình trong đợt chuẩn bị này. Xem [FAQ chính thức](https://research.google.com/colaboratory/faq.html) về tải notebook, Drive và thời hạn runtime.
 
@@ -32,7 +32,6 @@ Giải nén ZIP cùng tên lên Drive rồi cấu hình:
 ```python
 DATASET_DIR = "/content/drive/MyDrive/Project1/datasets/model1_merged_1000_per_label_20261018/bundle_v2"
 RUN_LORA = True
-RUN_CLASSIFIER = False
 ```
 
 Bundle và CSV cào được giữ local theo `.gitignore`, không có sẵn khi chỉ clone
@@ -40,7 +39,7 @@ GitHub. Dùng mã nguồn hiện tại có hỗ trợ trạng thái `provided` v
 qua Drive. Bản CSV gộp giữ đủ 6.000 dòng; dùng bundle để giữ nguyên cách chia
 nhóm, xử lý trùng và cách ly của pipeline.
 
-Classifier nhận **bundle đã đóng băng**, gồm train/validation/test, taxonomy và manifest do pipeline dự án tạo. Đặt `DATASET_DIR` thành đường dẫn bundle trên Drive, chạy lại ô kiểm tra rồi mới bật `RUN_LORA` (hoặc `RUN_CLASSIFIER` nếu cần so sánh baseline LightGBM). Notebook giữ nguyên split qua `--dataset-dir`, không tự chia ngẫu nhiên CSV mới.
+Classifier nhận **bundle đã đóng băng**, gồm train/validation/test, taxonomy và manifest do pipeline dự án tạo. Đặt `DATASET_DIR` thành đường dẫn bundle trên Drive, chạy lại ô kiểm tra rồi mới bật `RUN_LORA`. Notebook giữ nguyên split qua `--dataset-dir`, không tự chia ngẫu nhiên CSV mới.
 
 Không dùng lại bundle v1 đã bị báo lệch hash trong [báo cáo dữ liệu](DATASET_PREPARATION_REPORT.md). Tạo bundle mới theo [hướng dẫn taxonomy](DATA_TAXONOMY_AND_ANNOTATION.md), dùng taxonomy v2 khi áp dụng các quy ước mặc định đã chốt, kiểm tra nguồn và phần annotation trước khi gộp. Không sửa manifest để bỏ qua lỗi. Dữ liệu hiện có là synthetic, chỉ dùng kiểm tra quy trình; chưa đại diện cho dữ liệu thực tế.
 
@@ -52,7 +51,6 @@ Trong ô cấu hình:
 
 ```python
 RUN_LORA = True
-RUN_CLASSIFIER = False
 DATASET_DIR = "/content/drive/MyDrive/Project1/datasets/<ten_bundle_da_verify>"
 ```
 
@@ -83,15 +81,14 @@ python backend/scripts/predict_classifier_lora.py --artifact-dir <run_moi>/class
 
 CLI mặc định yêu cầu CUDA; `--device cpu` chỉ phù hợp lượt kiểm tra nhỏ và sẽ chậm với PhoBERT thật. `--no-fp16` tắt mixed precision. `--local-files-only` ngăn tải trọng số khi đã chuẩn bị cache. Nếu dùng `--cache-dir` khi train, truyền cùng cache khi dự đoán offline.
 
-Để dự đoán trên máy khác, mang cả thư mục adapter và cache trọng số nền `model_cache/phobert-lora` hoặc cho phép tải lại đúng revision đã ghi. Notebook chạy thử một câu sau train bằng CLI dự đoán. **Adapter này chưa được nối vào API/Flutter đang dùng LightGBM**; không thay thế các tệp `.pkl` bằng adapter. Cờ `CLOUD_FALLBACK` trong kết quả chỉ là tín hiệu định tuyến, CLI không gọi Gemini.
+Để dự đoán trên máy khác, mang cả thư mục adapter và cache trọng số nền `model_cache/phobert-lora` hoặc cho phép tải lại đúng revision đã ghi. Notebook chạy thử một câu sau train bằng CLI dự đoán. API và Streamlit nạp cùng adapter LoRA. Xem [hướng dẫn cài Model 1](../backend/app/infrastructure/ai/classifier/README.md). Cờ `CLOUD_FALLBACK` trong kết quả chỉ là tín hiệu định tuyến, CLI không gọi Gemini.
 
 ## Phạm vi và lưu kết quả
 
-- Baseline classifier là `vinai/phobert-base` trích CLS trên CPU + LightGBM, khớp mã inference hiện tại. Chọn GPU không tự làm baseline chạy GPU.
 - `RUN_LORA` huấn luyện PhoBERT-base-v2/LoRA và xuất adapter dùng với CLI riêng. `INSTALL_LORA` vẫn cho phép kiểm tra thư viện trước khi có dữ liệu. Tham khảo [PEFT](https://huggingface.co/docs/peft/en/quicktour).
 - Notebook cài riêng nhóm thư viện ML cần thiết trong runtime Colab, không cài toàn bộ backend API. Các bước ML chạy bằng tiến trình Python mới để tránh module cũ trong kernel sau khi pip cập nhật.
 - `environment.json`, `pip-freeze.txt`, `source-commit.txt`, log train và artifact được lưu vào thư mục run trên Drive. Khoảng phiên bản requirements hỗ trợ bootstrap; `pip-freeze.txt` ghi chính xác phiên bản thực tế để tái lập lần chạy đó. Chưa phải lockfile được kiểm chứng trên mọi image Colab.
-- Cache PhoBERT nằm ở `MyDrive/Project1/model_cache/phobert`; khi triển khai baseline cần mang cả cache và các artifact classifier như [README model](../backend/app/infrastructure/ai/classifier/README.md) mô tả.
+- Cache PhoBERT nền nằm ở `MyDrive/Project1/model_cache/phobert-lora`.
 - Ô cuối đóng gói riêng thư mục run thành ZIP và có tùy chọn tải về. Cache model lớn nằm ngoài ZIP. Runtime Colab có thể bị thu hồi; sau khi kết nối lại, chạy lại các ô setup. Chưa hỗ trợ resume một lượt train bị ngắt.
 
 Kiểm tra pipeline LoRA tại máy phát triển dùng RoBERTa rất nhỏ và PEFT thật, không tải PhoBERT: huấn luyện, chọn epoch bằng validation, lưu/nạp lại adapter và lớp phân loại, kiểm tra manifest bị sửa và thư mục output đã tồn tại. Việc này không đo chất lượng PhoBERT trên dữ liệu thực tế. Xác thực Drive, cài toàn bộ thư viện trên image Colab thực tế và FP16/GPU T4 cần được kiểm tra trong tài khoản Google của người chạy.

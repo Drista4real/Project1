@@ -142,15 +142,7 @@ def show_classification(result: dict[str, Any]) -> None:
     except HANDLED_ERRORS as exc:
         friendly_error("Hiển thị phân loại", exc)
         return
-    model_name = (
-        "PhoBERT + LoRA"
-        if settings.classifier_backend == "lora"
-        else "PhoBERT + LightGBM"
-    )
-    device = (
-        settings.classifier_device if settings.classifier_backend == "lora" else "cpu"
-    )
-    st.caption(f"{model_name} · {device}")
+    st.caption(f"PhoBERT + LoRA · {settings.classifier_device}")
     st.write("**Văn bản chuẩn hóa:**", result["text"])
     columns = st.columns(4)
     columns[0].metric("Số tiền", money(result["amount"]))

@@ -20,7 +20,6 @@ class Settings(BaseSettings):
     supabase_url: HttpUrl | None = None
     supabase_publishable_key: SecretStr | None = None
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
-    classifier_backend: Literal["lightgbm", "lora"] = "lightgbm"
     classifier_device: Literal["cpu", "cuda"] = "cpu"
     classifier_warmup: bool = True
     classifier_lora_merge: bool = False

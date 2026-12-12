@@ -34,12 +34,12 @@ Kiểm tra trước khi đẩy nhánh ngày 15/10: 48 kiểm thử dataset/class
 ## 3. Đưa pipeline huấn luyện lên Google Colab
 
 - [ ] **C01** Tạo notebook kiểm tra dữ liệu/split và notebook fine-tune PhoBERT-LoRA. Notebook gọi chung script của repository để tránh hai bản logic khác nhau.
-- [ ] **C02** Clone checkout đúng commit; thiết lập đường dẫn Linux/Colab thay cho đường dẫn máy Windows; cài bộ phiên bản tương thích được ghim cho PyTorch, Transformers, PEFT, Accelerate, LightGBM, underthesea và thư viện đánh giá.
+- [ ] **C02** Clone checkout đúng commit; thiết lập đường dẫn Linux/Colab thay cho đường dẫn máy Windows; cài bộ phiên bản tương thích được ghim cho PyTorch, Transformers, PEFT, Accelerate, underthesea và thư viện đánh giá.
 - [ ] **C03** Nhận dữ liệu qua upload, Drive hoặc kho riêng; kiểm tra hash/schema/split trước khi train. Quản lý token bằng secrets, không lưu token hoặc dữ liệu nhạy cảm trong notebook/output chia sẻ.
 - [ ] **C04** Kiểm tra GPU/VRAM và dtype được hỗ trợ; cấu hình batch size, gradient accumulation, mixed precision và gradient checkpointing khi cần. Có lượt chạy nhỏ để xác nhận pipeline trước khi train đầy đủ.
 - [ ] **C05** Lưu checkpoint định kỳ ra nơi bền vững; hỗ trợ resume gồm optimizer, scheduler, bước train và trạng thái RNG khi khả thi. Thử thực sự việc ngắt rồi tiếp tục; không chỉ lưu adapter cuối.
 - [ ] **C06** Tạo thư mục riêng cho từng run, không ghi đè checkpoint tốt hiện tại. Lưu config, seed, code commit, base revision, dataset hash/split IDs, log loss/metrics, thời gian, phần cứng và versions.
-- [ ] **C07** Export gói inference đầy đủ: base model/revision, tokenizer, adapter, classification head hoặc LightGBM tương ứng, label map, tiền xử lý, calibration/ngưỡng và checksum; có hướng dẫn tải về.
+- [ ] **C07** Export gói inference đầy đủ: base model/revision, tokenizer, adapter, classification head, label map, tiền xử lý, calibration/ngưỡng và checksum; có hướng dẫn tải về.
 - [ ] **C08** Nạp lại artifact trong runtime sạch và server CPU; so kết quả Colab với môi trường triển khai trong sai số cho phép.
 
 Colab dùng để train/đánh giá, không làm backend phục vụ app. GPU, thời gian phiên và tài nguyên không được đảm bảo cố định, nên checkpoint/resume là yêu cầu của pipeline. [Nguồn: Google Colab FAQ](https://research.google.com/colaboratory/faq.html).
@@ -48,13 +48,13 @@ Colab dùng để train/đánh giá, không làm backend phục vụ app. GPU, t
 
 ## 4. Fine-tune PhoBERT bằng LoRA và chọn classifier
 
-- [ ] **L01** Giữ baseline PhoBERT đóng băng + LightGBM hiện tại để so sánh; đánh giá lại trên split mới. Không lấy F1 95,33% trên test giả lập cũ làm chất lượng đã được xác nhận trên dữ liệu thật.
+- [ ] **L01** Đánh giá PhoBERT-LoRA trên split mới. Ghi rõ nguồn dữ liệu thật và giả lập.
 - [ ] **L02** Xây dựng PhoBERT cho sequence classification với LoRA: base weights đóng băng, train adapter và classification head; kiểm tra tên module thực tế trước khi chọn các attention projection như `query`/`value`.
 - [ ] **L03** Cấu hình đúng loại tác vụ, `num_labels`, `id2label`/`label2id`; đảm bảo head được train và lưu/nạp cùng adapter. In số tham số được train, kiểm tra gradient và xác nhận trọng số thực sự thay đổi.
 - [ ] **L04** Dùng cùng tiền xử lý/tách từ/tokenizer/max_length giữa train và inference. Nếu đổi từ underthesea sang bộ tách từ khác, coi đó là một thí nghiệm/version mới và đánh giá lại.
 - [ ] **L05** Tìm cấu hình trong ngân sách: rank, alpha, dropout, learning rate, batch size, số epoch, weight decay và xử lý mất cân bằng lớp. Early stopping/chọn checkpoint bằng validation macro F1; chạy nhiều seed nếu đủ tài nguyên.
-- [ ] **L06** So sánh trên cùng split: A — PhoBERT đóng băng + LightGBM; B — PhoBERT-LoRA + classification head; C — embedding PhoBERT sau LoRA + LightGBM train mới nếu tiếp tục kiến trúc hybrid. C là thí nghiệm, không mặc định tốt hơn B.
-- [ ] **L07** Nếu dùng C, trích lại toàn bộ embedding và train lại LightGBM với đúng encoder/adapter đã chọn. Không ghép LightGBM cũ với embedding PhoBERT vừa fine-tune.
+- [ ] **L06** So sánh các phiên bản adapter LoRA trên cùng split và báo cáo Macro F1 theo từng lần chạy.
+- [ ] **L07** Kiểm tra phiên bản mô hình nền, tokenizer và cấu hình tiền xử lý trước khi nạp adapter.
 - [ ] **L08** Báo cáo accuracy, macro/per-class F1, confusion matrix, chất lượng câu nhiễu/ngoài miền và lỗi điển hình. Tách đánh giá toàn tập khỏi độ đúng trên phần giao dịch được chấp nhận xử lý local.
 - [ ] **L09** Hiệu chuẩn confidence trên validation hoặc tập calibration riêng; kiểm tra trade-off giữa độ đúng và tỷ lệ local tại ngưỡng 0,8. Nếu đổi ngưỡng phải version hóa và cập nhật đặc tả; không tự coi softmax hoặc số LLM tự trả là xác suất đúng.
 - [ ] **L10** Chọn model phục vụ theo chất lượng, độ trễ, RAM, dung lượng và chi phí fallback. Lưu model card/manifest; kiểm tra save/load không mất head hoặc sai thứ tự nhãn.
