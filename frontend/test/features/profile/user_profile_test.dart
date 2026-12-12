@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:project_one/features/finance/domain/repositories/management_repository.dart';
 import 'package:project_one/features/profile/user_profile_notifier.dart';
 import 'package:project_one/features/profile/screens/edit_profile_screen.dart';
-import 'package:project_one/features/profile/widgets/edit_profile_sheet.dart';
 import 'package:project_one/shared/widgets/user_avatar.dart';
 
 class _FakeManagementRepository implements ManagementRepository {
@@ -66,31 +65,9 @@ void main() {
       expect(notifier.displayName, 'Minh Anh');
       expect(avatarInitials(notifier.displayName), 'MA');
     });
-
-    test('updates profile and notifies listeners', () async {
-      final repo = _FakeManagementRepository();
-      final notifier = UserProfileNotifier(repo);
-      await notifier.syncForUser('user-1');
-
-      var notified = 0;
-      notifier.addListener(() => notified++);
-
-      await notifier.updateProfile(
-        fullName: 'Đạt Nguyễn',
-        avatarUrl: 'preset:leaf',
-      );
-
-      expect(repo.lastSavedPatch, {
-        'full_name': 'Đạt Nguyễn',
-        'avatar_url': 'preset:leaf',
-      });
-      expect(notifier.displayName, 'Đạt Nguyễn');
-      expect(notifier.avatarUrl, 'preset:leaf');
-      expect(notified, 1);
-    });
   });
 
-  group('UserAvatar & EditProfileSheet', () {
+  group('UserAvatar & EditProfileScreen', () {
     testWidgets('renders initials fallback and preset icon', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
@@ -109,45 +86,6 @@ void main() {
       expect(find.byIcon(Icons.eco_rounded), findsOneWidget);
     });
 
-    testWidgets('edits display name and selects preset avatar', (tester) async {
-      final repo = _FakeManagementRepository();
-      final notifier = UserProfileNotifier(repo);
-      await notifier.syncForUser('user-1');
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => ElevatedButton(
-                onPressed: () =>
-                    showEditProfileSheet(context, notifier: notifier),
-                child: const Text('Mở'),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('Mở'));
-      await tester.pumpAndSettle();
-
-      await tester.enterText(
-        find.byKey(const ValueKey('profile-name-field')),
-        'Lan Phương',
-      );
-      await tester.tap(find.text('Ví tiền'));
-      await tester.pump();
-
-      final saveButton = find.byKey(const ValueKey('profile-save-button'));
-      await tester.ensureVisible(saveButton);
-      await tester.pumpAndSettle();
-      await tester.tap(saveButton);
-      await tester.pumpAndSettle();
-
-      expect(notifier.displayName, 'Lan Phương');
-      expect(notifier.avatarUrl, 'preset:wallet');
-    });
-
     testWidgets('EditProfileScreen saves name, preset avatar, payroll and savings', (
       tester,
     ) async {
@@ -161,6 +99,8 @@ void main() {
           'currency': 'VND',
         };
       final notifier = UserProfileNotifier(repo);
+      var notifications = 0;
+      notifier.addListener(() => notifications++);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -174,7 +114,7 @@ void main() {
 
       final nameField = find.byKey(const ValueKey('profile-name-field'));
       await tester.ensureVisible(nameField);
-      await tester.enterText(nameField, 'Đạt Đào');
+      await tester.enterText(nameField, '  Đạt Đào  ');
 
       final leafChip = find.text('Lá xanh');
       await tester.ensureVisible(leafChip);
@@ -201,6 +141,8 @@ void main() {
       });
       expect(notifier.displayName, 'Đạt Đào');
       expect(notifier.avatarUrl, 'preset:leaf');
+      expect(notifier.profile?.email, 'dat@example.com');
+      expect(notifications, 1);
     });
   });
 }

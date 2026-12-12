@@ -37,18 +37,6 @@ class UserProfile {
     }
     return 'Người dùng Kakeibo';
   }
-
-  UserProfile copyWith({
-    String? fullName,
-    bool clearFullName = false,
-    String? email,
-    String? avatarUrl,
-    bool clearAvatarUrl = false,
-  }) => UserProfile(
-    fullName: clearFullName ? null : (fullName ?? this.fullName),
-    email: email ?? this.email,
-    avatarUrl: clearAvatarUrl ? null : (avatarUrl ?? this.avatarUrl),
-  );
 }
 
 /// Shared profile state so avatar and display name stay in sync app-wide.
@@ -125,32 +113,5 @@ class UserProfileNotifier extends ChangeNotifier {
         notifyListeners();
       }
     }
-  }
-
-  /// Persist updated `full_name` and `avatar_url` to backend and notify listeners.
-  Future<void> updateProfile({
-    required String? fullName,
-    required String? avatarUrl,
-  }) async {
-    final trimmedName = fullName?.trim();
-    final trimmedAvatar = avatarUrl?.trim();
-    final patch = <String, dynamic>{
-      'full_name': (trimmedName == null || trimmedName.isEmpty)
-          ? null
-          : trimmedName,
-      'avatar_url': (trimmedAvatar == null || trimmedAvatar.isEmpty)
-          ? null
-          : trimmedAvatar,
-    };
-    await repository.save('profile', patch, key: 'me');
-    _profile = (_profile ?? const UserProfile()).copyWith(
-      fullName: patch['full_name'] as String?,
-      clearFullName: patch['full_name'] == null,
-      avatarUrl: patch['avatar_url'] as String?,
-      clearAvatarUrl: patch['avatar_url'] == null,
-    );
-    _loaded = true;
-    _error = null;
-    notifyListeners();
   }
 }

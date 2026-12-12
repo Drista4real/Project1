@@ -122,16 +122,6 @@ class BudgetSlots(BaseModel):
             raise ValueError("Group ratios must add up to 100")
         return self
 
-    @property
-    def missing(self) -> tuple[str, ...]:
-        """The required slots that are still missing."""
-        return tuple(name for name in REQUIRED_SLOTS if getattr(self, name) is None)
-
-    @property
-    def complete(self) -> bool:
-        """True when every required slot has a value."""
-        return not self.missing
-
     def merge(self, other: "BudgetSlots") -> "BudgetSlots":
         """Overlay the newly collected values on top of the stored ones.
 

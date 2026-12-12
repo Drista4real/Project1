@@ -233,36 +233,3 @@ String isoDate(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}-'
     '${date.month.toString().padLeft(2, '0')}-'
     '${date.day.toString().padLeft(2, '0')}';
-
-/// The deterministic verdict for a proposed purchase.
-class PurchaseImpact {
-  const PurchaseImpact({
-    required this.level,
-    required this.planId,
-    required this.dailyAllowanceNow,
-    required this.dailyAllowanceAfter,
-    required this.survivalFloor,
-    required this.remainingDays,
-    required this.reason,
-  });
-
-  final String level;
-  final int planId;
-  final num dailyAllowanceNow;
-  final num? dailyAllowanceAfter;
-  final num survivalFloor;
-  final int remainingDays;
-  final String reason;
-
-  bool get isWarning => level == 'WARNING_REBALANCE_NEEDED';
-
-  factory PurchaseImpact.fromJson(Map<String, dynamic> json) => PurchaseImpact(
-    level: json['level'] as String? ?? 'INSUFFICIENT_DATA',
-    planId: readInt(json['plan_id']) ?? 0,
-    dailyAllowanceNow: readDouble(json['daily_allowance_now']) ?? 0,
-    dailyAllowanceAfter: readDouble(json['daily_allowance_after']),
-    survivalFloor: readDouble(json['survival_floor']) ?? 0,
-    remainingDays: readInt(json['remaining_days']) ?? 0,
-    reason: json['reason'] as String? ?? '',
-  );
-}

@@ -6,7 +6,6 @@ import pytest
 
 from app.application.chat import (
     ChatService,
-    build_plan_input,
     looks_like_injection,
 )
 from app.application.chat_tools import (
@@ -312,24 +311,6 @@ def _questions_payload(arguments) -> list[dict]:
 
 class TestBudgetSlots:
     """The server-side slot store."""
-
-    def test_missing_slots_are_reported_in_order(self):
-        slots = BudgetSlots(total_income=Decimal("8000000"))
-        assert slots.missing == (
-            "duration_days",
-            "savings_target",
-            "fixed_expenses",
-        )
-
-    def test_complete_when_every_required_slot_is_set(self):
-        slots = BudgetSlots(
-            total_income=Decimal("8000000"),
-            duration_days=30,
-            savings_target=Decimal("0"),
-            fixed_expenses=Decimal("3000000"),
-        )
-        assert slots.complete
-        assert slots.missing == ()
 
     def test_merge_never_erases_a_collected_value(self):
         stored = BudgetSlots(total_income=Decimal("8000000"))
@@ -1655,25 +1636,6 @@ class TestQuestionBatchRobustness:
         from app.api.v1.chat_tools import _ASK_DESCRIPTION
 
         assert "tối đa 5 lựa chọn" in _ASK_DESCRIPTION
-
-
-class TestPlanInput:
-    """Turning collected slots into a validated plan input."""
-
-    def test_missing_slots_are_refused(self):
-        with pytest.raises(TransactionError):
-            build_plan_input(BudgetSlots(total_income=Decimal("8000000")))
-
-    def test_complete_slots_build_a_valid_input(self):
-        slots = BudgetSlots(
-            total_income=Decimal("8000000"),
-            duration_days=30,
-            savings_target=Decimal("2000000"),
-            fixed_expenses=Decimal("3000000"),
-        )
-        plan_input = build_plan_input(slots)
-        assert plan_input.duration_days == 30
-        assert plan_input.total_income == Decimal("8000000")
 
 
 class TestFakePlacesSearch:

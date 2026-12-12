@@ -18,7 +18,6 @@ from decimal import Decimal, InvalidOperation
 
 from app.application.budget_plan import PURCHASE_NEEDS_A_PLAN_MESSAGE
 from app.application.chat_tools import ToolRegistry
-from app.domain.budget_plan import BudgetPlanCreateInput, GroupRatios
 from app.domain.chat import (
     CHOICE_TOOLS,
     CONFIRM_TOOLS,
@@ -43,7 +42,6 @@ from app.domain.chat import (
     same_goal_name,
     wallet_answer,
 )
-from app.domain.transactions import TransactionError
 
 logger = logging.getLogger(__name__)
 
@@ -876,25 +874,3 @@ class ChatService:
         except (InvalidOperation, TypeError, ValueError):
             logger.warning("Tool result did not carry usable plan inputs")
             return BudgetSlots()
-
-
-def build_plan_input(slots: BudgetSlots) -> BudgetPlanCreateInput:
-    """Turn the collected slots into a validated plan input.
-
-    The engine still validates the arithmetic; this only refuses to build an
-    input from slots that were never collected.
-    """
-    if not slots.complete:
-        missing = ", ".join(slots.missing)
-        raise TransactionError(422, f"Thiếu thông tin: {missing}")
-    ratios = None
-    if slots.group_ratios:
-        ratios = GroupRatios(**slots.group_ratios)
-    return BudgetPlanCreateInput(
-        total_income=slots.total_income or Decimal("0"),
-        duration_days=slots.duration_days or 0,
-        savings_target=slots.savings_target or Decimal("0"),
-        fixed_expenses=slots.fixed_expenses or Decimal("0"),
-        survival_floor_override=slots.survival_floor_override,
-        group_ratios=ratios or GroupRatios(),
-    )

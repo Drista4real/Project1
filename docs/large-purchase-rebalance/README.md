@@ -62,7 +62,7 @@ Ký hiệu:
 - `D_capacity = A / n`: khả năng chi bình quân/ngày sau mua, trước khi làm tròn để hiển thị.
 - `D_allocated`: tổng hạn mức/ngày thực sự phân cho các nhóm sau tái cân bằng.
 
-Mô phỏng và preview phải dùng **cùng định nghĩa `E`**. Preview đọc snapshot mới nhất; bước xác nhận kiểm tra lại đúng snapshot của preview đó. Hiện mô phỏng trừ giao dịch thật, còn `BudgetPlanService.propose()` lấy `B_spendable × n / duration_days`; hai số chỉ bằng nhau khi chi tiêu trước đó đúng tiến độ. Cần sửa adapter đề xuất trước khi đưa preview cho người dùng.
+Mô phỏng và đề xuất dùng cùng định nghĩa `E` từ các khoản chi thực tế trong kỳ. `BudgetPlanService.create_proposal()` đọc số dư và phiên bản dữ liệu để tạo đề xuất. Bước xác nhận kiểm tra lại phiên bản này trước khi ghi.
 
 **Quyết định dữ liệu của bản nháp:** cần thêm cột nullable `transactions.fixed_expense_plan_id → budget_plans(id)` để người dùng đánh dấu rõ khoản chi phí cố định đã khấu trừ khi lập kế hoạch, lúc ghi hoặc sửa giao dịch. Danh mục hoặc mục định kỳ trùng khớp chỉ gợi ý trước, không tự đánh dấu. Gọi `M` là tổng `expense` đã đánh dấu cho kế hoạch trong khoảng thời gian trên: `E = tổng expense − min(M, fixed_expenses)`. Nếu `M` vượt `fixed_expenses`, phần vượt vẫn thuộc `E`. `income` và `transfer` không thuộc `E`; không lọc theo `is_verified` vì cột đó xác nhận nhãn phân loại, không xác nhận giao dịch có thật.
 

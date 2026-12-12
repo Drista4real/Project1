@@ -18,7 +18,6 @@ void main() {
       expect(slots.durationDays, 7);
       expect(slots.savingsTarget, 1000000);
       expect(slots.fixedExpenses, 1400000);
-      expect(slots.isComplete, isTrue);
     });
 
     test('reads the amounts the backend sent as numbers', () {
@@ -38,7 +37,6 @@ void main() {
 
       expect(slots.totalIncome, isNull);
       expect(slots.durationDays, isNull);
-      expect(slots.isComplete, isFalse);
     });
   });
 
@@ -155,26 +153,6 @@ void main() {
       expect(plan.durationDays, 7);
       expect(plan.spendableBudget, 5600000);
       expect(plan.groups.single.dailyAmount, 480000);
-    });
-  });
-
-  group('PurchaseImpact', () {
-    test('reads a verdict whose amounts are strings', () {
-      final impact = PurchaseImpact.fromJson(const {
-        'level': 'WARNING_REBALANCE_NEEDED',
-        'plan_id': 1,
-        'daily_allowance_now': '800000.00',
-        'daily_allowance_after': '700000.00',
-        'survival_floor': '200000.00',
-        'remaining_days': 3,
-        'reason': 'Vượt hạn mức ngày.',
-      });
-
-      expect(impact.planId, 1);
-      expect(impact.dailyAllowanceNow, 800000);
-      expect(impact.dailyAllowanceAfter, 700000);
-      expect(impact.remainingDays, 3);
-      expect(impact.isWarning, isTrue);
     });
   });
 }

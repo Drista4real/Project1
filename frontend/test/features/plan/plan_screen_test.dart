@@ -25,9 +25,6 @@ class FakeBudgetPlanRepository implements BudgetPlanRepository {
     return value == null ? const [] : [value];
   }
 
-  @override
-  Future<BudgetPlan> plan(int planId) async => activePlan!;
-
   /// 23 days of 178.261 ₫: 152k spent on day 1, 210k (over) on day 2 and 45k
   /// so far today, day 3.
   @override
@@ -51,23 +48,6 @@ class FakeBudgetPlanRepository implements BudgetPlanRepository {
       ),
     ],
   ];
-
-  @override
-  Future<PurchaseImpact> purchaseImpact({
-    required int planId,
-    required int currentDay,
-    required num amount,
-    String groupKey = 'lifestyle',
-    String? category,
-  }) async => PurchaseImpact(
-    level: 'SAFE',
-    planId: planId,
-    dailyAllowanceNow: 100000,
-    dailyAllowanceAfter: 95000,
-    survivalFloor: 50000,
-    remainingDays: 28,
-    reason: 'Vẫn trong hạn mức.',
-  );
 
   @override
   Future<PlanPreview> preview(PlanDraft draft) async =>
@@ -232,7 +212,7 @@ void main() {
       expect(second.dayIndex, 2);
       expect(second.limit, 178261);
       expect(second.spent, 210000);
-      expect(second.overLimit, isTrue);
+      expect(second.spent, greaterThan(second.limit));
     });
 
     test('falls back to the start date when a row has no date', () {
@@ -280,20 +260,8 @@ class _FailingRepository implements BudgetPlanRepository {
   }
 
   @override
-  Future<BudgetPlan> plan(int planId) async => throw UnimplementedError();
-
-  @override
   Future<List<DailyAllocation>> allocations(int planId) async =>
       throw UnimplementedError();
-
-  @override
-  Future<PurchaseImpact> purchaseImpact({
-    required int planId,
-    required int currentDay,
-    required num amount,
-    String groupKey = 'lifestyle',
-    String? category,
-  }) async => throw UnimplementedError();
 
   @override
   Future<PlanPreview> preview(PlanDraft draft) async =>

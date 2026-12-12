@@ -63,7 +63,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Trang chủ'), findsWidgets);
+      expect(find.widgetWithText(AppBar, 'Sổ thu chi'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(ListView),
+          matching: find.text('Trang chủ'),
+        ),
+        findsNothing,
+      );
       expect(find.text('CÒN DƯ KHẢ DỤNG'), findsOneWidget);
       expect(find.textContaining('18.450.000₫'), findsOneWidget);
       expect(find.text('Lịch'), findsOneWidget);

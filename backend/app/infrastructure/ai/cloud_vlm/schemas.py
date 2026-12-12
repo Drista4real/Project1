@@ -2,7 +2,7 @@
 
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -55,22 +55,3 @@ class ReceiptExtractionResult(BaseModel):
             confidence_score=self.confidence_score,
             is_arithmetic_valid=self.is_arithmetic_valid,
         )
-
-
-class ReceiptSchema(BaseModel):
-    """Keep the original minimal schema usable by existing local-VLM consumers."""
-
-    model_config = ConfigDict(extra="forbid")
-    merchant: str | None
-    total: Decimal = Field(ge=0)
-    currency: str = Field(default="VND", min_length=3, max_length=3)
-    issued_on: date | None = None
-
-    def to_domain(self) -> ReceiptData:
-        """Map the legacy receipt schema to the domain value object."""
-        return ReceiptData(**self.model_dump())
-
-
-def receipt_json_schema() -> dict[str, Any]:
-    """Return the full receipt schema for structured-output capable backends."""
-    return ReceiptExtractionResult.model_json_schema()

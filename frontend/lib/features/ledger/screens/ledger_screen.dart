@@ -130,7 +130,7 @@ class _LedgerScreenState extends State<LedgerScreen> {
                   ),
                 ),
                 Text(
-                  'Trang Chủ',
+                  'Sổ thu chi',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

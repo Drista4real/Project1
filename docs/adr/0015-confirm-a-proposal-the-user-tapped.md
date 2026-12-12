@@ -111,7 +111,7 @@ proven on the figures of the README example and the envelope case of the
 SQL test, not on random inputs; a rounding difference would refuse a
 valid proposal with `PT409`, never apply a wrong one. A group without an
 allocation row on that day, such as `other`, gets no `actual_spent`, as
-before. `BudgetPlanService.propose()` has no production caller any more.
+before. `BudgetPlanService.create_proposal()` now handles purchase reviews.
 Wallet chips stored with old confirm turns are no longer restored with the
 conversation. A chip the client marked answered stays disabled after a
 failed send; re-enabling it is client work. The lock order is argued, not

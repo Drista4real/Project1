@@ -24,23 +24,6 @@ class BudgetSlots {
     savingsTarget: readDouble(json['savings_target']),
     fixedExpenses: readDouble(json['fixed_expenses']),
   );
-
-  Map<String, dynamic> toJson() => {
-    if (totalIncome != null) 'total_income': totalIncome,
-    if (durationDays != null) 'duration_days': durationDays,
-    if (savingsTarget != null) 'savings_target': savingsTarget,
-    if (fixedExpenses != null) 'fixed_expenses': fixedExpenses,
-  };
-
-  /// The slots the assistant still needs before it can build a plan.
-  List<String> get missing => [
-    if (totalIncome == null) 'total_income',
-    if (durationDays == null) 'duration_days',
-    if (savingsTarget == null) 'savings_target',
-    if (fixedExpenses == null) 'fixed_expenses',
-  ];
-
-  bool get isComplete => missing.isEmpty;
 }
 
 /// One choice offered with a question.
