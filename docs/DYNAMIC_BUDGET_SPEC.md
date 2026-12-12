@@ -358,8 +358,9 @@ Backend:
        │
        ▼
 Tool: simulate_purchase_impact(
-        plan_id=42, current_day=3, amount=800_000,
-        group="lifestyle", category="Giày dép")
+        item_name="Giày", price=800_000,
+        group_key="lifestyle", category="Giày dép")
+  (không có plan_id hay ngày k: máy chủ tự chọn kế hoạch hiện hành và ngày k)
        │
        ├─ Gọi Model 2 (FixedIncome/FlexibleIncome) → số dư còn lại thật
        ├─ R_after = số_dư_còn_lại − purchase_amount
@@ -759,9 +760,10 @@ Cần thêm cột `tool_name`, `tool_args` (jsonb), `tool_result` (jsonb) để 
 | Tool | Input (Pydantic) | Output | Ghi DB |
 |---|---|---|---|
 | `create_budget_plan` | `total_income ≥ 0`, `duration_days ∈ [1,365]`, `savings_target ≥ 0`, `fixed_expenses ≥ 0`, `group_ratios` tổng = 100, `idempotency_key` (tuỳ chọn) | `plan_id`, `daily_allowance`, `survival_floor`, `groups`, `plan_version` | INSERT plan + allocations |
-| `simulate_purchase_impact` | `plan_id`, `current_day ∈ [1,N]`, `amount > 0`, `group`, `category` | `level`, `daily_allowance_now`, `daily_allowance_after`, `survival_floor` | **Không** (read-only) |
+| `simulate_purchase_impact` | `item_name`, `price > 0`, `group_key`, `category`. Không có `plan_id` hay `current_day`: máy chủ chọn kế hoạch hiện hành theo ngày Việt Nam của lượt và tự tính ngày của kế hoạch; model có gửi thì bị bỏ qua. Chưa có kế hoạch hiện hành thì trả 409 kèm lời nhắn lập kế hoạch | `level`, `plan_id` (kế hoạch máy chủ đã chọn), `daily_allowance_now`, `daily_allowance_after`, `survival_floor` | Không ghi dữ liệu tài chính. Bước chọn kế hoạch hiện hành có thể đánh dấu `EXPIRED` các kế hoạch đã quá hạn (`list_plans` gọi `expire_overdue_budget_plans`) |
+| `propose_rebalance` | `item_name`, `price > 0`, `group_key`, `account_id`, `category_id`. Kế hoạch và ngày do máy chủ chọn như `simulate_purchase_impact` | `plan_id`, `plan_version`, trước/sau, `proposal_id`, chip áp dụng | Chỉ một bản đề xuất (không ghi giao dịch hay hạn mức); bước chọn kế hoạch có thể đánh dấu `EXPIRED` như `simulate_purchase_impact` |
 | `search_nearby_similar_places` | `query`, `lat`, `lng`, `radius_m`, `max_price_level`, `min_rating` | danh sách place | **Không** |
-| `confirm_and_rebalance_budget` | `plan_id`, `expected_version`, `allocations`, `idempotency_key` | `plan_version` mới, before/after, `transaction_id` | UPDATE + INSERT (1 RPC) |
+| `confirm_and_rebalance_budget` | `proposal_id` và `option_id` (`APPLY` hoặc `APPLY_BELOW_FLOOR`) chép từ chip người dùng vừa bấm. `confirmation_message_id` và `idempotency_key` do máy chủ điền (tin nhắn của lượt và khóa suy ra từ đề xuất), model không đặt; không nhận `plan_id`, số tiền hay hạn mức | `plan_id`, `plan_version` mới, before/after, `transaction_id` | UPDATE + INSERT (1 RPC `confirm_budget_plan_proposal`) |
 | `ask_user_question` | `questions[]` (1–5 câu), mỗi câu: `question` (≤500 ký tự), `options[]` (2–5 lựa chọn), `multi_select`; mỗi lựa chọn: `label`, `ratio` + `base_amount`, `exclusive` | `questions[]` kèm `amount` đã tính và `answer` | **Không** (chỉ mang lựa chọn về client) |
 | `sum_amounts` | `amounts[]` (1–20 số ≥ 0) | `total` | **Không** (chỉ cộng) |
 

@@ -7,9 +7,14 @@ into a service call and render the result as plain JSON (ADR 0009).
 
 import logging
 from collections.abc import Sequence
+from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
+from app.application.budget_plan import (
+    PURCHASE_NEEDS_A_PLAN_MESSAGE,
+    find_current_plan,
+)
 from app.application.chat import ChatService
 from app.application.chat_tools import (
     AskUserQuestionArgs,
@@ -32,6 +37,7 @@ from app.domain.budget_plan import (
     GroupRatios,
     current_moment,
     local_date,
+    plan_day,
 )
 from app.domain.chat import (
     GOAL_NEW,
@@ -209,29 +215,37 @@ def _simulate_purchase_impact_handler(client, user_id: str):
 
         # One moment for the plan, its allocation and E.
         moment = current_moment()
+        today = local_date(moment)
         repository = SupabaseBudgetPlanRepository(client, user_id, clock=lambda: moment)
+        plan = _current_plan(repository, today)
         service = PurchaseImpactService(
             repository,
             balance_source=SupabasePlanBalanceSource(
                 client, user_id, clock=lambda: moment
             ),
-            today=lambda: local_date(moment),
+            today=lambda: today,
         )
-        result = service.simulate(
-            _impact_request(arguments)
-        )
+        result = service.simulate(_impact_request(arguments, plan, today))
         return result.model_dump(mode="json")
 
     return handler
 
 
-def _impact_request(arguments: SimulatePurchaseImpactArgs):
-    """Build the impact request from validated arguments."""
+def _current_plan(repository, today: date):
+    """The owner's current plan, chosen by the server: the model cannot know it."""
+    plan = find_current_plan(repository, today)
+    if plan is None:
+        raise TransactionError(409, PURCHASE_NEEDS_A_PLAN_MESSAGE)
+    return plan
+
+
+def _impact_request(arguments: SimulatePurchaseImpactArgs, plan, today: date):
+    """Build the impact request for the current plan on ``today``."""
     from app.domain.budget_plan import PurchaseImpactRequest
 
     return PurchaseImpactRequest(
-        plan_id=arguments.plan_id,
-        current_day=arguments.current_day,
+        plan_id=plan.id,
+        current_day=plan_day(plan, today),
         amount=arguments.price,
         group_key=arguments.group_key,
         category=arguments.category or arguments.item_name,
@@ -263,16 +277,18 @@ def _propose_rebalance_handler(client, user_id: str):
         revision = SupabaseBudgetPlanRepository(client, user_id).finance_revision()
         # One moment for the plan, its allocation, E and the proposal's day.
         moment = current_moment()
+        today = local_date(moment)
         repository = SupabaseBudgetPlanRepository(client, user_id, clock=lambda: moment)
+        plan = _current_plan(repository, today)
         service = BudgetPlanService(
             repository,
             balance_source=SupabasePlanBalanceSource(
                 client, user_id, clock=lambda: moment
             ),
-            today=lambda: local_date(moment),
+            today=lambda: today,
         )
         review, stored = service.create_proposal(
-            arguments.plan_id,
+            plan.id,
             arguments.price,
             source_revision=revision,
             group_key=arguments.group_key,

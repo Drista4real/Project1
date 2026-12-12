@@ -59,6 +59,11 @@ DEFAULT_SETUP_DAYS = 30
 #: Why a plan cannot be simulated or rebalanced when it is not current.
 NO_CURRENT_PLAN_MESSAGE = "Chưa có kế hoạch hiện hành."
 NOT_CURRENT_PLAN_MESSAGE = "Kế hoạch này không phải kế hoạch hiện hành."
+#: The chat's answer to a purchase when the owner has no current plan.
+PURCHASE_NEEDS_A_PLAN_MESSAGE = (
+    "Chưa có kế hoạch hiện hành. Hãy lập kế hoạch ở Thiết lập kế hoạch tháng "
+    "trên Trang chủ (hoặc nhờ mình lập ngay trong chat) rồi hỏi lại khoản mua này."
+)
 
 #: How many open plans are read per page while choosing the current plan.
 _OPEN_PLAN_PAGE = 100

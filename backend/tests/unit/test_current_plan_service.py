@@ -6,14 +6,20 @@ simulation and the chat rebalance refuse every plan but the current one.
 """
 
 import itertools
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from unittest.mock import Mock
+from uuid import UUID
 
 import pytest
 
 import app.api.v1.chat_tools as chat_tools
-from app.application.budget_plan import BudgetPlanService, PurchaseImpactService
+from app.application.budget_plan import (
+    NOT_CURRENT_PLAN_MESSAGE,
+    PURCHASE_NEEDS_A_PLAN_MESSAGE,
+    BudgetPlanService,
+    PurchaseImpactService,
+)
 from app.domain.budget_plan import (
     LOCAL_TIMEZONE,
     OPEN_PLAN_STATUSES,
@@ -21,7 +27,9 @@ from app.domain.budget_plan import (
     EnvelopeCapacity,
     PlanGroup,
     PurchaseImpactRequest,
+    StoredProposal,
     is_plan_expired,
+    local_date,
     local_today,
 )
 from app.domain.chat import ToolCall
@@ -544,7 +552,7 @@ class TestOneMomentPerRequest:
         [
             (
                 "simulate_purchase_impact",
-                {"plan_id": 3, "current_day": 3, "item_name": "Tai", "price": "1"},
+                {"item_name": "Tai", "price": "1"},
             ),
         ],
     )
@@ -598,11 +606,19 @@ def registry(monkeypatch):
 
 
 class TestChatToolsUseTheCurrentPlan:
-    """A plan id from the language model is checked against the current plan."""
+    """The server, never the language model, picks the plan of a purchase."""
 
     @pytest.mark.asyncio
-    async def test_the_simulation_tool_refuses_another_plan(self, registry):
+    async def test_the_simulation_tool_ignores_another_plan_id(
+        self, registry, monkeypatch
+    ):
+        import app.infrastructure.repositories.plan_balance as plan_balance
+
         tools, _ = registry
+        balance = _Balance(Decimal("4000000"))
+        monkeypatch.setattr(
+            plan_balance, "SupabasePlanBalanceSource", lambda *a, **k: balance
+        )
 
         outcome = await tools.run(
             ToolCall(
@@ -616,8 +632,9 @@ class TestChatToolsUseTheCurrentPlan:
             )
         )
 
-        assert not outcome.ok
-        assert "hiện hành" in outcome.error
+        assert outcome.ok, outcome.error
+        assert outcome.data["plan_id"] == 3
+        assert balance.calls == [(3, 3)]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -640,12 +657,7 @@ class TestChatToolsUseTheCurrentPlan:
         outcome = await tools.run(
             ToolCall(
                 name="simulate_purchase_impact",
-                arguments={
-                    "plan_id": 3,
-                    "current_day": 3,
-                    "item_name": "Tai nghe",
-                    "price": price,
-                },
+                arguments={"item_name": "Tai nghe", "price": price},
             )
         )
 
@@ -655,3 +667,205 @@ class TestChatToolsUseTheCurrentPlan:
         assert trace["remaining_balance"] == "4000000"
         assert trace["remaining_days"] == 5
         assert trace["source_revision"] is None
+
+
+#: 03:00 UTC is 10:00 on 2026-11-05 in Vietnam: TODAY.
+_TEN_AM = datetime(2026, 11, 5, 3, 0, tzinfo=UTC)
+
+#: What the model names of a purchase; a proposal also names the wallet.
+_PURCHASE = {"item_name": "Tai nghe", "price": "100000"}
+_PURCHASE_TOOLS = {
+    "simulate_purchase_impact": _PURCHASE,
+    "propose_rebalance": {**_PURCHASE, "account_id": 7},
+}
+
+
+class _ToolRepository(_Repository):
+    """The owner store and the one row propose_rebalance writes.
+
+    Plans are listed in the order the test gives them, not sorted by id, so
+    a test can put a wrong plan first.
+    """
+
+    def __init__(self, plans: list[BudgetPlan], today: date) -> None:
+        super().__init__(plans, today)
+        self.order = [plan.id for plan in plans]
+        self.drafts: list = []
+
+    def list_plans(self, active_only, limit, offset) -> dict:
+        if active_only:
+            self.expire_overdue()
+        items = [
+            self.plans[plan_id]
+            for plan_id in self.order
+            if not active_only or self.plans[plan_id].status in OPEN_PLAN_STATUSES
+        ]
+        return {
+            "items": items[offset : offset + limit],
+            "total": len(items),
+            "limit": limit,
+            "offset": offset,
+        }
+
+    def create_proposal(self, draft) -> StoredProposal:
+        self.drafts.append(draft)
+        return StoredProposal(
+            id=UUID("00000000-0000-4000-8000-000000000003"),
+            status="ACTIVE",
+            expires_at=_TEN_AM + timedelta(minutes=10),
+        )
+
+
+def _purchase_tools(monkeypatch, plans: list[BudgetPlan], moment=_TEN_AM):
+    """The registry over the in-memory owner store, read at ``moment``."""
+    import app.infrastructure.repositories.plan_balance as plan_balance
+
+    repository = _ToolRepository(plans, local_date(moment))
+    balance = _Balance(Decimal("4000000"))
+    monkeypatch.setattr(
+        chat_tools, "SupabaseBudgetPlanRepository", lambda *a, **k: repository
+    )
+    monkeypatch.setattr(
+        plan_balance, "SupabasePlanBalanceSource", lambda *a, **k: balance
+    )
+    monkeypatch.setattr(chat_tools, "current_moment", lambda: moment, raising=False)
+    tools = chat_tools.build_tool_registry(client=None, user_id="u", places=Mock())
+    return tools, repository, balance
+
+
+def _purchase(tool: str, **said) -> ToolCall:
+    return ToolCall(name=tool, arguments={**_PURCHASE_TOOLS[tool], **said})
+
+
+@pytest.mark.parametrize("tool", list(_PURCHASE_TOOLS))
+class TestThePurchaseToolsChooseTheCurrentPlan:
+    """The model names the purchase; the server picks the plan and its day.
+
+    The model cannot know the plan id. It used to guess one, and the user read
+    "plan_id: Input should be greater than 0" or that the plan was not current.
+    """
+
+    @pytest.mark.asyncio
+    async def test_a_call_without_a_plan_uses_the_current_plan(self, monkeypatch, tool):
+        tools, repository, balance = _purchase_tools(monkeypatch, _owner_plans())
+
+        outcome = await tools.run(_purchase(tool))
+
+        assert outcome.ok, outcome.error
+        assert outcome.data["plan_id"] == 3
+        # Plan 3 started on 2026-11-03, so today is its day 3.
+        assert balance.calls == [(3, 3)]
+        if tool == "propose_rebalance":
+            assert [draft.plan_id for draft in repository.drafts] == [3]
+
+    @pytest.mark.asyncio
+    async def test_without_a_current_plan_the_server_says_so(self, monkeypatch, tool):
+        # One plan has expired and the other has not started.
+        plans = [
+            _plan(1, TODAY - timedelta(days=35)),
+            _plan(4, TODAY + timedelta(days=5)),
+        ]
+        tools, repository, balance = _purchase_tools(monkeypatch, plans)
+
+        outcome = await tools.run(_purchase(tool))
+
+        assert not outcome.ok
+        assert outcome.error == PURCHASE_NEEDS_A_PLAN_MESSAGE
+        assert balance.calls == []
+        assert repository.drafts == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("plans", "current"),
+        [
+            pytest.param(
+                [
+                    _plan(7, TODAY - timedelta(days=4)),
+                    _plan(3, TODAY - timedelta(days=2)),
+                ],
+                3,
+                id="latest-start",
+            ),
+            pytest.param(
+                [
+                    _plan(5, TODAY - timedelta(days=2)),
+                    _plan(6, TODAY - timedelta(days=2)),
+                ],
+                6,
+                id="same-start-larger-id",
+            ),
+            pytest.param(
+                [
+                    _plan(3, TODAY - timedelta(days=2)),
+                    _plan(9, TODAY + timedelta(days=1)),
+                ],
+                3,
+                id="future-start-ignored",
+            ),
+        ],
+    )
+    # Each case is listed both ways, so a wrong plan comes first in one of them.
+    @pytest.mark.parametrize("listing", ["as-given", "reversed"])
+    async def test_overlapping_plans_give_one_current_plan(
+        self, monkeypatch, tool, plans, current, listing
+    ):
+        listed = plans if listing == "as-given" else plans[::-1]
+        tools, _, balance = _purchase_tools(monkeypatch, listed)
+
+        outcome = await tools.run(_purchase(tool))
+
+        assert outcome.ok, outcome.error
+        assert outcome.data["plan_id"] == current
+        assert [plan_id for plan_id, _ in balance.calls] == [current]
+
+    @pytest.mark.asyncio
+    async def test_a_plan_and_day_from_the_model_change_nothing(
+        self, monkeypatch, tool
+    ):
+        tools, _, balance = _purchase_tools(monkeypatch, _owner_plans())
+
+        outcome = await tools.run(_purchase(tool, plan_id=2, current_day=1))
+
+        assert outcome.ok, outcome.error
+        assert outcome.data["plan_id"] == 3
+        assert balance.calls == [(3, 3)]
+        assert "plan_id" not in outcome.arguments
+        assert "current_day" not in outcome.arguments
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("moment", "chosen"),
+        [(_BEFORE_MIDNIGHT, True), (_AFTER_MIDNIGHT, False)],
+        ids=["last-day-is-today", "last-day-was-yesterday"],
+    )
+    async def test_a_plan_stays_current_through_its_last_day(
+        self, monkeypatch, tool, moment, chosen
+    ):
+        # Plan 3 lasts 7 days from 2026-10-30: its last day is 2026-11-05.
+        plans = [_plan(3, date(2026, 10, 30))]
+        tools, _, balance = _purchase_tools(monkeypatch, plans, moment)
+
+        outcome = await tools.run(_purchase(tool))
+
+        if chosen:
+            assert outcome.ok, outcome.error
+            assert balance.calls == [(3, 7)]
+        else:
+            assert outcome.error == PURCHASE_NEEDS_A_PLAN_MESSAGE
+            assert balance.calls == []
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("plan_id", "message"),
+        [(0, "Input should be greater than 0"), (1, NOT_CURRENT_PLAN_MESSAGE)],
+        ids=["zero", "not-current"],
+    )
+    async def test_the_two_errors_users_met_are_gone(
+        self, monkeypatch, tool, plan_id, message
+    ):
+        tools, _, _ = _purchase_tools(monkeypatch, _owner_plans())
+
+        outcome = await tools.run(_purchase(tool, plan_id=plan_id))
+
+        assert outcome.ok, outcome.error
+        assert message not in (outcome.error or "")

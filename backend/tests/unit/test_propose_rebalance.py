@@ -408,7 +408,6 @@ class TestTheRegisteredTool:
             ToolCall(
                 name="propose_rebalance",
                 arguments={
-                    "plan_id": 3,
                     "item_name": "Tai nghe",
                     "price": "100000",
                     "account_id": 7,
@@ -429,7 +428,6 @@ class TestTheRegisteredTool:
             ToolCall(
                 name="propose_rebalance",
                 arguments={
-                    "plan_id": 3,
                     "item_name": "Tai nghe",
                     "price": "100000",
                     "allocations": [{"group_key": "lifestyle", "daily_amount": "1"}],
@@ -531,7 +529,6 @@ async def _run_in(world: _World, monkeypatch):
         ToolCall(
             name="propose_rebalance",
             arguments={
-                "plan_id": 3,
                 "item_name": "Tai nghe",
                 "price": "100000",
                 "account_id": 7,
@@ -590,7 +587,7 @@ def _tools(monkeypatch, repository: _Repository):
 def _propose_call(**extra) -> ToolCall:
     return ToolCall(
         name="propose_rebalance",
-        arguments={"plan_id": 3, "item_name": "Tai nghe", "price": "100000", **extra},
+        arguments={"item_name": "Tai nghe", "price": "100000", **extra},
     )
 
 
