@@ -4,8 +4,8 @@ Google Places exposes a coarse price level and no price, so the tool returns
 places that are *similar* to what the user asked about, filtered by rating,
 price level and open state. It never claims to find somewhere cheaper.
 
-`FakePlacesSearch` is deterministic and needs no key, so the tool contract can
-be tested and the conversation still works without a Places provider.
+Without a Places key the tool reports that search is unavailable. Tests and
+demos can inject `FakePlacesSearch` explicitly.
 """
 
 import hashlib
@@ -31,7 +31,7 @@ _FAKE_NAMES: tuple[str, ...] = (
 
 
 class FakePlacesSearch:
-    """A deterministic place source used in tests and keyless deployments."""
+    """A deterministic place source for tests and demos."""
 
     @property
     def available(self) -> bool:
@@ -188,13 +188,9 @@ def _price_level(value: str | None) -> int | None:
     return mapping.get(value)
 
 
-def build_places_search(api_key: str | None = None):
-    """Return the real adapter when it is configured, the fake one otherwise."""
-    adapter = GooglePlacesSearch(api_key)
-    if adapter.available:
-        return adapter
-    logger.info("PLACES_API_KEY is not set; using the deterministic place source")
-    return FakePlacesSearch()
+def build_places_search(api_key: str | None = None) -> GooglePlacesSearch:
+    """Build the chat adapter, which reports unavailable without a key."""
+    return GooglePlacesSearch(api_key)
 
 
 class PlacesUnavailable(Exception):
