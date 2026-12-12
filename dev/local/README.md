@@ -13,14 +13,34 @@ vào local. Dùng email/mật khẩu trong [runtime/login.json](runtime/login.js
 lại app bằng cấu hình này; hot reload không thay được các `dart-define`.
 Dừng phiên `flutter run` cũ trước khi chạy script để giải phóng cổng 5173.
 
-Android emulator:
+## Android Emulator trên Windows
+
+Sau khi khởi động Docker Local, mở máy ảo nếu chưa chạy. Kiểm tra tên máy
+ảo bằng `flutter emulators` và ID thiết bị sau khi Android khởi động bằng
+`flutter devices`. Ví dụ trên máy có AVD `Kakeibo_API_35`:
 
 ```powershell
+flutter emulators --launch Kakeibo_API_35
+flutter devices
+.\dev\local\check-android.ps1 -Device emulator-5554
 .\dev\local\run-app.ps1 -Device emulator-5554
 ```
 
-Thay ID bằng ID máy ảo trong `flutter devices`. Cấu hình Android dùng `10.0.2.2`;
-không dành cho điện thoại thật qua LAN. Windows desktop dùng `-Device windows`.
+Thay `emulator-5554` bằng ID vừa tìm. Lệnh kiểm tra dùng ADB trên máy ảo
+để gọi FastAPI tại `10.0.2.2:18000/health` và Supabase Auth tại
+`10.0.2.2:18001/auth/v1/health`. Cả hai cần trả HTTP 200. Nếu đã chạy
+`start --ai`, thêm `-Ai` vào lệnh kiểm tra để xác nhận `/ready/ai` trả
+`ready`. Kiểm tra này không đăng nhập và không gọi AI cloud.
+
+Đăng nhập bằng tài khoản trong `dev/local/runtime/login.json`. Có thể đóng
+màn hình lập kế hoạch tháng mà không lưu. Mở **Sổ thu chi** và đối chiếu
+số dư với `python -X utf8 dev/local/demo.py verify`. Nếu API trả 401 khi
+chưa đăng nhập thì kết nối đã thông, nhưng yêu cầu cần phiên hợp lệ.
+Nếu app vẫn gọi cổng 8000, dừng app và chạy lại bằng `run-app.ps1` để
+nạp `flutter-android.json`. Giữ cổng Docker trên loopback.
+
+Địa chỉ `10.0.2.2` chỉ dùng cho máy ảo Android. Windows desktop dùng
+`-Device windows`.
 
 ## Dữ liệu ban đầu
 
