@@ -362,8 +362,6 @@ class TestToolRegistry:
             ToolCall(
                 name="simulate_purchase_impact",
                 arguments={
-                    "plan_id": 42,
-                    "current_day": 3,
                     "item_name": "Giay dep",
                     "price": "800000",
                 },
@@ -380,7 +378,7 @@ class TestToolRegistry:
         outcome = await registry.run(
             ToolCall(
                 name="simulate_purchase_impact",
-                arguments={"plan_id": 42, "current_day": 0, "price": "-1"},
+                arguments={"item_name": "Giay", "price": "-1"},
             )
         )
         assert not outcome.ok
@@ -452,7 +450,17 @@ class TestToolRegistry:
         cleaned = _clean_schema(SimulatePurchaseImpactArgs.model_json_schema())
         assert cleaned["type"] == "OBJECT"
         assert cleaned["properties"]["item_name"]["type"] == "STRING"
-        assert cleaned["properties"]["plan_id"]["type"] == "INTEGER"
+
+    @pytest.mark.parametrize("tool", ["simulate_purchase_impact", "propose_rebalance"])
+    def test_the_model_is_never_asked_for_the_plan_or_its_day(self, tool):
+        """The server picks the current plan and its day; the model cannot."""
+        declaration = next(
+            item for item in _registry([]).declarations() if item["name"] == tool
+        )
+
+        for field in ("plan_id", "current_day"):
+            assert field not in declaration["parameters"]["properties"]
+            assert field not in declaration["parameters"].get("required", [])
 
 
 class TestChatService:
@@ -706,7 +714,7 @@ class TestChatService:
                     (
                         ToolCall(
                             name="simulate_purchase_impact",
-                            arguments={"plan_id": 42},
+                            arguments={"item_name": "Giay"},
                         ),
                     ),
                 ),
@@ -937,8 +945,6 @@ class AnsweringModel(FakeModel):
 _IMPACT_CALL = ToolCall(
     name="simulate_purchase_impact",
     arguments={
-        "plan_id": 42,
-        "current_day": 3,
         "item_name": "Giay dep",
         "price": "800000",
     },
@@ -1588,7 +1594,7 @@ class TestServerWalletChips:
         [
             (
                 "propose_rebalance",
-                {"plan_id": 3, "item_name": "Tai nghe", "price": "100000"},
+                {"item_name": "Tai nghe", "price": "100000"},
             ),
         ],
     )
@@ -1653,8 +1659,6 @@ class TestServerWalletChips:
                         ToolCall(
                             name="simulate_purchase_impact",
                             arguments={
-                                "plan_id": 3,
-                                "current_day": 3,
                                 "item_name": "Tai nghe",
                                 "price": "100000",
                             },
@@ -1704,7 +1708,6 @@ async def _confirm_with(account_id: int, said: list[str], message: str):
         repository.append_message(1, "user", text)
         repository.append_message(1, "assistant", "Đã ghi nhận.")
     arguments = {
-        "plan_id": 3,
         "item_name": "Tai nghe",
         "price": "100000",
         "account_id": account_id,
@@ -1742,7 +1745,6 @@ class TestTheWalletIsTheUsersChoice:
                         ToolCall(
                             name="propose_rebalance",
                             arguments={
-                                "plan_id": 3,
                                 "item_name": "Tai nghe",
                                 "price": "100000",
                                 "account_id": 7,
@@ -1800,7 +1802,6 @@ async def _confirm_after(turns: list[tuple], account_id: int, message: str):
             tool_result=result,
         )
     arguments = {
-        "plan_id": 3,
         "item_name": "Tai nghe",
         "price": "100000",
         "account_id": account_id,

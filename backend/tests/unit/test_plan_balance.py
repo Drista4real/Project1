@@ -1267,12 +1267,9 @@ class TestOneEForSimulationAndProposal:
         tools = chat_tools.build_tool_registry(
             client=database.client(), user_id="owner", places=Mock()
         )
-        arguments = {"plan_id": 42, "item_name": "Tai nghe", "price": price}
+        arguments = {"item_name": "Tai nghe", "price": price}
         simulated = await tools.run(
-            ToolCall(
-                name="simulate_purchase_impact",
-                arguments={**arguments, "current_day": 5},
-            )
+            ToolCall(name="simulate_purchase_impact", arguments=arguments)
         )
         proposed = await tools.run(
             ToolCall(name="propose_rebalance", arguments={**arguments, "account_id": 7})
@@ -1322,29 +1319,27 @@ class TestOneEForSimulationAndProposal:
 class TestAMissingRevisionTableIsAReadable503:
     """A database still without 202611290001 has no finance_revisions.
 
-    Both chat tools read the revision first, so the user is told that the
-    feature is not ready rather than a raw error or a generic failure.
+    Both chat tools read the revision before any figure of the plan, so the
+    user is told that the feature is not ready rather than a raw error or a
+    generic failure. The current plan is chosen here without the database:
+    the choice has its own tests (test_current_plan_service).
     """
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ("tool", "arguments"),
-        [
-            (
-                "simulate_purchase_impact",
-                {"plan_id": 42, "current_day": 5, "item_name": "Tai", "price": "1"},
-            ),
-            ("propose_rebalance", {"plan_id": 42, "item_name": "Tai", "price": "1"}),
-        ],
-    )
-    async def test_both_tools_report_the_missing_table(self, tool, arguments):
+    @pytest.mark.parametrize("tool", ["simulate_purchase_impact", "propose_rebalance"])
+    async def test_both_tools_report_the_missing_table(self, monkeypatch, tool):
         from unittest.mock import Mock
 
-        from app.api.v1.chat_tools import build_tool_registry
+        import app.api.v1.chat_tools as chat_tools
         from app.domain.chat import ToolCall
         from app.infrastructure.repositories.budget_plans import (
             FINANCE_REVISION_UNAVAILABLE,
         )
+
+        monkeypatch.setattr(
+            chat_tools, "find_current_plan", lambda repository, today: _plan()
+        )
+        arguments = {"item_name": "Tai", "price": "1"}
 
         def handle(request: httpx.Request) -> httpx.Response:
             assert request.url.path.endswith("/finance_revisions"), request.url
@@ -1358,7 +1353,7 @@ class TestAMissingRevisionTableIsAReadable503:
                 },
             )
 
-        tools = build_tool_registry(
+        tools = chat_tools.build_tool_registry(
             client=_mock_client(handle), user_id="owner", places=Mock()
         )
 

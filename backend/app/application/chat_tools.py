@@ -81,28 +81,41 @@ class CreateBudgetPlanArgs(BaseModel):
     idempotency_key: str | None = Field(default=None, min_length=36, max_length=36)
 
 
-class SimulatePurchaseImpactArgs(BaseModel):
-    """Arguments for `simulate_purchase_impact`."""
+#: Chosen by the server from the current plan: the model cannot know them.
+_SERVER_CHOSEN = frozenset({"plan_id", "current_day"})
+
+
+class _PurchaseArgs(BaseModel):
+    """A purchase the model names; the server picks the plan and its day."""
 
     model_config = ConfigDict(extra="forbid")
 
-    plan_id: int = Field(gt=0)
-    current_day: int = Field(ge=1)
+    @model_validator(mode="before")
+    @classmethod
+    def ignore_server_chosen(cls, data: Any) -> Any:
+        """Drop a plan id or day the model still sends, so it changes nothing."""
+        if isinstance(data, dict):
+            return {
+                key: value for key, value in data.items() if key not in _SERVER_CHOSEN
+            }
+        return data
+
+
+class SimulatePurchaseImpactArgs(_PurchaseArgs):
+    """Arguments for `simulate_purchase_impact`."""
+
     item_name: str = Field(min_length=1, max_length=200)
     price: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
     group_key: GroupKey = "lifestyle"
     category: str | None = Field(default=None, max_length=120)
 
 
-class ProposeRebalanceArgs(BaseModel):
+class ProposeRebalanceArgs(_PurchaseArgs):
     """Arguments for `propose_rebalance`.
 
-    No day, allocation or figure besides the price: the server reads them.
+    No plan, day, allocation or figure besides the price: the server reads them.
     """
 
-    model_config = ConfigDict(extra="forbid")
-
-    plan_id: int = Field(gt=0)
     item_name: str = Field(min_length=1, max_length=200)
     price: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
     group_key: GroupKey = "lifestyle"
