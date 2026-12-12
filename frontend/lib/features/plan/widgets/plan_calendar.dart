@@ -19,8 +19,6 @@ class PlanDay {
   final num limit;
   final num spent;
   final List<DailyAllocation> groups;
-
-  bool get overLimit => spent > limit;
 }
 
 DateTime _dateOnly(DateTime value) =>

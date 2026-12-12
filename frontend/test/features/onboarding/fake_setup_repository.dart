@@ -105,17 +105,5 @@ class FakeSetupRepository implements BudgetPlanRepository {
       existingPlans;
 
   @override
-  Future<BudgetPlan> plan(int planId) async => throw UnimplementedError();
-
-  @override
   Future<List<DailyAllocation>> allocations(int planId) async => const [];
-
-  @override
-  Future<PurchaseImpact> purchaseImpact({
-    required int planId,
-    required int currentDay,
-    required num amount,
-    String groupKey = 'lifestyle',
-    String? category,
-  }) async => throw UnimplementedError();
 }

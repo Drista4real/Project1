@@ -49,9 +49,6 @@ class _FakeBudgetPlanRepository implements BudgetPlanRepository {
       activePlans;
 
   @override
-  Future<BudgetPlan> plan(int planId) async => activePlans.first;
-
-  @override
   Future<List<DailyAllocation>> allocations(int planId) async => const [];
 
   @override
@@ -62,15 +59,6 @@ class _FakeBudgetPlanRepository implements BudgetPlanRepository {
 
   @override
   Future<SetupDefaults> setupDefaults() => throw UnimplementedError();
-
-  @override
-  Future<PurchaseImpact> purchaseImpact({
-    required int planId,
-    required int currentDay,
-    required num amount,
-    String groupKey = 'lifestyle',
-    String? category,
-  }) => throw UnimplementedError();
 }
 
 class _FakeCommunityRepository implements CommunityRepository {

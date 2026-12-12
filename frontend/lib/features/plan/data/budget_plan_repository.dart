@@ -11,17 +11,7 @@ abstract interface class BudgetPlanRepository {
 
   Future<List<BudgetPlan>> plans({bool activeOnly});
 
-  Future<BudgetPlan> plan(int planId);
-
   Future<List<DailyAllocation>> allocations(int planId);
-
-  Future<PurchaseImpact> purchaseImpact({
-    required int planId,
-    required int currentDay,
-    required num amount,
-    String groupKey,
-    String? category,
-  });
 
   /// The engine's figures for [draft], computed without saving a plan.
   Future<PlanPreview> preview(PlanDraft draft);
@@ -63,15 +53,6 @@ class BackendBudgetPlanRepository implements BudgetPlanRepository {
   }
 
   @override
-  Future<BudgetPlan> plan(int planId) async {
-    final response =
-        await client.request('GET', '/budget-plans/$planId')
-            as Map<String, dynamic>;
-    final plan = (response['plan'] as Map?)?.cast<String, dynamic>() ?? const {};
-    return BudgetPlan.fromJson(plan);
-  }
-
-  @override
   Future<List<DailyAllocation>> allocations(int planId) async {
     final response =
         await client.request('GET', '/budget-plans/$planId/allocations')
@@ -83,31 +64,6 @@ class BackendBudgetPlanRepository implements BudgetPlanRepository {
               DailyAllocation.fromJson((item as Map).cast<String, dynamic>()),
         )
         .toList();
-  }
-
-  @override
-  Future<PurchaseImpact> purchaseImpact({
-    required int planId,
-    required int currentDay,
-    required num amount,
-    String groupKey = 'lifestyle',
-    String? category,
-  }) async {
-    final body = <String, dynamic>{
-      'plan_id': planId,
-      'current_day': currentDay,
-      'amount': amount.toStringAsFixed(2),
-      'group_key': groupKey,
-    };
-    if (category != null) body['category'] = category;
-    final response =
-        await client.request(
-              'POST',
-              '/budget-plans/$planId/purchase-impact',
-              body: body,
-            )
-            as Map<String, dynamic>;
-    return PurchaseImpact.fromJson(response);
   }
 
   @override

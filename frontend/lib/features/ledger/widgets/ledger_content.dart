@@ -27,22 +27,7 @@ extension LedgerContent on _LedgerScreenState {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  'Trang chủ',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                ),
-              ),
-              SizedBox(width: 210, child: _buildLedgerModeToggle()),
-            ],
-          ),
+          _buildLedgerModeToggle(),
           const SizedBox(height: 16),
           if (_loadError != null)
             Card(
