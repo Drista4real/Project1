@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
-import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:project_one/core/config/supabase_config.dart';
@@ -15,14 +14,11 @@ class FinanceApiException implements Exception {
 }
 
 class BackendClient {
+  static const _renderUrl = 'https://project1-lpw3.onrender.com';
   static const _configuredBaseUrl = String.fromEnvironment('API_BASE_URL');
-  static String get baseUrl =>
-      (_configuredBaseUrl.isNotEmpty
-              ? _configuredBaseUrl
-              : !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-              ? 'http://10.0.2.2:8000'
-              : 'http://localhost:8000')
-          .replaceFirst(RegExp(r'/+$'), '');
+  static final baseUrl = _configuredBaseUrl.isEmpty
+      ? _renderUrl
+      : _configuredBaseUrl.replaceFirst(RegExp(r'/+$'), '');
 
   Future<dynamic> request(
     String method,
@@ -53,8 +49,8 @@ class BackendClient {
       throw const FinanceApiException('Vui lòng đăng nhập lại.');
     }
     final client = http.Client();
-    // A chat turn can wait on a Gemini 504, the fallback model and a cold
-    // Render start, which together pass a minute.
+    // Any request can wake the shared Render service. Allow time for the
+    // initial response without replaying writes or extending body downloads.
     final timeout = Duration(
       seconds: path.startsWith('/chat/turn')
           ? 90
@@ -71,7 +67,11 @@ class BackendClient {
       if (body != null) request.body = jsonEncode(body);
       if (bytes != null) request.bodyBytes = bytes;
       final response = await http.Response.fromStream(
-        await client.send(request).timeout(timeout),
+        await client
+            .send(request)
+            .timeout(
+              baseUrl == _renderUrl ? const Duration(seconds: 90) : timeout,
+            ),
       ).timeout(timeout);
       if (response.statusCode >= 400) {
         Object? detail;

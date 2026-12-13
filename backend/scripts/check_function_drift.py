@@ -10,8 +10,9 @@ setting values other than search_path are never printed.
     python -m scripts.check_function_drift --reference-url <url>
     python -m scripts.check_function_drift --reference-url <url> --database-url <url>
 
-`--database-url` falls back to DATABASE_URL in backend/.env, as in
-apply_migrations.py. The exit code is 1 on any difference.
+Without `--database-url`, set DATABASE_URL for this session. As in
+apply_migrations.py, existing values in backend/.env and the root .env
+override the shell. The exit code is 1 on any difference.
 """
 
 import argparse

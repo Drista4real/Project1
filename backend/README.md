@@ -29,7 +29,8 @@ ASR and classifier adapters. Model 4 remains independent. See
 Android quick input also exposes `POST /api/v1/ingestion/receipt` (see #102).
 Send the user's bearer token and raw JPEG/PNG/WebP bytes with matching
 `Content-Type`; maximum 8 MiB / 20 megapixels / one frame. Configure the existing
-Qwen provider and key in `backend/.env`. Missing configuration returns 503,
+Qwen provider and key in Render Environment for the deployed API, or in
+`backend/.env` for a local backend. Missing configuration returns 503,
 invalid images 422, unsupported formats 415 and oversized bodies 413. The
 response uses the text endpoint's `drafts` shape with `source: "QWEN"` and
 optional `occurred_on` (YYYY-MM-DD). One receipt is one expense draft using its
@@ -86,10 +87,14 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r requirements-dev.txt
-Copy-Item .env.example .env
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item -LiteralPath .env.example -Destination .env }
 ```
 
-`.env` is local configuration. Keep real credentials out of source control.
+`backend/.env` is only for running the backend on this machine. A standard
+Android launch uses the shared Render API without reading this file. Compare
+variable names with [the template](.env.example) when updating an existing
+checkout. Keep a single entry per name. Do not import the whole file into
+Render or create a second `.env` at the repository root.
 Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` to the same project used by
 Flutter. These settings are required for finance endpoints; `/health` still works
 without them. Use a publishable key (or legacy anon key), never a service role key.
@@ -111,30 +116,32 @@ start with these two migrations and also depend on later changes.
 - `supabase/migrations/202611010002_chat_agent_slots.sql` — the server-side
   slots and the tool-call trace (ADR 0010).
 
-Apply them from the repository with a direct PostgreSQL connection, not from
-the SQL editor: the editor records no migration history, so the database
-drifts from the files without anyone noticing (see the next section). Put the
-connection
-string in `backend/.env` (Supabase Dashboard → Settings → Database →
-Connection string, session pooler):
-
-```dotenv
-DATABASE_URL=postgresql://postgres.your-project-ref:your-password@aws-0-region.pooler.supabase.com:6543/postgres
-```
-
-URL-encode the special characters of the password (`!` becomes `%21`, for
-example). The script refuses to run while the template password is still in
-place, so a half-filled value fails fast instead of at the first query.
+Use a direct PostgreSQL connection from a dedicated administration shell.
+SQL Editor runs are not recorded in the migration journal. Keep the connection
+string out of everyday configuration. The migration scripts check `backend/.env`
+and the repository root `.env` before the process environment. Remove any
+`DATABASE_URL` entries from those files before selecting a target in the shell.
+Verify the project in the Supabase Dashboard and use its connection string
+with the password URL-encoded. In PowerShell 7, the following prompt masks
+the connection string and keeps it out of command history.
 
 `apply_migrations` and `check_function_drift` connect with psycopg, which is
 pinned in the dev requirements, not in `requirements.txt`:
 
 ```powershell
 python -m pip install -r requirements-dev.txt
-python -m scripts.apply_migrations --check   # report what is missing
-python -m scripts.apply_migrations           # apply every migration in order
-python -m scripts.apply_migrations --only 202611010002_chat_agent_slots.sql
+$env:DATABASE_URL = Read-Host 'PostgreSQL connection string' -MaskInput
+try {
+    python -m scripts.apply_migrations --check
+} finally {
+    Remove-Item -LiteralPath Env:DATABASE_URL -ErrorAction SilentlyContinue
+}
 ```
+
+For a reviewed migration, use the same temporary environment and replace the
+check inside `try` with `python -m scripts.apply_migrations --only <filename.sql>`.
+Omitting both flags applies every migration. Do not replay the entire history
+on a populated database.
 
 `--check` only reads the database. It checks the public tables, columns and
 exact function signatures listed in `scripts/apply_migrations.py`. Update
@@ -248,10 +255,10 @@ with CRLF would put a carriage return into every function body of the
 reference and report all of them as different. Remove the stack afterwards
 with `docker compose --project-name project1-drift-ref down --volumes`.
 
-### API AI (Model 4)
+### Qwen cho hóa đơn và Gemini cho chat, nhập liệu
 
-Khi pull code mới, bổ sung các biến còn thiếu từ `.env.example` vào `.env`;
-giữ nguyên cấu hình Supabase, Redis và CORS đang dùng.
+Khi pull code mới, bổ sung các biến còn thiếu từ `.env.example` vào `.env`.
+Giữ nguyên cấu hình Supabase, Redis và CORS đang dùng.
 
 ```dotenv
 # Qwen: bóc tách ảnh hóa đơn qua FPT Cloud
@@ -259,9 +266,10 @@ FPT_API_KEY=
 QWEN_BASE_URL=https://mkp-api.fptcloud.com/v1
 QWEN_MODEL=Qwen2.5-VL-7B-Instruct
 
-# Gemini: diễn giải chỉ số và sinh lời khuyên tài chính
+# Gemini cho chat và phân loại văn bản
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-3.8-flash
+GEMINI_INPUT_MODEL=gemini-3.1-flash-lite
 # Chat hỏi model này một lần khi model chính quá tải, quá giờ, không có hoặc
 # hết hạn mức. Để trống thì không dùng model dự phòng.
 GEMINI_FALLBACK_MODEL=gemini-3.6-flash
@@ -269,8 +277,8 @@ GEMINI_FALLBACK_MODEL=gemini-3.6-flash
 
 Điền `FPT_API_KEY` từ tài khoản [FPT Cloud Marketplace](https://marketplace.fptcloud.com/en/models/qwen2.5-vl-7b-instruct)
 và tạo `GEMINI_API_KEY` tại [Google AI Studio](https://aistudio.google.com/apikey).
-Không điền key thật vào `.env.example`. Key trống giữ adapter tương ứng ở chế độ
-mock. Biến môi trường của tiến trình, kể cả giá trị rỗng, được ưu tiên hơn `.env`.
+Không điền key thật vào `.env.example`. Khi thiếu khóa FPT, API hóa đơn
+trả 503. Biến AI của tiến trình, kể cả giá trị rỗng, được ưu tiên hơn `.env`.
 Khởi động lại tiến trình sau khi sửa cấu hình.
 
 Cài các thư viện cloud AI từ thư mục `backend/`:
@@ -349,8 +357,9 @@ Từ `frontend/`, thay địa chỉ ví dụ bằng IP LAN của máy chạy bac
 flutter run -d <android-device-id> --dart-define=API_BASE_URL=http://192.168.1.10:8000
 ```
 
-APK debug mặc định dùng `http://10.0.2.2:8000` cho Android Emulator. Điện thoại
-thật cần build với IP LAN hoặc URL backend đã cập nhật code mới. Với Docker
+APK debug mặc định gọi Render. Chỉ khi thử backend riêng mới truyền
+`--dart-define=API_BASE_URL=http://10.0.2.2:8000` cho Android Emulator
+hoặc IP LAN cho điện thoại thật. Với Docker
 Compose, `GEMINI_API_KEY`, `GEMINI_MODEL` và `GEMINI_FALLBACK_MODEL` được chuyển
 vào container API; trên Render, điền key ở Environment rồi deploy phiên bản mới
 khi sẵn sàng. Mỗi lượt chat ghi model đã trả lời vào log và vào cột
@@ -543,7 +552,11 @@ emails as verified; keep confirmation enabled when email ownership matters.
 See [Supabase Auth rate limits](https://supabase.com/docs/guides/auth/rate-limits)
 and [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp).
 
-## Run Flutter against the API
+## Test Flutter against a separate local API
+
+For normal app runs, use [Kakeibo - Render](../README.md). The examples below
+override the API for local backend testing. Keep the Flutter and API Supabase
+settings on the same isolated test project.
 
 ```powershell
 cd ../frontend

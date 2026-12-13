@@ -7,19 +7,47 @@ Dự án gồm ứng dụng Flutter, backend FastAPI và demo AI độc lập b�
 Ứng dụng quản lý thu/chi theo phương pháp Kakeibo, ngân sách, ví và các kế hoạch
 cá nhân. AI hỗ trợ tạo nháp giao dịch từ văn bản, giọng nói và ảnh hóa đơn.
 
-## Chạy local lần đầu
+## Chạy ứng dụng Android với Render và Supabase Cloud
 
-Đọc **[Hướng dẫn cho máy mới và trợ lý AI](LOCAL_SETUP.md)** để cài công cụ,
-tạo máy ảo, đăng nhập và kiểm tra kết quả. Trên Windows đã chuẩn bị sẵn
-Docker Desktop, Flutter và AVD `Kakeibo_API_35`, chạy từ thư mục gốc:
+**Kakeibo - Render** là cấu hình chạy chung của nhóm. Flutter đăng nhập vào
+Supabase **Pro** và gọi [API Project1 trên Render](https://project1-lpw3.onrender.com/docs).
+Chỉ cần Internet, Flutter, Android SDK và thiết bị Android. Bạn có thể để
+Docker tắt và giữ nguyên `backend/.env`.
+
+Nếu cần **Nói nhanh** sau khi clone, [chuẩn bị PhoWhisper](docs/MODEL3_SETUP.md)
+một lần trên máy build rồi chạy lại Flutter. Git chỉ chứa hướng dẫn trong
+`frontend/assets/models/phowhisper-tiny/`. Các tệp model nằm ngoài Git.
+
+1. Cài extension **Flutter** của Dart Code. Mở thư mục gốc repo bằng VS Code.
+2. Chạy `flutter doctor` và `flutter emulators`. Cấu hình VS Code dùng AVD
+   `Kakeibo_API_35`. Nếu máy dùng AVD khác, đặt `dart.env.KAKEIBO_AVD` trong
+   [settings.json](.vscode/settings.json) thành **Id** của AVD trên máy.
+3. Lần đầu, chạy `flutter pub get` trong `frontend/`. Dừng phiên cũ nếu vừa
+   chuyển từ demo Docker. Mở `frontend/lib/main.dart`, bấm **Run** của Dart,
+   hoặc chọn **Run and Debug → Kakeibo - Render** rồi nhấn **Ctrl+F5**
+   (chạy thường) hay **F5** (debug). Có thể dùng Hot Reload trong phiên chạy.
+4. Đăng nhập bằng tài khoản **trong ứng dụng** của môi trường chung. Tài khoản
+   Dashboard và tài khoản demo trong `dev/local/runtime/login.json` là riêng.
+   Thao tác lưu, sửa, xóa ảnh hưởng dữ liệu thật của tài khoản đang đăng nhập.
+
+Nếu chạy bằng terminal, mở máy ảo hoặc kết nối điện thoại trước. Từ gốc repo:
 
 ```powershell
-.\start-local.ps1 -Light
+cd frontend
+flutter pub get
+flutter devices
+flutter run -d emulator-5554
 ```
 
-Bản này tạo Supabase Local và dữ liệu mẫu, không cần tài khoản Supabase
-của nhóm hoặc khóa AI. Sau khi mở app, dùng thông tin đăng nhập do máy
-tạo trong `dev/local/runtime/login.json`. Xem [các chế độ khác](dev/local/README.md).
+Thay `emulator-5554` bằng ID thiết bị từ `flutter devices`. Bỏ các tham số
+`--dart-define` cũ trỏ về máy cá nhân. Lần gọi đầu có thể chậm khi Render
+khởi động lại. Kiểm tra [trạng thái API](https://project1-lpw3.onrender.com/health)
+trước khi đổi cấu hình. [Trạng thái Model 1](https://project1-lpw3.onrender.com/ready/ai)
+có thể trả 503 khi API vẫn hoạt động. Các tính năng AI phụ thuộc vào model
+trong APK và dịch vụ đã cấu hình trên bản deploy.
+
+Chỉ khi cần dữ liệu giả để kiểm thử độc lập mới dùng [demo Docker](LOCAL_SETUP.md).
+Các thay đổi backend trên máy chỉ xuất hiện trên Render sau khi triển khai.
 
 ## Hiện trạng triển khai
 
@@ -107,10 +135,10 @@ Project1/
 └── render.yaml                # Cấu hình triển khai backend trên Render
 ```
 
-## Chạy backend riêng với dự án Supabase bên ngoài
+## Phụ lục cho người phát triển backend riêng
 
-Nếu đang dùng demo Docker ở cổng 18000, bỏ qua toàn bộ phần này.
-Hướng dẫn dưới đây dành cho backend riêng ở cổng 8000.
+Bỏ qua phần này khi chạy app của nhóm. Hướng dẫn dưới đây dành cho backend riêng
+ở cổng 8000 với một dự án Supabase thử nghiệm tách biệt.
 
 Các lệnh bên dưới dùng PowerShell. Bắt đầu tại thư mục gốc repository.
 
@@ -153,7 +181,10 @@ python -m pip install -r requirements-dev.txt
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Điền cấu hình trong `backend/.env`:
+Chỉ khi phát triển backend trên máy, điền các biến theo
+[`backend/.env.example`](backend/.env.example). Nếu đã có `.env`, chỉ bổ sung
+biến còn thiếu và giữ khóa cá nhân đang hoạt động. Đoạn sau minh họa cấu hình
+Supabase và Redis cho backend trên máy.
 
 ```dotenv
 SUPABASE_URL=https://your-project.supabase.co
@@ -162,8 +193,9 @@ REDIS_URL=redis://localhost:6379/0
 ```
 
 Backend và Flutter phải trỏ tới cùng project. Dùng publishable key hoặc legacy
-anon key; dữ liệu tài chính được truy cập theo JWT người dùng và RLS. Giữ khóa
-cloud thật trong `.env`, không commit và không đưa service role key vào Flutter.
+anon key. Dữ liệu tài chính được truy cập theo JWT người dùng và RLS. Giữ khóa
+cloud thật ngoài Git và Flutter. Cấu hình ở đây không cập nhật Render.
+Chỉ cấp `DATABASE_URL` trong [phiên quản trị riêng](backend/README.md#apply-the-migrations).
 
 Từ thư mục `backend/`, chạy API:
 

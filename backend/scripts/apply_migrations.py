@@ -3,8 +3,8 @@
 The Supabase SQL editor works too, but this script applies a whole file and
 reports what it found, so a migration cannot be half applied by accident.
 
-The connection string is never stored in the repository. Put it in
-`backend/.env` as `DATABASE_URL`, or pass it with `--database-url`.
+Set DATABASE_URL temporarily in a dedicated shell. Existing entries in
+backend/.env or the root .env take precedence over the shell variable.
 
     python -m scripts.apply_migrations --check
     python -m scripts.apply_migrations
@@ -207,16 +207,14 @@ def main() -> None:
     url = _database_url(args.database_url)
     if not url:
         raise SystemExit(
-            "No DATABASE_URL found. Add it to backend/.env as:\n"
-            "  DATABASE_URL=postgresql://postgres.<project-ref>:<password>"
-            "@aws-0-<region>.pooler.supabase.com:6543/postgres\n"
-            "The Supabase Dashboard shows it under Settings > Database."
+            "No DATABASE_URL found. Set it for this migration session only. "
+            "See backend/README.md for connection and target checks."
         )
     if _placeholder_password(url):
         raise SystemExit(
             "DATABASE_URL still holds the template password.\n"
-            "Replace [YOUR-PASSWORD] in backend/.env with the database password\n"
-            "from Supabase Dashboard > Settings > Database."
+            "Check the target and credentials before running migrations. "
+            "See backend/README.md."
         )
 
     try:
