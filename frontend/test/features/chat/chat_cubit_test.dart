@@ -197,4 +197,163 @@ void main() {
       expect(cubit.state.slots.goalName, isNull);
     });
   });
+
+  group('reopening an earlier conversation', () {
+    test('loads its messages and slots and sends into it', () async {
+      final repository = _StoredChats(stored: const [_latest, _older]);
+      final cubit = ChatCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.start();
+
+      await cubit.open(_older);
+
+      expect(cubit.state.sessionId, 3);
+      expect(cubit.state.slots.goalName, isNull);
+      expect(cubit.state.messages.single.content, 'Cuộc cũ');
+      await cubit.send('Tiếp tục');
+      expect(repository.sentTo, [3]);
+    });
+
+    test('drops the turn in flight of the conversation it leaves', () async {
+      final repository = _StoredChats(stored: const [_latest, _older]);
+      final cubit = ChatCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.start();
+      repository.pendingTurn = Completer<ChatTurn>();
+
+      final sending = cubit.send('Câu đang gửi');
+      expect(cubit.state.sending, isTrue);
+      await cubit.open(_older);
+      repository.pendingTurn!.complete(
+        const ChatTurn(
+          sessionId: 7,
+          reply: 'Câu trả lời của cuộc cũ',
+          slots: _goalSlots,
+        ),
+      );
+      await sending;
+
+      expect(repository.sentTo, [7]);
+      expect(cubit.state.sessionId, 3);
+      expect(cubit.state.sending, isFalse);
+      expect(cubit.state.messages.map((item) => item.content), ['Cuộc cũ']);
+      expect(cubit.state.slots.goalName, isNull);
+    });
+  });
+
+  group('while a conversation opens', () {
+    test('nothing is sent before its history is shown', () async {
+      final repository = _StoredChats(stored: const [_latest, _older]);
+      final cubit = ChatCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.start();
+      repository.holdHistory = Completer<void>();
+
+      final opening = cubit.open(_older);
+      await cubit.send('Gửi sớm');
+      repository.holdHistory!.complete();
+      await opening;
+
+      expect(repository.sentTo, isEmpty);
+      expect(cubit.state.sessionId, 3);
+      expect(cubit.state.messages.map((item) => item.content), ['Cuộc cũ']);
+    });
+
+    test('coming back before the answer shows the answer', () async {
+      final repository = _StoredChats(stored: const [_latest, _older]);
+      final cubit = ChatCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.start();
+      repository.pendingTurn = Completer<ChatTurn>();
+
+      final sending = cubit.send('Câu đang gửi');
+      await cubit.open(_older);
+      // Reopen while the answer is still on its way; the history read that
+      // starts now returns only after the answer arrived.
+      repository.holdHistory = Completer<void>();
+      final reopening = cubit.open(_latest);
+      await Future<void>.delayed(Duration.zero);
+      // The server stores the turn, then answers.
+      repository.history[7] = [
+        ...repository.history[7]!,
+        const ChatMessage(id: 3, sender: 'user', content: 'Câu đang gửi'),
+        const ChatMessage(id: 4, sender: 'assistant', content: 'Đã trả lời'),
+      ];
+      repository.pendingTurn!.complete(
+        const ChatTurn(sessionId: 7, reply: 'Đã trả lời', slots: _goalSlots),
+      );
+      await sending;
+      repository.holdHistory!.complete();
+      await reopening;
+
+      expect(cubit.state.sessionId, 7);
+      expect(
+        cubit.state.messages.where((item) => item.content == 'Đã trả lời'),
+        hasLength(1),
+      );
+      // The history was read after the answer, never before it.
+      expect(repository.historyReads.last, 7);
+    });
+
+    test('a message sent after coming back is kept', () async {
+      final repository = _StoredChats(stored: const [_latest, _older]);
+      final cubit = ChatCubit(repository);
+      addTearDown(cubit.close);
+      await cubit.start();
+      repository.pendingTurn = Completer<ChatTurn>();
+      final first = cubit.send('Câu đang gửi');
+      await cubit.open(_older);
+
+      final reopening = cubit.open(_latest);
+      await Future<void>.delayed(Duration.zero);
+      // Nothing can be sent into it while its answer is on its way.
+      expect(cubit.state.sessionId, isNull);
+      repository.pendingTurn!.complete(
+        const ChatTurn(sessionId: 7, reply: 'Đã trả lời', slots: _goalSlots),
+      );
+      await first;
+      await reopening;
+      final reads = repository.historyReads.length;
+      repository.pendingTurn = Completer<ChatTurn>();
+
+      final second = cubit.send('Câu thứ hai');
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.messages.last.content, 'Câu thứ hai');
+      repository.pendingTurn!.complete(
+        const ChatTurn(sessionId: 7, reply: 'Trả lời hai', slots: _goalSlots),
+      );
+      await second;
+
+      final contents = cubit.state.messages.map((item) => item.content);
+      expect(contents.skip(contents.length - 2), ['Câu thứ hai', 'Trả lời hai']);
+      expect(cubit.state.sending, isFalse);
+      // No read in the background replaced the conversation meanwhile.
+      expect(repository.historyReads.length, reads);
+    });
+  });
+
+  group('the session label', () {
+    test('prefers the goal, then the first message, then the time', () {
+      expect(_latest.label, 'Mua xe máy');
+      expect(
+        const ChatSession(
+          id: 1,
+          title: 'Cuộc trò chuyện tư vấn',
+          slots: BudgetSlots(),
+          preview: 'Lập kế hoạch tháng 12',
+        ).label,
+        'Lập kế hoạch tháng 12',
+      );
+      expect(
+        ChatSession(
+          id: 1,
+          title: 'Cuộc trò chuyện tư vấn',
+          slots: const BudgetSlots(),
+          updatedAt: DateTime.utc(2026, 12, 13, 17, 5),
+        ).label,
+        // 17:05 UTC is 00:05 the next day in Vietnam.
+        '00:05 14/12/2026',
+      );
+    });
+  });
 }

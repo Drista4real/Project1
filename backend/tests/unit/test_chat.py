@@ -2337,3 +2337,36 @@ class TestAWriteIsNotAskedTwice:
 
         assert "hỏi lại" in turn.reply
 
+
+class TestForeignSessions:
+    """A session the repository does not find for the owner stays closed."""
+
+    def test_the_messages_of_another_users_session_are_not_read(self):
+        class OwnerOnly(FakeRepository):
+            read: list[int] = []
+
+            def session(self, session_id: int) -> ChatSession:
+                if session_id not in self.sessions:
+                    raise ChatError(404, "Cuộc trò chuyện không tồn tại.")
+                return super().session(session_id)
+
+            def messages(self, session_id: int, limit: int) -> list[ChatMessage]:
+                self.read.append(session_id)
+                return super().messages(session_id, limit)
+
+        repository = OwnerOnly()
+        repository.stored_messages.append(
+            ChatMessage(id=5, session_id=99, sender="user", content="bí mật")
+        )
+        service = ChatService(
+            repository=repository,
+            registry=_registry([]),
+            model=FakeModel([]),
+            system_prompt="system",
+        )
+
+        with pytest.raises(ChatError) as error:
+            service.messages(99)
+
+        assert error.value.status == 404
+        assert repository.read == []

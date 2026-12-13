@@ -150,6 +150,9 @@ class ChatSession(BaseModel):
     slots: BudgetSlots = Field(default_factory=BudgetSlots)
     created_at: str | None = None
     updated_at: str | None = None
+    #: The start of the user's first message, set only when sessions are
+    #: listed, so the list can tell the conversations apart.
+    preview: str | None = None
 
 
 #: How many options one question may offer.

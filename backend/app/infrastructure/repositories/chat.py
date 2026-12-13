@@ -28,6 +28,10 @@ _SLOT_COLUMNS = "budget_slots, budget_slots_updated_at"
 _SESSION_COLUMNS = f"id, title, created_at, updated_at, {_SLOT_COLUMNS}"
 _LEGACY_SESSION_COLUMNS = "id, title, created_at, updated_at"
 
+#: The first user message of each listed session, embedded by PostgREST.
+_PREVIEW_TABLE = "ai_chat_messages"
+_PREVIEW_LENGTH = 80
+
 _MESSAGE_COLUMNS = (
     "id, session_id, sender, content, tool_name, tool_args, tool_result, created_at"
 )
@@ -70,6 +74,17 @@ def _slots_from_record(record: dict[str, Any]) -> BudgetSlots:
         return BudgetSlots.model_validate(readable)
     except ValueError:  # the keys are independent; kept for safety
         return BudgetSlots()
+
+
+def _preview(messages: Any) -> str | None:
+    """The first line of the first user message, cut to fit one list row."""
+    if not isinstance(messages, list) or not messages:
+        return None
+    lines = str(messages[0].get("content") or "").strip().splitlines()
+    line = lines[0].strip() if lines else ""
+    if len(line) > _PREVIEW_LENGTH:
+        line = line[: _PREVIEW_LENGTH - 1].rstrip() + "…"
+    return line or None
 
 
 def _message_from_row(row: dict[str, Any]) -> ChatMessage:
@@ -133,27 +148,44 @@ class SupabaseChatRepository:
         )
 
     def list_sessions(self, limit: int, offset: int) -> dict:
-        """List the conversations owned by the authenticated user."""
-        try:
-            result = (
+        """List the conversations owned by the authenticated user.
+
+        Each one carries the start of its first user message. The preview is
+        a convenience: when it cannot be read the list is read without it.
+        """
+        attempts = (
+            f"{_SESSION_COLUMNS}, {_PREVIEW_TABLE}(content)",
+            _SESSION_COLUMNS,
+            _LEGACY_SESSION_COLUMNS,
+        )
+        for index, columns in enumerate(attempts):
+            query = (
                 self.client.table("ai_chat_sessions")
-                .select(_SESSION_COLUMNS, count="exact")
+                .select(columns, count="exact")
                 .eq("user_id", self.user_id)
-                .order("updated_at", desc=True)
-                .range(offset, offset + limit - 1)
-                .execute()
             )
-        except APIError as error:
-            if not _is_missing_column(error):
-                raise
-            result = (
-                self.client.table("ai_chat_sessions")
-                .select(_LEGACY_SESSION_COLUMNS, count="exact")
-                .eq("user_id", self.user_id)
-                .order("updated_at", desc=True)
-                .range(offset, offset + limit - 1)
-                .execute()
-            )
+            if index == 0:
+                query = (
+                    query.eq(f"{_PREVIEW_TABLE}.sender", "user")
+                    .order("created_at", foreign_table=_PREVIEW_TABLE)
+                    .limit(1, foreign_table=_PREVIEW_TABLE)
+                )
+            try:
+                result = (
+                    query.order("updated_at", desc=True)
+                    .range(offset, offset + limit - 1)
+                    .execute()
+                )
+                break
+            except APIError as error:
+                if index == 0:
+                    logger.warning(
+                        "Chat session previews are unavailable (%s)",
+                        getattr(error, "code", None),
+                    )
+                    continue
+                if not _is_missing_column(error) or index + 1 == len(attempts):
+                    raise
         items = [
             ChatSession(
                 id=int(record["id"]),
@@ -161,6 +193,7 @@ class SupabaseChatRepository:
                 slots=_slots_from_record(record),
                 created_at=record.get("created_at"),
                 updated_at=record.get("updated_at"),
+                preview=_preview(record.get(_PREVIEW_TABLE)),
             )
             for record in result.data
         ]

@@ -59,6 +59,8 @@ class ChatCubit extends Cubit<ChatState> {
 
   bool _stale(int epoch) => isClosed || epoch != _epoch;
 
+  /// The turns still waiting for their answer, by session.
+  final Map<int, Future<void>> _inFlight = {};
 
   /// Load the tool catalog and resume the latest conversation.
   ///
@@ -103,6 +105,34 @@ class ChatCubit extends Cubit<ChatState> {
       // The history is a convenience: start a new conversation instead.
       return null;
     }
+  }
+
+  /// Reopen an earlier conversation with its messages and slots.
+  ///
+  /// A message still waiting for its answer belongs to the conversation the
+  /// user leaves; its answer is dropped when it arrives. Coming back to that
+  /// conversation waits for the answer, which the server stores before it
+  /// replies, so the history read afterwards holds it.
+  Future<void> open(ChatSession session) async {
+    final epoch = ++_epoch;
+    final tools = state.tools;
+    // No session id until its history is shown: nothing can be sent into a
+    // conversation the screen does not show yet.
+    emit(ChatState(tools: tools));
+    var shown = session;
+    final pending = _inFlight[session.id];
+    if (pending != null) {
+      await pending;
+      if (_stale(epoch)) return;
+      try {
+        // The answer may have changed the slots.
+        shown = await repository.session(session.id);
+      } catch (_) {
+        // The listed slots are shown; the history still holds the answer.
+      }
+      if (_stale(epoch)) return;
+    }
+    await _show(shown, tools, epoch);
   }
 
   /// Show a conversation once its history is read.
@@ -158,7 +188,15 @@ class ChatCubit extends Cubit<ChatState> {
       ),
     );
     try {
-      final turn = await repository.send(sessionId: sessionId, message: message);
+      final reply = repository.send(sessionId: sessionId, message: message);
+      final waiting = reply.then<void>((_) {}, onError: (_) {});
+      _inFlight[sessionId] = waiting;
+      final ChatTurn turn;
+      try {
+        turn = await reply;
+      } finally {
+        if (_inFlight[sessionId] == waiting) _inFlight.remove(sessionId);
+      }
       if (_stale(epoch)) return;
       emit(
         state.copyWith(

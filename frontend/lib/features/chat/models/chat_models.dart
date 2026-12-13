@@ -178,11 +178,32 @@ class ChatSession {
     required this.id,
     required this.title,
     required this.slots,
+    this.preview,
+    this.updatedAt,
   });
 
   final int id;
   final String title;
   final BudgetSlots slots;
+
+  /// The start of the user's first message, sent only in the session list.
+  final String? preview;
+
+  /// When the conversation last changed.
+  final DateTime? updatedAt;
+
+  /// The line that tells this conversation apart in the history list.
+  ///
+  /// Every session shares the default title, so the goal it plans for comes
+  /// first, then what the user first asked, then when it last changed.
+  String get label {
+    for (final candidate in [slots.goalName, preview]) {
+      final text = candidate?.trim() ?? '';
+      if (text.isNotEmpty) return text;
+    }
+    final at = updatedAt;
+    return at == null ? title : vietnamTime(at);
+  }
 
   factory ChatSession.fromJson(Map<String, dynamic> json) => ChatSession(
     id: (json['id'] as num?)?.toInt() ?? 0,
@@ -190,7 +211,17 @@ class ChatSession {
     slots: BudgetSlots.fromJson(
       (json['slots'] as Map?)?.cast<String, dynamic>() ?? const {},
     ),
+    preview: json['preview'] as String?,
+    updatedAt: DateTime.tryParse(json['updated_at'] as String? ?? ''),
   );
+}
+
+/// A moment as read in Vietnam (Asia/Ho_Chi_Minh, UTC+7, no daylight time).
+String vietnamTime(DateTime moment) {
+  final at = moment.toUtc().add(const Duration(hours: 7));
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${two(at.hour)}:${two(at.minute)} '
+      '${two(at.day)}/${two(at.month)}/${at.year}';
 }
 
 /// One page of the user's conversations, most recent first.
