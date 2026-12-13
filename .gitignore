@@ -12,6 +12,12 @@ ENV/
 !.env.template
 **/.streamlit/secrets.toml
 
+# VPS runtime files live outside the checkout.
+/deploy/vps/releases/
+/deploy/vps/weights/
+/deploy/vps/repo/
+/deploy/vps/*.tar*
+
 # Python bytecode and tooling caches
 __pycache__/
 *.py[cod]
