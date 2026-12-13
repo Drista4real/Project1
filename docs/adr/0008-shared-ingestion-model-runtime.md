@@ -4,6 +4,34 @@ Date: 2026-10-29. Status: accepted, backend and Streamlit only.
 Implementation: [#85](https://github.com/Drista4real/Project1/issues/85).
 [ADR 0019](0019-retire-cashflow-inference.md) retires the forecaster and Advisor mentioned below.
 
+## Automatic media recovery — 2026-12-14
+
+This supersedes the earlier device-only audio and Qwen-only receipt decisions
+below. The input screen explains media processing before recording. Recovery
+runs automatically. A failed attempt offers **Nhập thủ công**. A successful
+draft still requires review and confirmation.
+
+- Android keeps PhoWhisper first. Only a failed or empty transcription with
+  usable recorded samples triggers authenticated `POST /api/v1/ingestion/audio`.
+  The body is raw `audio/pcm`, signed little-endian PCM16 mono, 16 kHz,
+  0.25–20 seconds. The server wraps the samples in WAV in memory and returns
+  a transcript. Both transcripts use `/ingestion/text`. The recovered transcript
+  sets `allow_cloud=false` because the one Gemini call has already been used.
+- On `/ingestion/receipt`, unavailable Qwen, extraction failure, invalid schema,
+  truncation or an unusable printed total triggers one read of the validated
+  original image. The backup requires a VND total and repeats schema and
+  arithmetic checks. The draft records `GEMINI_IMAGE`. A usable Qwen total
+  with mismatched line items stays in review because fees and discounts may
+  be missing from those items. Confidence alone never triggers a second read.
+- Both routes use inline media for the request only. The app and API do not
+  persist uploaded media. External provider retention follows provider policy.
+  `GEMINI_AUDIO_MODEL` inherits `GEMINI_INPUT_MODEL` (default
+  `gemini-3.5-flash-lite`). `GEMINI_RECEIPT_MODEL` defaults to `gemini-4-hydrogen`.
+  Qwen has 15 seconds and Gemini receipt recovery has 30 seconds. Flutter
+  allows 55 seconds for the receipt request including network overhead.
+  Gemini text classification and transcription each keep their 20-second limit.
+  Deploy the API before the new Android client.
+
 ## Android quick input integration — 2026-11-15
 
 The user's request in [#102](https://github.com/Drista4real/Project1/issues/102)

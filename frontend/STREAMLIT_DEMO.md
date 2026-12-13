@@ -126,13 +126,14 @@ kể cả khi đã có khóa.
 
 ```dotenv
 GEMINI_API_KEY=your-key
-GEMINI_INPUT_MODEL=gemini-3.1-flash-lite
-GEMINI_AUDIO_MODEL=gemini-3.1-flash-lite
-GEMINI_RECEIPT_MODEL=gemini-3.1-flash-lite
+GEMINI_INPUT_MODEL=gemini-3.5-flash-lite
+GEMINI_AUDIO_MODEL=gemini-3.5-flash-lite
+GEMINI_RECEIPT_MODEL=gemini-4-hydrogen
 ```
 
 Đây là các mã model có thể chọn độc lập, không đảm bảo mọi tài khoản đều có quyền
-truy cập. Khi không đặt model audio/ảnh riêng, demo dùng `GEMINI_INPUT_MODEL`.
+truy cập. Khi không đặt riêng, phiên âm dùng `GEMINI_INPUT_MODEL` và đọc
+ảnh hóa đơn dùng `gemini-4-hydrogen`.
 Kiểm tra API thật ngày 18/10/2026 đã thành công với văn bản, ảnh hóa đơn tổng hợp
 và giọng nói tổng hợp trên `gemini-3.1-flash-lite`. Với tài khoản đang cấu hình,
 `gemini-2.5-flash` trả lỗi không tìm thấy model (404). Mẫu giọng nói là tiếng Anh
@@ -141,7 +142,8 @@ và giọng nói tổng hợp trên `gemini-3.1-flash-lite`. Với tài khoản 
 ## Giới hạn fallback và dữ liệu
 
 Mỗi lần bấm phân tích dùng chung tối đa một yêu cầu fallback Gemini, với một lần
-gửi ở tầng SDK, không tự thử lại và thời gian chờ tối đa 20 giây. Qwen có thời
+gửi ở tầng SDK, không tự thử lại. Gemini có tối đa 30 giây để đọc hóa đơn
+và 20 giây cho văn bản hoặc ghi âm. Qwen có thời
 gian chờ 15 giây. Mỗi client cloud được mở, gọi bất đồng bộ và đóng trong cùng
 vòng lặp sự kiện của tác vụ.
 

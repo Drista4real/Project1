@@ -17,6 +17,15 @@ import '../../helpers/ui_preview.dart';
 final _previewBoundary = GlobalKey();
 
 class FakeInput implements AiInputRepository {
+  Uint8List? audio;
+  bool? allowCloud;
+  String recovered = 'ăn phở 50k';
+  @override
+  Future<String> transcribe(Uint8List pcm) async {
+    audio = pcm;
+    return recovered;
+  }
+
   String? received;
   TransactionDraft? textDraft;
   bool single = false;
@@ -44,7 +53,11 @@ class FakeInput implements AiInputRepository {
   }
 
   @override
-  Future<List<TransactionDraft>> analyze(String text) async {
+  Future<List<TransactionDraft>> analyze(
+    String text, {
+    bool allowCloud = true,
+  }) async {
+    this.allowCloud = allowCloud;
     textCalls++;
     received = text;
     if (textDraft != null) return [textDraft!];
@@ -98,6 +111,7 @@ class FakeVoice implements VoiceInput {
 
   /// The transcript the fake recogniser returns when recording stops.
   String transcript = 'ăn trưa sáu mươi lăm nghìn';
+  Uint8List? failedAudio;
 
   @override
   bool get supported => true;
@@ -108,7 +122,11 @@ class FakeVoice implements VoiceInput {
   }
 
   @override
-  Future<String> stop() async => transcript;
+  Future<String> stop() async {
+    if (failedAudio != null) throw UntranscribedAudio(failedAudio!);
+    return transcript;
+  }
+
   @override
   Future<void> cancel() async => cancelled = true;
   @override
@@ -245,6 +263,53 @@ Future<void> save(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'manual entry stays reachable after a failed recording over old drafts',
+    (tester) async {
+      final voice = FakeVoice()..transcript = '';
+      await open(tester, SavingRepository(), voice: voice);
+      await analyze(tester);
+      await tester.ensureVisible(find.text('Ghi âm'));
+      await tester.pumpAndSettle();
+      await speak(tester);
+      expect(find.text('Nhập thủ công').hitTestable(), findsOneWidget);
+      expect(find.text('2 giao dịch'), findsOneWidget);
+    },
+  );
+
+  testWidgets('ASR failure recovers once then uses shared text review', (
+    tester,
+  ) async {
+    final api = FakeInput();
+    final finance = SavingRepository();
+    final voice = FakeVoice()..failedAudio = Uint8List.fromList([10, 20]);
+    await open(tester, finance, api: api, voice: voice);
+    await speak(tester);
+    expect(api.audio, [10, 20]);
+    expect(api.received, 'ăn phở 50k');
+    expect(api.allowCloud, isFalse);
+    expect(api.textCalls, 1);
+    expect(find.textContaining('Gemini'), findsNothing);
+    expect(finance.saved, isEmpty);
+  });
+
+  testWidgets(
+    'empty recovery offers manual entry without processing stale text',
+    (tester) async {
+      final api = FakeInput()..recovered = '   ';
+      final voice = FakeVoice()..failedAudio = Uint8List.fromList([10, 20]);
+      await open(tester, SavingRepository(), api: api, voice: voice);
+      await tester.enterText(
+        find.byKey(const ValueKey('aiInputText')),
+        'Mô tả cũ',
+      );
+      await speak(tester);
+      expect(api.textCalls, 0);
+      expect(find.text('Nhập thủ công'), findsOneWidget);
+      expect(find.textContaining('Gemini'), findsNothing);
+      expect(find.text('Mô tả cũ'), findsOneWidget);
+    },
+  );
   testWidgets('review adds accents without rewriting the original input', (
     tester,
   ) async {
@@ -575,6 +640,8 @@ void main() {
     final voice = FakeVoice()..transcript = 'cơm ba mươi nghìn tiền mặt';
     await open(tester, finance, api: api, voice: voice);
     await speak(tester);
+    expect(api.audio, isNull);
+    expect(api.allowCloud, isTrue);
     expect(find.text('cơm ba mươi nghìn tiền mặt'), findsOneWidget);
     expect(api.received, 'cơm ba mươi nghìn tiền mặt');
     expect(api.textCalls, 1);
@@ -590,6 +657,8 @@ void main() {
     await open(tester, SavingRepository(), api: api, voice: voice);
     await speak(tester);
     expect(find.textContaining('Chưa nhận được lời nói'), findsOneWidget);
+    expect(find.text('Nhập thủ công'), findsOneWidget);
+    expect(find.textContaining('Gemini'), findsNothing);
     expect(api.received, isNull);
     expect(tester.takeException(), isNull);
   });
@@ -665,6 +734,11 @@ void main() {
     await chooseExistingReceipt(tester);
     await tester.pumpAndSettle();
     expect(find.textContaining('Dịch vụ đọc hóa đơn tạm thời'), findsOneWidget);
+    expect(find.textContaining('Gemini'), findsNothing);
+    expect(find.text('Nhập thủ công').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Nhập thủ công'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('aiInputText')), findsNothing);
     expect(finance.saved, isEmpty);
   });
 

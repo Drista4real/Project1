@@ -46,7 +46,7 @@ class TestConfiguredApiKey:
 
 def test_chat_and_input_have_separate_model_defaults():
     assert configured_model_name() == "gemini-2.5-flash"
-    assert configured_input_model_name() == "gemini-3.1-flash-lite"
+    assert configured_input_model_name() == "gemini-3.5-flash-lite"
 
 
 def test_models_use_independent_configuration(tmp_path, monkeypatch):

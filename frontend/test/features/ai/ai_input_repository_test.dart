@@ -25,6 +25,7 @@ class CapturingApi extends BackendClient {
     uploaded = bytes;
     mime = contentType;
     payload = body;
+    if (path == '/ingestion/audio') return {'text': 'ăn phở 50k'};
     return {
       'drafts': [
         {
@@ -44,6 +45,20 @@ class CapturingApi extends BackendClient {
 }
 
 void main() {
+  test(
+    'recovered PCM shares the text endpoint with no second cloud call',
+    () async {
+      final api = CapturingApi();
+      final repo = BackendAiInputRepository(client: api);
+      final text = await repo.transcribe(Uint8List.fromList([2, 5]));
+      expect(api.mime, 'audio/pcm');
+      expect(api.uploaded, [2, 5]);
+      await repo.analyze(text, allowCloud: false);
+      expect(api.endpoint, '/ingestion/text');
+      expect(api.payload?['allow_cloud'], false);
+      expect(api.payload?['text'], 'ăn phở 50k');
+    },
+  );
   test('receipt sends raw image bytes and preserves its date', () async {
     final api = CapturingApi();
     final image = ReceiptImage(

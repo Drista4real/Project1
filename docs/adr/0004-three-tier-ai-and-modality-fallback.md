@@ -1,6 +1,8 @@
 # Three physical AI tiers and modality-specific fallback
 
-Date: 2026-10-18. Status: accepted target architecture; Streamlit prototype only.
+Date: 2026-10-18. Status: accepted target architecture.
+[ADR 0008](0008-shared-ingestion-model-runtime.md) records the 2026-12-14
+app integration and supersedes the prototype scope and arithmetic retry rule.
 [ADR 0019](0019-retire-cashflow-inference.md) supersedes the Model 2 and Advisor provisions.
 [ADR 0020](0020-lora-only-classification.md) supersedes the Model 1 classifier choice.
 Implementation ticket: [#59](https://github.com/Drista4real/Project1/issues/59).
@@ -87,8 +89,9 @@ Media fallback expands the earlier documented adapter rule that Qwen alone reads
 receipts and Gemini only handles text/advice. The current phase implements these
 experiments only in `frontend/demo_pipeline.py`, called by Streamlit. It adds
 text classification, original-audio (WAV/M4A/MP3) transcription and original-image recovery,
-sharing one Gemini call per analysis action, a 20-second timeout and one transport
-attempt. The app's Flutter code, FastAPI routes and shared model adapters are
+sharing one Gemini call per analysis action and one transport attempt.
+The original 20-second timeout now applies to text and audio. Receipt recovery
+has 30 seconds (ADR 0008). The app's Flutter code, FastAPI routes and shared model adapters are
 unchanged. App integration is explicitly deferred until models are evaluated.
 Streamlit retains uploads in
 its session until replaced/cleared; results retain fingerprints rather than raw

@@ -29,14 +29,15 @@ ngân sách cloud, hết ngân sách mà còn mơ hồ thì giữ nháp cần ki
 gọi Gemini hay hộp thoại xác nhận từng lần fallback; quyền xử lý cloud được
 thiết lập trước khi dùng tính năng. Chỉ yêu cầu sửa/thu lại khi xử lý tự động
 không giải quyết được (kể cả khi mất mạng). Tín hiệu chất lượng/ngưỡng ASR
-cần được thiết kế và kiểm chứng, không lấy điểm phân loại Model 1 thay thế;
-cloud ASR hiện chỉ được thử nghiệm trong [demo Streamlit](../frontend/STREAMLIT_DEMO.md):
-runtime lỗi/transcript rỗng → Gemini nhận audio gốc → classifier local, không gọi
-Gemini lần hai. `GEMINI_API_KEY` và `GEMINI_AUDIO_MODEL` dành cho demo; hỗ trợ WAV
-PCM16 mono/stereo, 8–48 kHz và M4A/MP3 qua PyAV, tối đa 60 giây/8 MiB.
-Flutter vẫn phiên âm trên thiết bị,
-không tự tải audio lên backend; phần đấu nối app để giai đoạn sau. Offline phiên
-âm không đồng nghĩa toàn bộ phân loại/lưu giao dịch hoạt động offline.
+cần được thiết kế và kiểm chứng, không lấy điểm phân loại Model 1 thay thế.
+
+Khi PhoWhisper lỗi hoặc trả văn bản rỗng, Flutter gửi bản ghi có tín hiệu
+(PCM16 mono 16 kHz, 0,25–20 giây) đến `POST /api/v1/ingestion/audio`.
+Backend dùng `GEMINI_AUDIO_MODEL` hoặc mặc định `GEMINI_INPUT_MODEL`.
+Văn bản phục hồi đi qua cùng API phân loại với `allow_cloud=false` để
+tránh gọi Gemini lần hai. Bản ghi im lặng, bị hủy hoặc mất tín hiệu khi thu
+không được tải lên. [Demo Streamlit](../frontend/STREAMLIT_DEMO.md) còn hỗ trợ
+WAV PCM16 mono/stereo, 8–48 kHz và M4A/MP3 qua PyAV, tối đa 60 giây/8 MiB.
 Mock không phải ASR dự phòng.
 
 Model PhoWhisper-tiny INT8 được phân phối riêng qua GitHub Release, không đưa

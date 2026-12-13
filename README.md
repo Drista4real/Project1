@@ -102,12 +102,13 @@ Ba phân hệ AI giữ nguyên số hiệu theo [ADR 0019](docs/adr/0019-retire-
 | Model 3 | Phiên âm tiếng nói | PhoWhisper-tiny INT8 qua sherpa-onnx; Android chạy trên thiết bị, Python có adapter riêng cho demo. Transcript dùng được chuyển sang luồng phân loại. |
 | Model 4 | Trích xuất hóa đơn | Qwen Document VLM đọc ảnh JPEG/PNG/WebP tối đa 8 MB qua API có xác thực; trả một nháp theo tổng tiền hóa đơn, giữ ngày và cảnh báo cần kiểm tra. |
 
-API nhập văn bản có fallback Gemini cho phân loại khi classifier thiếu tự tin
-hoặc không khả dụng; trích xuất số tiền dùng quy tắc cục bộ. Demo Streamlit có
-fallback riêng cho audio/ảnh gốc, dùng chung tối đa một yêu cầu Gemini mỗi lượt
-phân tích. Fallback media chưa được đấu nối vào Flutter/FastAPI. Luồng gộp trích
-xuất và phân loại từ media cùng các kiểm tra chất lượng ASR nâng cao cần đánh giá
-trước khi bật.
+Khi PhoWhisper nhận ra lời nói, Android chỉ gửi văn bản để phân tích như khi
+gõ. Nếu phiên âm lỗi hoặc rỗng, ứng dụng tự gửi bản ghi hợp lệ đến API để
+Gemini phiên âm. Văn bản phục hồi vẫn qua Model 1 và quy tắc tách số tiền,
+với tối đa một lần gọi Gemini cho cả lượt nhập. Nếu Qwen không đọc được
+hóa đơn, API tự thử lại bằng Gemini với ảnh gốc. Tổng tiền hợp lệ nhưng
+chưa khớp chi tiết được giữ để kiểm tra. Khi không tạo được nháp, chọn
+**Nhập thủ công**. Xem [ADR 0008](docs/adr/0008-shared-ingestion-model-runtime.md).
 
 Backend tính số dư và hạn mức từ kế hoạch cùng giao dịch đã xác nhận. LLM chỉ diễn giải
 hoặc đề xuất dữ liệu cần kiểm tra. SQLCipher, nháp offline và bộ điều phối fallback
