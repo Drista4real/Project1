@@ -861,6 +861,35 @@ Known limits:
   again. A goal is never bound without the user's tap, and never without
   its flag.
 
+## Addendum (2026-12-13): resuming and reopening a conversation
+
+- **The chat resumes the latest conversation.** Opening the chat reads
+  `GET /chat/sessions?limit=1` and continues the most recently updated
+  session, with its messages, chips and slots, so a goal asked half way is
+  not lost. A session is created only when the user has none, or when the
+  list cannot be read: the composer is never locked by the history.
+  "Cuộc trò chuyện mới" still creates a session.
+- **The history button lists every conversation.** It reads pages of 20,
+  newest first, and reads the next page when the end of the list comes into
+  view, until `offset + items` reaches `total`. Picking a row reopens that
+  session once its history is read; nothing can be sent before. An answer
+  still in flight for the session the user left is dropped on arrival (the
+  server stores it on its own session). Coming back to that session waits
+  for the answer before its history is read, so the answer is shown. A row that moved up between two pages is listed
+  once; a session that moved above the rows already read shows next time.
+- **A row is told apart by** the goal name in its slots, else the first line
+  of its first user message (`preview`, at most 80 characters), else the time
+  it last changed, in Asia/Ho_Chi_Minh. `preview` is an optional field of the
+  list only, read by embedding the first user message in the same PostgREST
+  query: no migration. If the embedding fails the list is read without it.
+- **No reply is raw JSON.** When the model cannot put a tool result into
+  words, the user reads a server sentence without figures (RULES.md Rule 1).
+  Any reply that is, or carries, JSON is replaced by that sentence before it
+  is stored or sent, and a reply stored as JSON earlier is shown the same way.
+  After a write that worked the sentence says it need not be sent again,
+  since a repeated request carries a new idempotency key. A batch whose
+  caption or chip is JSON is not shown: the user is asked to say it again.
+
 ## Left for later
 
 - The goal slots, the deadline question and the system prompt of the goal
