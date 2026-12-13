@@ -11,6 +11,7 @@ class BudgetSlots {
     this.durationDays,
     this.savingsTarget,
     this.fixedExpenses,
+    this.goalName,
   });
 
   final num? totalIncome;
@@ -18,11 +19,15 @@ class BudgetSlots {
   final num? savingsTarget;
   final num? fixedExpenses;
 
+  /// The name of the goal the conversation is planning for, if any.
+  final String? goalName;
+
   factory BudgetSlots.fromJson(Map<String, dynamic> json) => BudgetSlots(
     totalIncome: readDouble(json['total_income']),
     durationDays: readInt(json['duration_days']),
     savingsTarget: readDouble(json['savings_target']),
     fixedExpenses: readDouble(json['fixed_expenses']),
+    goalName: (json['goal'] as Map?)?['name'] as String?,
   );
 }
 
@@ -186,6 +191,32 @@ class ChatSession {
       (json['slots'] as Map?)?.cast<String, dynamic>() ?? const {},
     ),
   );
+}
+
+/// One page of the user's conversations, most recent first.
+class ChatSessionPage {
+  const ChatSessionPage({
+    required this.items,
+    required this.total,
+    required this.offset,
+  });
+
+  final List<ChatSession> items;
+  final int total;
+  final int offset;
+
+  /// True while the server holds sessions after this page.
+  bool get hasMore => offset + items.length < total;
+
+  factory ChatSessionPage.fromJson(Map<String, dynamic> json) =>
+      ChatSessionPage(
+        items: ((json['items'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((item) => ChatSession.fromJson(item.cast<String, dynamic>()))
+            .toList(),
+        total: (json['total'] as num?)?.toInt() ?? 0,
+        offset: (json['offset'] as num?)?.toInt() ?? 0,
+      );
 }
 
 /// The assistant's answer to one message.

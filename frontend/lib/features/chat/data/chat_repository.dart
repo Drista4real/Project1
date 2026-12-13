@@ -7,6 +7,9 @@ abstract interface class ChatRepository {
 
   Future<ChatSession> createSession({String title});
 
+  /// The user's conversations, most recent first.
+  Future<ChatSessionPage> sessions({int limit, int offset});
+
   Future<ChatSession> session(int sessionId);
 
   Future<List<ChatMessage>> messages(int sessionId);
@@ -38,6 +41,17 @@ class BackendChatRepository implements ChatRepository {
     return ChatSession.fromJson(
       decodeObject(response['session']),
     );
+  }
+
+  @override
+  Future<ChatSessionPage> sessions({int limit = 20, int offset = 0}) async {
+    final response =
+        await client.request(
+              'GET',
+              '/chat/sessions?limit=$limit&offset=$offset',
+            )
+            as Map<String, dynamic>;
+    return ChatSessionPage.fromJson(response);
   }
 
   @override
