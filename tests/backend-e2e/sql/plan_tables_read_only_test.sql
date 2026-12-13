@@ -75,7 +75,7 @@ BEGIN
   FOREACH v_table IN ARRAY v_tables LOOP
     FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
       FOREACH v_privilege IN ARRAY ARRAY[
-        'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'
+        'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'
       ] LOOP
         IF has_table_privilege(v_role, v_table, v_privilege) THEN
           v_failures := v_failures || (v_role || ' has ' || v_privilege || ' on ' || v_table::text);

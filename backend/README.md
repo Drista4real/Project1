@@ -600,7 +600,10 @@ and [Flutter HTTP networking](https://docs.flutter.dev/cookbook/networking/fetch
 Open **Cài đặt → Quản lý tài chính** in Flutter. Each module has a paginated list,
 detail/edit form, create action and deletion confirmation. System categories
 are read-only. Profiles support reading and editing; Supabase Auth owns their
-creation and deletion. The public connection-test `notes` table is excluded.
+creation and deletion. The admin-only connection-test table `public.notes`
+is excluded. [Client privileges](supabase/migrations/202612130001_client_privileges.sql)
+preserve signed-in access under RLS, including guests. The `notes` fields
+on goals and loans remain available to their owners.
 
 The API uses a fixed resource registry, schema validation in the domain layer,
 reference checks in the application layer and user-scoped Supabase repositories.

@@ -635,8 +635,9 @@ CREATE POLICY "chat_messages_all_own" ON public.ai_chat_messages FOR ALL
     WHERE s.id = session_id AND s.user_id = (SELECT auth.uid())
   ));
 
--- 12. Notes (bảng test)
-CREATE POLICY "notes_public_access" ON public.notes FOR ALL USING (true) WITH CHECK (true);
+-- 12. Bảng thử kết nối chỉ dành cho quản trị. Giữ RLS và không cấp policy cho client.
+REVOKE ALL ON TABLE public.notes FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON SEQUENCE public.notes_id_seq FROM PUBLIC, anon, authenticated;
 
 -- ==============================================================================
 -- DỮ LIỆU DANH MỤC MẪU CHUẨN KAKEIBO (SYSTEM DEFAULT CATEGORIES)
