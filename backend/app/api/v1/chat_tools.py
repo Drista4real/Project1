@@ -6,6 +6,7 @@ into a service call and render the result as plain JSON (ADR 0009).
 """
 
 import logging
+import traceback
 from datetime import date
 from decimal import Decimal
 from uuid import UUID
@@ -26,6 +27,7 @@ from app.application.chat_tools import (
     ConfirmGoalPlanArgs,
     ConfirmRebalanceArgs,
     CreateBudgetPlanArgs,
+    EstimateGoalCostArgs,
     ProposeGoalPlanArgs,
     ProposeRebalanceArgs,
     QuestionOptionArgs,
@@ -35,6 +37,7 @@ from app.application.chat_tools import (
     ToolHandler,
     ToolRegistry,
     ToolSpec,
+    goal_cost_query,
     ratio_amount,
 )
 from app.domain.budget_plan import (
@@ -45,6 +48,8 @@ from app.domain.budget_plan import (
     plan_day,
 )
 from app.domain.chat import (
+    GoalCostSearch,
+    GoalCostUnavailable,
     PlacesSearch,
     deadline_answer,
     deadline_label,
@@ -81,6 +86,13 @@ _PROPOSE_DESCRIPTION = (
     "các lựa chọn để người dùng bấm. account_id chỉ lấy từ ví mà công cụ đã "
     "đưa ra (mã ví trong lựa chọn người dùng bấm); chưa có thì bỏ trống để "
     "công cụ hỏi ví."
+)
+
+_GOAL_COST_DESCRIPTION = (
+    "Tìm giá tham khảo trên Google cho một chuyến đi người dùng muốn để dành: "
+    "nơi đến, số người, số đêm và tháng đi, đúng như người dùng đã nói. Chỉ "
+    "đọc; máy chủ tự trả lời kết quả. Không đưa tên, số dư, thu nhập hay "
+    "email vào. Kết quả không phải số tiền mục tiêu: người dùng tự gõ số."
 )
 
 _PLACES_DESCRIPTION = (
@@ -458,6 +470,45 @@ def _search_places_handler(places: PlacesSearch):
     return handler
 
 
+class _NoGoalCostSearch:
+    """The goal cost source of a registry built without one: always off."""
+
+    available = False
+
+    async def estimate(self, query: str):  # pragma: no cover - never called
+        raise GoalCostUnavailable("not_configured")
+
+
+def _estimate_goal_cost_handler(search: GoalCostSearch):
+    """Bind the goal cost tool to the grounded search (ADR 0018).
+
+    The query is the server's template over the checked arguments. Off,
+    failed or without a source, the tool says so and the user types the
+    amount, as the places tool does without a key.
+    """
+
+    async def handler(arguments: EstimateGoalCostArgs) -> dict:
+        if not search.available:
+            return {"available": False, "reason": "not_configured"}
+        try:
+            estimate = await search.estimate(goal_cost_query(arguments))
+        except GoalCostUnavailable as error:
+            # A fixed reason: a filter that withholds everything shows here.
+            logger.info("Goal cost estimate withheld: %s", error.reason)
+            return {"available": False, "reason": error.reason}
+        except Exception as error:  # noqa: BLE001 - the user types the amount
+            # Where, not what: the message may hold the query or the answer.
+            frame = traceback.extract_tb(error.__traceback__)[-1:]
+            where = f"{frame[0].filename}:{frame[0].lineno}" if frame else "?"
+            logger.warning(
+                "Goal cost search failed: %s at %s", type(error).__name__, where
+            )
+            return {"available": False, "reason": "failed"}
+        return {"available": True, **estimate.model_dump(mode="json")}
+
+    return handler
+
+
 def _option_amount(option: QuestionOptionArgs) -> str | None:
     """Compute the figure behind a ratio option.
 
@@ -539,8 +590,17 @@ def _sum_amounts_handler():
     return handler
 
 
-def build_tool_registry(*, client, user_id: str, places: PlacesSearch) -> ToolRegistry:
-    """Build the registry with every tool bound to its service."""
+def build_tool_registry(
+    *,
+    client,
+    user_id: str,
+    places: PlacesSearch,
+    goal_cost: GoalCostSearch | None = None,
+) -> ToolRegistry:
+    """Build the registry with every tool bound to its service.
+
+    Without a goal cost source the estimate tool reports itself unavailable.
+    """
     handlers = (
         ToolHandler(
             spec=ToolSpec(
@@ -623,8 +683,31 @@ def build_tool_registry(*, client, user_id: str, places: PlacesSearch) -> ToolRe
             ),
             handler=_confirm_goal_plan_handler(client, user_id),
         ),
+        ToolHandler(
+            spec=ToolSpec(
+                name="estimate_goal_cost",
+                description=_GOAL_COST_DESCRIPTION,
+                writes=False,
+                input_model=EstimateGoalCostArgs,
+            ),
+            handler=_estimate_goal_cost_handler(goal_cost or _NoGoalCostSearch()),
+        ),
     )
     return ToolRegistry(handlers)
+
+
+def goal_cost_search_or_off() -> GoalCostSearch:
+    """The grounded search, or one that is off when it cannot be built.
+
+    The rest of the chat must not fail with it.
+    """
+    from app.infrastructure.ai.grounding.goal_cost import build_goal_cost_search
+
+    try:
+        return build_goal_cost_search()
+    except Exception as error:  # noqa: BLE001 - the user types the amount
+        logger.warning("Goal cost search unavailable: %s", type(error).__name__)
+        return _NoGoalCostSearch()
 
 
 def build_chat_service(context) -> ChatService:
@@ -637,6 +720,7 @@ def build_chat_service(context) -> ChatService:
         client=context.client,
         user_id=context.user_id,
         places=places,
+        goal_cost=goal_cost_search_or_off(),
     )
     model = GeminiChatModel()
     return ChatService(

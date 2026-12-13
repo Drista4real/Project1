@@ -16,6 +16,8 @@ The registry enforces the rules of `docs/DYNAMIC_BUDGET_SPEC.md` section 10:
 6. A writing tool carries the expected plan version.
 """
 
+import re
+import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -39,6 +41,7 @@ from app.domain.chat import (
     MAX_QUESTIONS_PER_BATCH,
     ToolCall,
     ToolOutcome,
+    money_spans,
 )
 
 #: The tools the assistant may call.
@@ -52,6 +55,7 @@ TOOL_NAMES: tuple[str, ...] = (
     "sum_amounts",
     "propose_goal_plan",
     "confirm_goal_plan",
+    "estimate_goal_cost",
 )
 
 #: Tools that write finance data. Only these need an idempotency key.
@@ -384,6 +388,134 @@ class SumAmountsArgs(BaseModel):
         if any(value < 0 for value in values):
             raise ValueError("An amount cannot be negative")
         return values
+
+
+#: Words about the user's money or identity, compared without Vietnamese
+#: marks; none belongs in a place name.
+_PRIVATE_WORDS = re.compile(
+    r"\b(?:"
+    + "|".join(
+        word.replace(" ", r"[\s-]*")
+        for word in (
+            "so du",
+            "thu nhap",
+            "tien luong",
+            "muc luong",
+            "luong thang",
+            "tai khoan",
+            "mat khau",
+            "ngan hang",
+            "so dien thoai",
+            "sdt",
+            "e mail",
+            "gmail",
+            "toi",
+            "ho ten",
+            "ten la",
+            "name",
+            "luong \\d+",
+            "balance",
+            "salary",
+            "income",
+            "password",
+            "phone",
+            "account",
+            "bank",
+        )
+    )
+    + r")\b"
+)
+
+#: A place name holds a few digits at most ("Quận 10", "2027"); more could
+#: be a balance or a phone number however it is grouped.
+_MAX_DESTINATION_DIGITS = 4
+_MAX_DESTINATION_WORDS = 8
+
+
+def _plain(text: str) -> str:
+    """Lower case without any Vietnamese mark, đ read as d."""
+    decomposed = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
+    return "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
+
+
+def _is_place_char(char: str) -> bool:
+    """A Latin letter (ø, ł too) with or without marks, a digit, or , - space."""
+    if char in " ,-0123456789đĐ":
+        return True
+    base, *marks = unicodedata.normalize("NFD", char)
+    return (
+        base.isalpha()
+        and unicodedata.name(base, "").startswith("LATIN ")
+        and all(unicodedata.category(mark) == "Mn" for mark in marks)
+    )
+
+
+class EstimateGoalCostArgs(BaseModel):
+    """Arguments for `estimate_goal_cost` (ADR 0018).
+
+    Only what the search needs, in fields the server checks: the query is
+    built from them by `goal_cost_query`, never from chat text, and carries
+    no balance, income, name or e-mail. `destination` is the user's words as
+    the model copies them, so it is held to a place name.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    destination: str = Field(min_length=1, max_length=80)
+    people: int = Field(ge=1, le=20)
+    nights: int = Field(ge=0, le=60)
+    #: YYYY-MM; a string, since the Gemini dialect has no date format.
+    travel_month: str = Field(min_length=7, max_length=7)
+
+    @field_validator("destination", mode="before")
+    @classmethod
+    def compose_destination(cls, value: object) -> object:
+        """NFC first, so the length limit counts characters, not marks."""
+        return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
+
+    @field_validator("destination")
+    @classmethod
+    def clean_destination(cls, value: str) -> str:
+        """A place name: letters, digits, spaces, commas and hyphens only."""
+        from app.application.chat import looks_like_injection
+
+        if not all(_is_place_char(char) for char in value):
+            raise ValueError("destination may hold only a place name")
+        value = " ".join(value.split())
+        if not any(char.isalpha() for char in value):
+            raise ValueError("destination needs a place name")
+        if sum(char.isdigit() for char in value) > _MAX_DESTINATION_DIGITS:
+            raise ValueError("destination cannot hold a long number")
+        if len(re.findall(r"[^\s,]+", value)) > _MAX_DESTINATION_WORDS:
+            raise ValueError("destination is too long for a place name")
+        if re.search(r"\b(?:https?|www)\b", value, re.IGNORECASE):
+            raise ValueError("destination cannot hold a web address")
+        if money_spans(value) or money_spans(_plain(value)):
+            raise ValueError("destination cannot hold an amount of money")
+        if _PRIVATE_WORDS.search(_plain(value)):
+            raise ValueError("destination cannot hold personal finance data")
+        if looks_like_injection(value):
+            raise ValueError("destination cannot hold an instruction")
+        return value
+
+    @field_validator("travel_month")
+    @classmethod
+    def validate_travel_month(cls, value: str) -> str:
+        """A calendar month written YYYY-MM."""
+        if not re.fullmatch(r"[0-9]{4}-(?:0[1-9]|1[0-2])", value):
+            raise ValueError("travel_month must be YYYY-MM")
+        return value
+
+
+def goal_cost_query(arguments: EstimateGoalCostArgs) -> str:
+    """The search query, from a fixed template and the checked fields only."""
+    year, month = arguments.travel_month.split("-")
+    stay = f"{arguments.nights} đêm" if arguments.nights else "đi trong ngày"
+    return (
+        f"Chi phí tham khảo của chuyến du lịch {arguments.destination} cho "
+        f"{arguments.people} người, {stay}, vào tháng {month}/{year}: vé đi lại, "
+        "chỗ ở, ăn uống, vé tham quan. Ghi đơn vị tiền tệ của từng mức giá."
+    )
 
 
 class ToolSpec(BaseModel):

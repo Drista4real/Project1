@@ -1,0 +1,38 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "text": "Vé xe khách đi Đà Lạt khoảng 300.000đ/người mỗi chiều. Khách sạn 3 sao từ 800.000 VND/đêm. Chuyến đi 3 đêm cho 2 người vào tháng 03/2027."
+          }
+        ]
+      },
+      "finishReason": "STOP",
+      "groundingMetadata": {
+        "webSearchQueries": [
+          "chi phí du lịch Đà Lạt"
+        ],
+        "searchEntryPoint": {
+          "renderedContent": "<style>.container{display:flex}</style><div class=\"container\"><a class=\"chip\" href=\"https://www.google.com/search?q=chi+phi+da+lat\">chi phí du lịch Đà Lạt</a></div>"
+        },
+        "groundingChunks": [
+          {
+            "web": {
+              "uri": "https://example.vn/xe-khach-da-lat",
+              "title": "example.vn"
+            }
+          },
+          {
+            "web": {
+              "uri": "https://example.com/khach-san-da-lat",
+              "title": "example.com"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "modelVersion": "gemini-3.8-flash"
+}

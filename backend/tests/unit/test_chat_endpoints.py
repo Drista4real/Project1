@@ -95,6 +95,7 @@ def client(monkeypatch):
         ConfirmGoalPlanArgs,
         ConfirmRebalanceArgs,
         CreateBudgetPlanArgs,
+        EstimateGoalCostArgs,
         ProposeGoalPlanArgs,
         ProposeRebalanceArgs,
         SearchNearbySimilarPlacesArgs,
@@ -193,6 +194,15 @@ def client(monkeypatch):
                     description="Apply a goal plan",
                     writes=True,
                     input_model=ConfirmGoalPlanArgs,
+                ),
+                handler=noop,
+            ),
+            ToolHandler(
+                spec=ToolSpec(
+                    name="estimate_goal_cost",
+                    description="Look up what a trip may cost",
+                    writes=False,
+                    input_model=EstimateGoalCostArgs,
                 ),
                 handler=noop,
             ),

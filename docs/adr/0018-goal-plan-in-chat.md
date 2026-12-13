@@ -890,6 +890,135 @@ Known limits:
   since a repeated request carries a new idempotency key. A batch whose
   caption or chip is JSON is not shown: the user is asked to say it again.
 
+## Addendum (2026-12-13): the goal cost tool, built and switched off
+
+`estimate_goal_cost` (`backend/app/infrastructure/ai/grounding/goal_cost.py`,
+the handler in `backend/app/api/v1/chat_tools.py`) is built as option A and
+is **off**. It changes nothing above; where DAN-22 asked for more than this
+ADR allows, this ADR won. Rules this ADR left open or that change it:
+
+- **No items, no price levels.** DAN-22 asked for a list of items with a
+  price range, a unit and a source each, and for "tiết kiệm / trung bình /
+  tự nhập" chips. The result is the Grounded Result as it came: its text,
+  its `searchEntryPoint` as `search_entry_point`, the sources (URL, title)
+  and `fetched_at`. No price is parsed, so there are no item chips; the user
+  types the goal amount, which reaches `propose_goal_plan` as the
+  `target_amount` it already takes. No third amount source and no sum are
+  added, and `propose_goal_plan` does not change.
+- **"A price without a source is dropped" withholds the result.** The text
+  may not be modified, so a price cannot be cut out of it. An amount of
+  money is a number with a Vietnamese unit, with or without marks (đ, d, ₫,
+  đồng, VND, k, nghìn, ngàn, triệu, tr, tỷ, củ, and shorthand such as 1tr2
+  or 2k5, and unmarked cu, do, do la, ti), a currency word (đô la, dollar, euro, yên,
+  baht, nhân dân tệ…), a currency symbol (also S$, HK$ and $300k) or a
+  currency code, alone or as a range ($30–400 and $1.2M–1.5M are one
+  amount; $.50 counts). Up to seven groups of three may be split by a dot, a
+  comma or a space, narrow ones included (1 200 000). A support is valid
+  when one of its chunk indices points to an existing chunk whose web URI is
+  `http` or `https` with a plain host name and a valid port; a malformed URI
+  is skipped. A segment names its part (0 when left out), and a part that is
+  not shown (a thought, an image) covers nothing. The segment is placed by
+  its UTF-8 byte offsets when the answer shows one part only and they fall
+  on character boundaries and hold its
+  text; else by its text, found exactly once: a text that appears twice
+  covers nothing, since which occurrence was meant is unknown. Segments that
+  touch or overlap are joined, so an amount split between two stays covered.
+  An amount outside every valid segment withholds the whole result
+  (`unsourced_amount`); a date or a count of nights or people does not. An
+  answer with no valid support (`no_sources`), no text (`empty`), a finish
+  other than `STOP` or none (`incomplete`), or blank or missing Search Suggestions
+  (`no_search_suggestions`, which Google requires beside the result) is not
+  shown either; each withheld answer
+  is logged with its reason only, and an unexpected failure with its class
+  and the file and line it came from, never its message. The sources listed are the chunks a valid
+  support cites.
+- **The query: a deliberate departure.** The goal slots hold no
+  destination, people or nights, so the query is built from the tool's own
+  arguments, not from the slots: `destination` (at most 80 characters),
+  `people` (1 to 20), `nights` (0 to 60) and `travel_month` (`YYYY-MM`), with
+  `extra="forbid"`. `destination` is the user's words as the model copies
+  them, not raw chat text. It is NFC-normalized before any check, its length
+  included, then holds only Latin (ø and ł too)
+  letters with or without Vietnamese marks, digits, spaces, commas and
+  hyphens, and is refused with a URL, an e-mail or "@", a line break, more
+  than four digits in all (however they are grouped), more than eight words
+  (split at spaces or commas),
+  an amount of money (also once marks are stripped), words about the user's
+  money or identity in Vietnamese or English (số dư, thu nhập, lương, tài
+  khoản, mật khẩu, ngân hàng, số điện thoại, email or e-mail, tôi, họ tên,
+  tên là, lương followed by a number, balance, salary, income, password,
+  phone, account, bank, name), compared without
+  marks and with spaces or
+  hyphens inside them ignored, or text that `looks_like_injection` catches.
+  `travel_month` takes ASCII digits only. A refused call searches nothing
+  and the server answers, in Vietnamese, that it searches only by place,
+  people, nights and month. The server writes the query from one
+  template ("Chi phí tham khảo của chuyến du lịch <nơi đến> cho <n> người,
+  <n> đêm, vào tháng MM/YYYY: …"). None of these fields is stored in the goal
+  slots or `budget_slots`.
+- **A grounding 429 is final.** `generate_with_fallback` takes an optional
+  `may_fall_back`; grounding passes one that refuses a 429 or
+  `RESOURCE_EXHAUSTED` and keeps the other reasons, so a 503 or a timeout
+  still tries the second model. The chat keeps the default and still falls
+  back on a 429 (DAN-26); a test holds both.
+- **The server answers the turn.** As for a goal plan, the model does not
+  explain the result: the reply is a server sentence with the fetch time and
+  no figure, and the result lives only in the turn's tool call and the
+  stored tool trace (`ai_chat_messages.tool_result`). The replayed history
+  carries only that sentence, so the Grounded Result never reaches the chat
+  model. Off, failed or withheld, the sentence asks the user to type the
+  amount (a 429 says the searches are spent for now, as a per-minute limit
+  answers 429 too).
+- **Off by default.** `GEMINI_GROUNDING_ENABLED` must be `true`, `1` or
+  `yes`, and a Gemini client must exist; `.env.example` sets it `false`.
+  The tool is always declared, as the places tool is: off, it answers
+  `not_configured` and the user types the amount. A search that cannot be
+  built (the client fails to start) is off too, so the rest of the chat
+  keeps working.
+- **The prompt.** `finance-assistant-v5` gains three lines in the goal
+  section: the tool may be called with the trip the user described, without
+  name, balance or income, and only a typed amount counts afterwards. The
+  prompt grew from 10,291 to 10,525 characters. The version tag is not
+  bumped, since a test of the goal flow pins it.
+
+The tool may be switched on only when **all three** of these hold, and none
+does today:
+
+1. **Plan gate: open.** No request has been sent with the project's key;
+   the free tier still counts as without grounding.
+2. **Terms gate: open.** Unchecked in particular: whether a server sentence
+   above the result counts as interspersing content, whether withholding a
+   whole result counts as modifying it, and the two-year limit on keeping
+   Grounded Results in chat history, which nothing enforces: the tool trace
+   lives as long as its message.
+3. **Client gate: open.** The app renders `search_entry_point` (HTML) as
+   Google requires. The Flutter client does not read the new fields yet;
+   the library to render the HTML is not chosen.
+
+Known limits:
+
+- The amount pattern is a pattern: an amount in words ("năm trăm nghìn"), a
+  unit it does not list, a number split from its unit or text in decomposed
+  Unicode is not seen, and is then shown even without a source. The other
+  way round, a count or a date next to a unit ("3D/2N", "2 triệu khách",
+  "2027-03-15 300 USD") reads as money and can withhold a sound answer.
+- A dot, an apostrophe or brackets are refused, so "TP. Hồ Chí Minh" must be
+  written "TP Hồ Chí Minh"; refused, the server asks the user to say the
+  place again.
+- The request was never sent to the Gemini API: the tests use recorded
+  shapes of `groundingMetadata`, and the declaration passed the SDK's check
+  only.
+- A place name in a script other than Latin is refused, and a person's name
+  passes as a place name: nothing tells the two apart. "lương" alone is not
+  refused, since it opens place names such as Lương Sơn. The word lists
+  refuse what they name, not every way to say it: a statement about the
+  user's money or name in other words still reaches the query.
+- `strip_vietnamese_diacritics`, which `looks_like_injection` uses, leaves
+  ư, ơ, ô, ê, â and ă as they are; the destination check strips marks on its
+  own. The shared function is not changed here.
+- On the free tier the query (place, people, nights, month) is sent under
+  the unpaid terms described above.
+
 ## Left for later
 
 - The goal slots, the deadline question and the system prompt of the goal
@@ -897,7 +1026,7 @@ Known limits:
   test (DAN-23); the reads of the engine's inputs, the table and column
   migration, the proposal and the confirming RPC (DAN-24); and the tests of
   the flow (DAN-25) work with typed amounts and need no price search.
-- `estimate_goal_cost` (DAN-22) is a post-MVP feature, waiting on both
-  gates.
+- `estimate_goal_cost` (DAN-22) is built and off, waiting on both gates and
+  on a client that renders Search Suggestions (see the last addendum).
 - A goal plan at the start of a period, built from a newly declared income
   rather than from `carry`, is not designed.

@@ -10,7 +10,7 @@ never become an instruction (ADR 0010).
 import asyncio
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import httpx
@@ -198,6 +198,9 @@ CÁC GIAI ĐOẠN
    - Số tiền: chỉ con số người dùng đã gõ (target_amount), hoặc ratio cùng
      base_amount là con số người dùng đã nói. Thiếu số tiền thì hỏi bằng văn
      bản trong một lượt riêng. Không tự nghĩ ra hay ước giá.
+   - Người dùng hỏi một chuyến đi tốn bao nhiêu: có thể gọi estimate_goal_cost
+     với nơi đến, số người, số đêm, tháng đi họ đã nói (không đưa tên, số dư,
+     thu nhập). Máy chủ tự trả lời; sau đó vẫn chỉ dùng số người dùng tự gõ.
    - Hạn: thiếu thì gọi ask_user_question với các lựa chọn months_ahead 3, 6 và
      12; máy chủ ghi ngày lên chip. Khi người dùng bấm, chép đúng ngày
      YYYY-MM-DD trong ngoặc của câu trả lời vào target_date.
@@ -306,12 +309,14 @@ async def generate_with_fallback(
     contents: Any,
     config: Any,
     timeout_seconds: float,
+    may_fall_back: Callable[[Exception], bool] = _may_fall_back,
 ) -> tuple[Any, str]:
     """Ask the first model, and the next one once if the first is down.
 
     Every model gets the same contents and config, so a text prompt stays a
     text prompt and no function call history is replayed. Returns the
-    response and the model that produced it.
+    response and the model that produced it. `may_fall_back` decides which
+    failures pass to the next model; the chat keeps the default.
     """
     names = tuple(dict.fromkeys(name for name in models if name))
     failures: list[Exception] = []
@@ -325,7 +330,7 @@ async def generate_with_fallback(
             )
         except Exception as error:  # noqa: BLE001 - classified below
             failures.append(error)
-            if index + 1 == len(names) or not _may_fall_back(error):
+            if index + 1 == len(names) or not may_fall_back(error):
                 raise AllModelsFailed(failures) from error
             logger.warning(
                 "Gemini model %s failed (%s); falling back to %s",

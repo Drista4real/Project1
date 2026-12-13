@@ -15,6 +15,7 @@ import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from app.application.budget_plan import PURCHASE_NEEDS_A_PLAN_MESSAGE
@@ -26,6 +27,7 @@ from app.application.chat_choices import (
     with_goal_slots,
 )
 from app.application.chat_tools import ToolRegistry
+from app.domain.budget_plan import LOCAL_TIMEZONE
 from app.domain.chat import (
     QUESTION_TOOL,
     BudgetSlots,
@@ -195,6 +197,48 @@ def _goal_plan_text(outcome: ToolOutcome) -> str:
     if data.get("questions"):
         return GOAL_PLAN_INTRO
     return GOAL_PLAN_UNAVAILABLE
+
+
+#: The tool whose Grounded Result the server, not the model, introduces.
+GOAL_COST_TOOL = "estimate_goal_cost"
+
+#: A grounded estimate: the result itself, its Search Suggestions and its
+#: sources are shown below it as they came, so these words carry no figure
+#: of the result, only the moment it was fetched (ADR 0018).
+GOAL_COST_FOUND = (
+    "Mình đã tìm giá tham khảo trên Google lúc {fetched}. Kết quả và nguồn "
+    "nằm ngay bên dưới. Bạn xem rồi gõ số tiền bạn muốn đặt cho mục tiêu "
+    "nhé; mình không tự chọn số."
+)
+
+#: No estimate to show: the user types the amount, as without a places key.
+GOAL_COST_UNAVAILABLE = (
+    "Mình chưa tìm được giá có nguồn lúc này. Bạn gõ giúp mình số tiền cần "
+    "cho mục tiêu nhé."
+)
+
+#: The grounding allowance is spent, for the minute or for the day.
+GOAL_COST_QUOTA = (
+    "Lượt tìm giá đang tạm hết. Bạn gõ giúp mình số tiền cần cho mục tiêu nhé."
+)
+
+#: The model sent something that is not a trip: nothing was searched.
+GOAL_COST_INVALID = (
+    "Mình chỉ tìm giá được theo tên nơi đến, số người, số đêm và tháng đi. "
+    "Bạn nói lại nơi đến, hoặc gõ luôn số tiền cần cho mục tiêu nhé."
+)
+
+
+def _goal_cost_text(outcome: ToolOutcome) -> str:
+    """The server's words for a goal cost estimate: never the result's."""
+    data = outcome.data or {}
+    if data.get("available"):
+        moment = datetime.fromisoformat(str(data["fetched_at"]))
+        fetched = moment.astimezone(LOCAL_TIMEZONE).strftime("%H:%M %d/%m/%Y")
+        return GOAL_COST_FOUND.format(fetched=fetched)
+    if data.get("reason") == "quota":
+        return GOAL_COST_QUOTA
+    return GOAL_COST_UNAVAILABLE
 
 
 #: The answer when a tool result could not be put into words. It carries no
@@ -472,6 +516,9 @@ class ChatService:
         elif call.name == GOAL_PLAN_TOOL:
             # Only server-generated terms may be shown for a goal plan (ADR 0018).
             text = _goal_plan_text(outcome)
+        elif call.name == GOAL_COST_TOOL:
+            # A Grounded Result is shown as it came, never retold (ADR 0018).
+            text = _goal_cost_text(outcome)
         else:
             text = await self._explain_result(outcome)
             decided_by = getattr(self.model, "answered_by", None) or decided_by
@@ -528,6 +575,9 @@ class ChatService:
             # that the questions did not come through and that they can try
             # again.
             return QUESTION_RETRY
+        if outcome.name == GOAL_COST_TOOL:
+            # The validation text is English and names fields; nothing ran.
+            return GOAL_COST_INVALID
         if outcome.error == PURCHASE_NEEDS_A_PLAN_MESSAGE:
             # The sentence already says what to do next; a retry hint
             # would contradict it.
