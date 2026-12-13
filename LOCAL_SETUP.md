@@ -1,10 +1,10 @@
 # Kakeibo Zen • Kiểm thử riêng với Docker
 
-**Để chạy app hằng ngày, dùng [Kakeibo - Render](README.md).** Chỉ thực hiện
+**Để chạy app hằng ngày, dùng [Kakeibo - VPS](README.md).** Chỉ thực hiện
 các bước dưới đây khi cần dữ liệu mẫu cách ly. Nút Run của Dart và cấu hình
 VS Code mặc định vẫn kết nối dịch vụ chung, kể cả khi Docker đang chạy.
 
-**Đích đầu tiên** — Mở app trên Android, đăng nhập vào Supabase Local và nhìn thấy số dư mẫu **38.795.000 ₫** trong **Sổ thu chi**. Chỉ cần gói mã nguồn cho bước này. Không cần Render, tài khoản Supabase của nhóm, khóa AI hay GPU.
+**Đích đầu tiên** — Mở app trên Android, đăng nhập vào Supabase Local và nhìn thấy số dư mẫu **38.795.000 ₫** trong **Sổ thu chi**. Chỉ cần gói mã nguồn cho bước này. Không cần VPS, tài khoản Supabase của nhóm, khóa AI hay GPU.
 
 Hướng dẫn chính dành cho **Windows x64, PowerShell, Docker Desktop chạy Linux containers**. Chạy lệnh từ thư mục chứa `start-local.ps1`. Lần đầu cần Internet để tải thư viện, image Docker và công cụ Android. Nếu chưa có máy ảo, có thể chạy thử bằng Chrome ở mục 4.
 

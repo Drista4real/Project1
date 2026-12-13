@@ -2,7 +2,7 @@
     "version": "0.2.0",
     "configurations": [
         {
-            "name": "Kakeibo - Render",
+            "name": "Kakeibo - VPS",
             "type": "dart",
             "request": "launch",
             "cwd": "${workspaceFolder}/frontend",

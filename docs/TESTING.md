@@ -90,9 +90,9 @@ luồng toàn hệ thống.
 
 ## CI và CD
 
-Hai workflow cũ kiểm tra backend/E2E và dataset; workflow mới bổ sung Flutter.
-`render.yaml` đang đặt `autoDeployTrigger: off`: repo chưa có CD tự động được
-bảo vệ bằng test. Chưa đổi cấu hình deploy trong công việc này.
+GitHub Actions kiểm tra backend/E2E, dataset, Flutter và trình duyệt.
+Merge vào `develop` không tự cập nhật VPS. Sau khi kiểm tra kết quả CI,
+thực hiện [quy trình triển khai và khôi phục trên VPS](../deploy/vps/README.md).
 
 Trước khi bật CD: chốt nhánh release, staging và credential, cấu hình các check
 bắt buộc trong branch protection, rồi triển khai sau khi tất cả gate đã đạt;

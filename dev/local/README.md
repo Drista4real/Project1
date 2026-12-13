@@ -1,6 +1,6 @@
 # Dữ liệu giả để thử app trên máy cá nhân
 
-**Chạy app của nhóm?** Dùng [Kakeibo - Render](../../README.md).
+**Chạy app của nhóm?** Dùng [Kakeibo - VPS](../../README.md).
 Thư mục này chỉ phục vụ kiểm thử riêng với Supabase Local và dữ liệu mẫu.
 Xem [hướng dẫn thiết lập demo](../../LOCAL_SETUP.md) nếu cần chạy thử độc lập.
 

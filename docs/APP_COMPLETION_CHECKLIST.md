@@ -155,7 +155,7 @@ Luồng đích: **văn bản → model local → đạt ngưỡng: LOCAL; dướ
 - [ ] **I03** Chính sách tối thiểu hóa dữ liệu gửi Gemini/Qwen, mã hóa truyền/lưu phù hợp; thông tin thiết lập quyền riêng tư phải khớp nơi thực sự xử lý dữ liệu.
 - [ ] **I04** Docker cho API/worker/inference cài đúng dependencies; cung cấp model qua image, volume hoặc tải artifact có checksum. Image hiện chỉ copy requirements/app nên chưa mang đủ gói inference/checkpoint/cache.
 - [ ] **I05** Ghim môi trường inference tương thích artifact; kiểm thử cài từ máy sạch. Không nạp pickle không tin cậy; artifact có nguồn, version và checksum kiểm tra được.
-- [ ] **I06** Triển khai API, Redis, worker, scheduler và Supabase với tài nguyên phù hợp model/RAM/concurrency; môi trường staging riêng và kế hoạch chi phí. Render blueprint CRUD hiện chưa đủ vận hành các job AI.
+- [ ] **I06** [VPS](../deploy/vps/README.md) đã có API, Redis và worker. Cần đánh giá tài nguyên khi chạy đồng thời các tác vụ AI, bổ sung scheduler khi cần, chuẩn bị môi trường staging riêng và lập kế hoạch chi phí.
 - [ ] **I07** Tách liveness và readiness; readiness phản ánh dependency/model bắt buộc. Structured log có request/job ID, metrics latency/error/queue/model version và che nội dung tài chính nhạy cảm.
 - [ ] **I08** Backup database và thử restore; hướng dẫn migration, rollback app/model và xử lý migration không đảo ngược. Có cảnh báo lỗi dịch vụ, quota và chi phí cloud.
 
