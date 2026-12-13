@@ -52,7 +52,7 @@ jobs:
           mkdir -p test-reports
           set -o pipefail
           flutter test --no-pub --coverage --reporter expanded 2>&1 | tee test-reports/flutter.txt
-      - name: Build Android debug APK (without generated offline ASR models)
+      - name: Build Android debug APK with offline speech recognition
         shell: bash
         run: |
           set -o pipefail
@@ -71,6 +71,8 @@ jobs:
             echo "::warning::Maven Central returned HTTP 429. Retrying APK build in ${delay}s."
             sleep "$delay"
           done
+      - name: Verify packaged PhoWhisper assets
+        run: python3 scripts/check_voice_apk.py build/app/outputs/flutter-apk/app-debug.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:

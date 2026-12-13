@@ -1,6 +1,9 @@
+import 'dart:io' show File, FileSystemException;
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:image_picker/image_picker.dart';
 import 'package:project_one/core/network/backend_client.dart';
 
 class ReceiptImage {
@@ -11,9 +14,44 @@ class ReceiptImage {
 
 abstract interface class ReceiptInput {
   Future<ReceiptImage?> pick();
+  Future<ReceiptImage?> capture();
 }
 
 class FileReceiptInput implements ReceiptInput {
+  @override
+  Future<ReceiptImage?> capture() async {
+    XFile? photo;
+    try {
+      photo = await ImagePicker().pickImage(
+        source: ImageSource.camera,
+        maxWidth: 3000,
+        maxHeight: 3000,
+        imageQuality: 90,
+        requestFullMetadata: false,
+      );
+      return photo == null ? null : await _read(photo);
+    } on PlatformException catch (error) {
+      throw FinanceApiException(
+        error.code == 'camera_access_denied' ||
+                error.code == 'camera_access_restricted'
+            ? 'Hãy cấp quyền máy ảnh trong Cài đặt hoặc chọn ảnh có sẵn.'
+            : 'Không mở được máy ảnh. Hãy thử lại hoặc chọn ảnh có sẵn.',
+      );
+    } on FileSystemException {
+      throw const FinanceApiException(
+        'Không đọc được ảnh vừa chụp. Hãy chụp lại.',
+      );
+    } finally {
+      if (photo != null) {
+        try {
+          await File(photo.path).delete();
+        } on FileSystemException {
+          // The OS can also evict camera files from the temporary cache.
+        }
+      }
+    }
+  }
+
   @override
   Future<ReceiptImage?> pick() async {
     final file = await openFile(
@@ -30,7 +68,10 @@ class FileReceiptInput implements ReceiptInput {
         ),
       ],
     );
-    if (file == null) return null;
+    return file == null ? null : await _read(file);
+  }
+
+  Future<ReceiptImage> _read(XFile file) async {
     if (await file.length() > 8 * 1024 * 1024) {
       throw const FinanceApiException('Ảnh tối đa 8 MB. Hãy chọn ảnh nhỏ hơn.');
     }

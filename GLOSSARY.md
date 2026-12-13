@@ -47,7 +47,7 @@
   transcription or document extraction errors. Cloud-processing permissions are
   established before using the feature, not requested for each fallback.
 - **Receipt scan**: image-based receipt extraction through Model 4. The app's
-  "Hóa đơn" button selects a JPEG/PNG/WebP image for the authenticated
+  "Ảnh hóa đơn" button captures or selects a JPEG/PNG/WebP image for the authenticated
   `/api/v1/ingestion/receipt` route (ADR 0008, #102). One receipt produces one
   editable expense draft using the printed VND total and date; its items never
   become additional expenses. The user reviews and confirms before saving.

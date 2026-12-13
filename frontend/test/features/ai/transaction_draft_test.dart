@@ -17,6 +17,25 @@ TransactionDraft draft({
 );
 
 void main() {
+  test('review restores common phrases and preserves names, tags and time', () {
+    final result = ReviewTransaction.fromDraft(
+      1,
+      draft(text: 'An trua 65k, ca phe ở Highland 12h30 #cat toc'),
+      [],
+      [],
+    );
+    expect(result.description, 'Ăn trưa 65K, cà phê ở Highland 12h30 #cat toc');
+  });
+
+  test('review leaves unknown descriptions and accented words alone', () {
+    final result = ReviewTransaction.fromDraft(
+      1,
+      draft(text: 'Tóc Tiên 200.000đ, Bobcat toc 20kg'),
+      [],
+      [],
+    );
+    expect(result.description, 'Tóc Tiên 200.000đ, Bobcat toc 20kg');
+  });
   const cash = Account(id: 1, name: 'Tiền mặt');
   const bank = Account(id: 2, name: 'Vietcombank');
   test('a named wallet still spends from the single balance', () {

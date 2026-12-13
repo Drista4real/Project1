@@ -248,9 +248,13 @@ Future<List<String>> _installBundledModel() async {
     return paths;
   } on VoiceInputException {
     rethrow;
+  } on FileSystemException {
+    throw const VoiceInputException(
+      'Không thể cài bộ nhận dạng giọng nói. Hãy kiểm tra dung lượng trống rồi thử lại.',
+    );
   } catch (_) {
     throw const VoiceInputException(
-      'Ứng dụng chưa có model tiếng Việt offline. Hãy dùng bản có PhoWhisper hoặc nhập chữ.',
+      'Không đọc được bộ nhận dạng tiếng Việt. Hãy cập nhật ứng dụng hoặc nhập chữ.',
     );
   }
 }

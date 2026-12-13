@@ -1,6 +1,8 @@
 # Offline Vietnamese speech model
 
-From the repository root, run:
+Android builds automatically copy verified local files or download missing
+artifacts from the pinned GitHub Release. To pre-stage them manually, run
+these commands from the repository root.
 
 ```powershell
 python backend/scripts/download_asr_model.py

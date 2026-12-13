@@ -1,5 +1,6 @@
 import 'package:project_one/features/finance/domain/entities/account.dart';
 import 'package:project_one/features/finance/domain/entities/category.dart';
+import 'review_description.dart';
 
 class TransactionDraft {
   const TransactionDraft({
@@ -67,8 +68,9 @@ class ReviewTransaction {
     int id,
     TransactionDraft draft,
     List<Account> accounts,
-    List<Category> categories,
-  ) {
+    List<Category> categories, {
+    bool isReceipt = false,
+  }) {
     final matches = categories
         .where(
           (category) =>
@@ -93,7 +95,7 @@ class ReviewTransaction {
     return ReviewTransaction(
       id: id,
       draft: draft,
-      description: draft.text,
+      description: isReceipt ? draft.text : reviewDescription(draft.text),
       amount: draft.amount?.toDouble(),
       type: draft.type,
       date: date,
