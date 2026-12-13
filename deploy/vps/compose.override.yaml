@@ -1,0 +1,45 @@
+services:
+  api:
+    image: kakeibo-api:${API_TAG:?Set API_TAG in .env}
+    build:
+      context: ./repo/backend
+      target: local-ai
+    mem_limit: 2g
+    memswap_limit: 2g
+    environment:
+      CLASSIFIER_DEVICE: cpu
+      CLASSIFIER_CPU_THREADS: "2"
+      CLASSIFIER_WARMUP: "true"
+      CLASSIFIER_LORA_MERGE: "false"
+      CLASSIFIER_LORA_DIR: /weights/checkpoints/classifier_lora
+      CLASSIFIER_LORA_CACHE_DIR: /weights/cache/phobert-lora
+      HF_HUB_OFFLINE: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      WEB_CONCURRENCY: "1"
+    volumes:
+      - type: bind
+        source: ./releases/${WEIGHTS_RELEASE:?Set WEIGHTS_RELEASE in .env}/weights
+        target: /weights
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      start_period: 60s
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+
+volumes:
+  caddy_data:
+  caddy_config:

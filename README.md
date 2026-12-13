@@ -49,6 +49,12 @@ trong APK và dịch vụ đã cấu hình trên bản deploy.
 Chỉ khi cần dữ liệu giả để kiểm thử độc lập mới dùng [demo Docker](LOCAL_SETUP.md).
 Các thay đổi backend trên máy chỉ xuất hiện trên Render sau khi triển khai.
 
+## Triển khai trên VPS
+
+Xem [cấu hình Docker Compose và hướng dẫn vận hành VPS](deploy/vps/README.md)
+để chạy PhoBERT + LoRA trên CPU, kết nối Flutter với API qua HTTPS và khôi phục
+phiên bản trước nếu cần.
+
 ## Hiện trạng triển khai
 
 | Phân hệ | Chức năng trong mã nguồn hiện tại |
