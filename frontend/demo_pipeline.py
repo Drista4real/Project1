@@ -14,10 +14,13 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.infrastructure.ai.cloud_vlm._common import CloudVLMError, configured_value
+from app.infrastructure.ai.cloud_vlm._common import CloudVLMError
 from app.infrastructure.ai.cloud_vlm._gemini import (
+    RECEIPT_TIMEOUT_SECONDS,
     configured_api_key,
+    configured_audio_model_name,
     configured_input_model_name,
+    configured_receipt_model_name,
     generate_structured,
 )
 from app.infrastructure.ai.cloud_vlm.qwen_client import QwenVLMReceiptExtractor
@@ -58,7 +61,9 @@ class DemoReceipt(ReceiptExtractionResult):
     discount_amount: int = Field(default=0, ge=0)
 
 
-def create_demo_client(api_key: str | None) -> genai.Client | None:
+def create_demo_client(
+    api_key: str | None, timeout_seconds: float = 20.0
+) -> genai.Client | None:
     """Limit each demo fallback to a single transport attempt."""
     if (
         "pytest" in sys.modules
@@ -77,7 +82,8 @@ def create_demo_client(api_key: str | None) -> genai.Client | None:
     return genai.Client(
         api_key=key.strip(),
         http_options=types.HttpOptions(
-            timeout=20_000, retry_options=types.HttpRetryOptions(attempts=1)
+            timeout=int(timeout_seconds * 1000),
+            retry_options=types.HttpRetryOptions(attempts=1),
         ),
     )
 
@@ -98,12 +104,13 @@ class DemoBudget:
         data: bytes | None = None,
         mime_type: str | None = None,
         model_name: str | None = None,
+        timeout_seconds: float = 20.0,
     ) -> Schema:
         """Reserve before awaiting; inline media and clients live within this task."""
         if self.used:
             raise CloudVLMError("Demo fallback budget exhausted", reason="budget")
         self.used = True
-        client = create_demo_client(self.api_key)
+        client = create_demo_client(self.api_key, timeout_seconds)
         if client is None:
             raise CloudVLMError(
                 "Gemini unavailable or not configured", reason="configuration"
@@ -122,7 +129,7 @@ class DemoBudget:
                 model_name or configured_input_model_name(),
                 contents,
                 schema,
-                20.0,
+                timeout_seconds,
             )
         finally:
             await client.aio.aclose()
@@ -349,8 +356,7 @@ class DemoPipeline:
                 Transcript,
                 data=data,
                 mime_type=mime_type,
-                model_name=configured_value("GEMINI_AUDIO_MODEL")
-                or configured_input_model_name(),
+                model_name=configured_audio_model_name(),
             )
             if not recovered.text:
                 raise CloudVLMError(
@@ -421,8 +427,8 @@ class DemoPipeline:
                 DemoReceipt,
                 data=data,
                 mime_type=mime_type,
-                model_name=configured_value("GEMINI_RECEIPT_MODEL")
-                or configured_input_model_name(),
+                model_name=configured_receipt_model_name(),
+                timeout_seconds=RECEIPT_TIMEOUT_SECONDS,
             )
             receipt = receipt_arithmetic(receipt)
             source = "GEMINI_IMAGE"

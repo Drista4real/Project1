@@ -7,7 +7,7 @@ class VoiceActivity {
   final bool hasSpeech, shouldFinish;
 }
 
-/// Audio energy endpointing; no sound leaves the device.
+/// Detect pauses on-device before attempting transcription.
 class VoiceActivityDetector {
   int _speechSamples = 0, _quietSamples = 0;
 

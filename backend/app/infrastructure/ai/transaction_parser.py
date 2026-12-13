@@ -76,13 +76,16 @@ class NaturalTransactionParser(ITransactionParser):
         *,
         expense_categories: tuple[str, ...] | None = None,
         income_categories: tuple[str, ...] | None = None,
+        allow_cloud: bool = True,
     ) -> None:
         """Use user labels without loading or exposing account balances."""
         self.expense_categories = expense_categories
         self.income_categories = income_categories
+        self.allow_cloud = allow_cloud
 
     async def parse(self, text: str, *, allow_cloud: bool = True) -> TransactionDraft:
         """Suggest one draft; ambiguous money is left for the user to enter."""
+        allow_cloud = allow_cloud and self.allow_cloud
         normalized, _ = VietnameseFinancialSlangNormalizer().normalize(text)
         amounts = [
             int(match.group().split()[0])
@@ -206,7 +209,7 @@ class NaturalTransactionParser(ITransactionParser):
             and d.transaction_type != "transfer"
             and d.confidence < 0.8
         ]
-        if not pending:
+        if not pending or not self.allow_cloud:
             return drafts
         if len(drafts) == 1:
             return (await self._resolve_existing_draft(drafts[0]),)

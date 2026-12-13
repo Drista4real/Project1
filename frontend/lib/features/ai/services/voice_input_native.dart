@@ -87,7 +87,6 @@ class OfflineVoiceInput implements VoiceInput, VoiceActivityInput {
           'Cần quyền micro để nhập giọng nói. Hãy cấp quyền trong Cài đặt.',
         );
       }
-      await _initialize();
       if (_disposed || generation != _generation) return;
       _pcm.clear();
       _detector = VoiceActivityDetector();
@@ -125,15 +124,14 @@ class OfflineVoiceInput implements VoiceInput, VoiceActivityInput {
       rethrow;
     } catch (_) {
       await cancel();
-      throw const VoiceInputException(
-        'Không thể bật micro hoặc model offline. Hãy thử lại.',
-      );
+      throw const VoiceInputException('Không thể bật micro. Hãy thử lại.');
     }
   }
 
   @override
   Future<String> stop() async {
     if (!_recording || _disposed) return '';
+    final generation = _generation;
     _recording = false;
     try {
       await _recorder.stop();
@@ -143,7 +141,9 @@ class OfflineVoiceInput implements VoiceInput, VoiceActivityInput {
       if (_audioError) {
         throw const VoiceInputException('Thu âm bị gián đoạn. Hãy nói lại.');
       }
-      final samples = pcm16Samples(_pcm.takeBytes());
+      if (_disposed || generation != _generation) return '';
+      final pcm = _pcm.takeBytes();
+      final samples = pcm16Samples(pcm);
       if (samples.length < 4000 ||
           !samples.any((sample) => sample.abs() > 0.005)) {
         throw const VoiceInputException(
@@ -152,25 +152,30 @@ class OfflineVoiceInput implements VoiceInput, VoiceActivityInput {
       }
       final response = ReceivePort();
       try {
+        // A missing ASR model must not prevent capturing the original audio.
+        await _initialize();
+        if (_disposed || generation != _generation) return '';
         _commands!.send([response.sendPort, samples]);
         final result = await response.first.timeout(
           const Duration(seconds: 90),
         );
-        if (result is! String || result.trim().isEmpty) {
-          throw const VoiceInputException(
-            'Chưa nhận ra nội dung. Hãy nói lại hoặc nhập chữ.',
-          );
+        if (result is String && result.trim().isNotEmpty) {
+          return result.trim();
         }
-        return result.trim();
+      } catch (_) {
+        _worker?.kill(priority: Isolate.immediate);
+        _worker = null;
+        _commands = null;
       } finally {
         response.close();
       }
+      if (_disposed || generation != _generation) return '';
+      throw UntranscribedAudio(pcm);
+    } on UntranscribedAudio {
+      rethrow;
     } on VoiceInputException {
       rethrow;
     } catch (_) {
-      _worker?.kill(priority: Isolate.immediate);
-      _worker = null;
-      _commands = null;
       throw const VoiceInputException(
         'Không thể phiên âm. Hãy thử lại hoặc nhập chữ.',
       );

@@ -158,12 +158,14 @@ Màn **Nhập Nhanh AI** nối ba cách nhập vào nháp giao dịch:
   Nội dung bản nháp được thêm dấu cho các cụm quen thuộc như “cat toc 100k”
   → “cắt tóc 100K”. Ô nhập giữ nguyên câu gốc.
 - **Ghi âm** dùng PhoWhisper trên Android để phiên âm rồi gửi bản chép
-  lời sang cùng API phân tích. Gradle tự [chuẩn bị Model 3](../docs/MODEL3_SETUP.md)
+  lời sang cùng API phân tích. Nếu phiên âm lỗi hoặc rỗng, app tự gửi bản ghi
+  có tín hiệu đến API để phiên âm dự phòng. Gradle tự [chuẩn bị Model 3](../docs/MODEL3_SETUP.md)
   khi build Android.
 - **Ảnh hóa đơn** cho phép chụp ảnh trên Android và iOS hoặc chọn ảnh có sẵn
   (JPEG/PNG/WebP tối đa 8 MB). Backend gọi Model 4 và trả một
   nháp theo tổng tiền VND, giữ ngày hóa đơn nếu đọc được. Ảnh được gửi đến dịch vụ
-  AI; lỗi dịch vụ được hiển thị để thử lại hoặc nhập thủ công.
+  AI. Nếu Qwen không đọc được tổng tiền hợp lệ, backend thử đọc ảnh bằng
+  Gemini một lần. Khi xử lý tự động thất bại, chọn **Nhập thủ công**.
 
 Mở nhập giao dịch qua dấu **+**; ô chat trên Trang chủ chỉ dành cho tin nhắn.
 Khi AI trả một giao dịch, bảng **Kiểm tra giao dịch** tự mở; nếu có nhiều giao

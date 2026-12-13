@@ -55,6 +55,7 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
     with WidgetsBindingObserver {
   final _text = TextEditingController();
   final _reviewAnchor = GlobalKey();
+  final _errorAnchor = GlobalKey();
   late final _api =
       widget.inputRepository ??
       BackendAiInputRepository(categories: () => _categories);
@@ -159,7 +160,20 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
     }
   }
 
-  Future<void> _analyze({ReceiptImage? receipt}) async {
+  void _showInputError(String message) {
+    setState(() => _error = message);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _errorAnchor.currentContext;
+      if (target == null || !target.mounted || _error != message) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.8,
+        duration: const Duration(milliseconds: 200),
+      );
+    });
+  }
+
+  Future<void> _analyze({ReceiptImage? receipt, bool allowCloud = true}) async {
     if (_analyzing ||
         _saving ||
         _loading ||
@@ -184,8 +198,14 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
     });
     try {
       final drafts = receipt == null
-          ? await _api.analyze(text)
+          ? await _api.analyze(text, allowCloud: allowCloud)
           : await _api.analyzeReceipt(receipt);
+      if (drafts.isEmpty) {
+        if (mounted && generation == _generation) {
+          _showInputError('Chưa đọc được giao dịch. Hãy thử lại.');
+        }
+        return;
+      }
       final reviewed = <ReviewTransaction>[];
       for (final draft in drafts) {
         var item = ReviewTransaction.fromDraft(
@@ -224,7 +244,7 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
       }
     } catch (error) {
       if (mounted && generation == _generation) {
-        setState(() => _error = '$error');
+        _showInputError('$error');
       }
     } finally {
       if (mounted) setState(() => _analyzing = false);
@@ -288,7 +308,7 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
       _recordingLimit = Timer(const Duration(seconds: 20), _finishVoice);
     } catch (error) {
       if (mounted && generation == _voiceGeneration) {
-        setState(() => _error = '$error');
+        _showInputError('$error');
       }
     } finally {
       if (mounted && generation == _voiceGeneration) {
@@ -301,6 +321,7 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
     if (!_recording || _voiceBusy) return;
     final generation = _voiceGeneration;
     var analyzeTranscript = false;
+    var recovered = false;
     _recordingLimit?.cancel();
     setState(() {
       _recording = false;
@@ -308,20 +329,26 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
       _transcribing = true;
     });
     try {
-      final transcript = await _voice.stop();
+      String transcript;
+      try {
+        transcript = (await _voice.stop()).trim();
+      } on UntranscribedAudio catch (audio) {
+        if (!mounted || generation != _voiceGeneration) return;
+        recovered = true;
+        transcript = (await _api.transcribe(audio.pcm)).trim();
+      }
       if (!mounted || generation != _voiceGeneration) return;
       if (transcript.isNotEmpty) {
         _text.text = transcript.substring(0, transcript.length.clamp(0, 2000));
         analyzeTranscript = true;
       } else {
-        setState(
-          () =>
-              _error = 'Chưa nhận được lời nói. Hãy kiểm tra micro và thử lại.',
+        _showInputError(
+          'Chưa nhận được lời nói. Hãy kiểm tra micro và thử lại.',
         );
       }
     } catch (error) {
       if (mounted && generation == _voiceGeneration) {
-        setState(() => _error = '$error');
+        _showInputError('$error');
       }
     } finally {
       if (mounted && generation == _voiceGeneration) {
@@ -329,7 +356,7 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
       }
     }
     if (analyzeTranscript && mounted && generation == _voiceGeneration) {
-      await _analyze();
+      await _analyze(allowCloud: !recovered);
     }
   }
 
@@ -406,7 +433,7 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
           ? await _receipt.capture()
           : await _receipt.pick();
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) _showInputError('$error');
     } finally {
       if (mounted) setState(() => _receiptBusy = false);
     }
@@ -697,6 +724,7 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
                     ),
                   if (_error != null)
                     Container(
+                      key: _errorAnchor,
                       margin: const EdgeInsets.only(top: 16),
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
@@ -726,10 +754,22 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
                               onPressed: _close,
                               child: const Text('Đóng để kiểm tra'),
                             ),
+                          if (!_uncertainSave &&
+                              !_saving &&
+                              !_analyzing &&
+                              !_voiceBusy &&
+                              !_recording &&
+                              !_receiptBusy &&
+                              _accounts.isNotEmpty)
+                            FilledButton.tonalIcon(
+                              onPressed: _manual,
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                              label: const Text('Nhập thủ công'),
+                            ),
                         ],
                       ),
                     ),
-                  if (_drafts.isEmpty && !_analyzing) ...[
+                  if (_drafts.isEmpty && !_analyzing && _error == null) ...[
                     const SizedBox(height: 18),
                     TextButton(
                       onPressed:

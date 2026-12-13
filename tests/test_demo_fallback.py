@@ -14,11 +14,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT))
 
+from frontend import demo_pipeline as pipeline  # noqa: E402
+
 from app.domain.interfaces.classifier_interface import (  # noqa: E402
     ClassificationResult,
 )
 from app.infrastructure.ai.cloud_vlm._common import CloudVLMError  # noqa: E402
-from frontend import demo_pipeline as pipeline  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -77,7 +78,7 @@ def cloud(monkeypatch: pytest.MonkeyPatch) -> tuple[AsyncMock, SimpleNamespace]:
             aclose=AsyncMock(),
         )
     )
-    monkeypatch.setattr(pipeline, "create_demo_client", lambda key: client)
+    monkeypatch.setattr(pipeline, "create_demo_client", lambda *args: client)
     return generate, client
 
 
@@ -381,6 +382,24 @@ def test_demo_client_disables_sdk_retries_without_changing_shared_transport(
     options = constructor.call_args.kwargs["http_options"]
     assert options.timeout == 20_000
     assert options.retry_options.attempts == 1
+
+
+def test_receipt_timeout_covers_sdk_and_async_wait(monkeypatch, qwen):
+    from google import genai
+
+    monkeypatch.setattr(pipeline, "sys", SimpleNamespace(modules={}))
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setenv("APP_ENV", "development")
+    qwen.extract_receipt.side_effect = CloudVLMError("Timeout", reason="timeout")
+    constructor = Mock()
+    constructor.return_value.aio.aclose = AsyncMock()
+    monkeypatch.setattr(genai, "Client", constructor)
+    read = AsyncMock(return_value=receipt())
+    monkeypatch.setattr(pipeline, "generate_structured", read)
+    demo = pipeline.DemoPipeline(local(), gemini_api_key="dummy-test-key")
+    asyncio.run(demo.image(b"\xff\xd8\xffimage", "image/jpeg"))
+    assert constructor.call_args.kwargs["http_options"].timeout == 30_000
+    assert read.await_args.args[4] == 30
 
 
 def test_invalid_final_receipt_fails_once_without_mock_success(

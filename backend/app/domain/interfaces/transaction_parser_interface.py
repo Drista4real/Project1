@@ -15,7 +15,7 @@ class TransactionDraft:
     transaction_type: Literal["expense", "income", "transfer"]
     category: str | None
     confidence: float
-    source: Literal["LOCAL", "GEMINI", "RULES", "UNAVAILABLE", "QWEN"]
+    source: Literal["LOCAL", "GEMINI", "RULES", "UNAVAILABLE", "QWEN", "GEMINI_IMAGE"]
     warnings: tuple[str, ...] = ()
     occurred_on: date | None = None
 

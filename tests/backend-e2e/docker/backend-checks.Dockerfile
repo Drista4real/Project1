@@ -11,6 +11,7 @@ RUN python -m pip install --no-cache-dir --require-hashes --only-binary=:all: -r
     && mkdir -p /reports \
     && chown checks:checks /workspace/backend /reports
 COPY backend/pyproject.toml ./pyproject.toml
+COPY backend/.env.example ./.env.example
 COPY backend/app ./app
 COPY backend/scripts ./scripts
 COPY backend/tests ./tests

@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from google import genai
 
 Schema = TypeVar("Schema", bound=BaseModel)
+RECEIPT_TIMEOUT_SECONDS = 30.0
 
 
 def configured_api_key() -> str | None:
@@ -33,13 +34,23 @@ def configured_fallback_model_name() -> str | None:
 
 def configured_input_model_name() -> str:
     """Use a separately configurable fast model for transaction classification."""
-    return configured_value("GEMINI_INPUT_MODEL") or "gemini-3.1-flash-lite"
+    return configured_value("GEMINI_INPUT_MODEL") or "gemini-3.5-flash-lite"
+
+
+def configured_audio_model_name() -> str:
+    return configured_value("GEMINI_AUDIO_MODEL") or configured_input_model_name()
+
+
+def configured_receipt_model_name() -> str:
+    return configured_value("GEMINI_RECEIPT_MODEL") or "gemini-4-hydrogen"
 
 
 def create_client(
     api_key: str | SecretStr | None,
     test_mode: bool | None,
     timeout_seconds: float,
+    *,
+    single_attempt: bool = False,
 ) -> "genai.Client | None":
     """Read explicit config or GEMINI_API_KEY; default tests never access the cloud."""
     if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
@@ -70,7 +81,12 @@ def create_client(
 
     return genai.Client(
         api_key=key.strip(),
-        http_options=types.HttpOptions(timeout=max(1, int(timeout_seconds * 1000))),
+        http_options=types.HttpOptions(
+            timeout=max(1, int(timeout_seconds * 1000)),
+            retry_options=(
+                types.HttpRetryOptions(attempts=1) if single_attempt else None
+            ),
+        ),
     )
 
 
@@ -95,7 +111,7 @@ async def generate_structured(  # noqa: UP047 -- Python 3.10+ per RULES.md
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
                     response_json_schema=schema.model_json_schema(),
-                    temperature=0,
+                    temperature=None if model_name.startswith("gemini-4-") else 0,
                     thinking_config=(
                         types.ThinkingConfig(thinking_level="low")
                         if fast and model_name.startswith("gemini-3")

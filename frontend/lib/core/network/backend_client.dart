@@ -52,6 +52,8 @@ class BackendClient {
     final timeout = Duration(
       seconds: path.startsWith('/chat/turn')
           ? 90
+          : path == '/ingestion/receipt'
+          ? 55 // Qwen 15s + Gemini 30s + upload and network overhead.
           : path.startsWith('/ingestion/')
           ? 30
           : 15,

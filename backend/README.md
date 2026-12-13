@@ -267,10 +267,12 @@ FPT_API_KEY=
 QWEN_BASE_URL=https://mkp-api.fptcloud.com/v1
 QWEN_MODEL=Qwen2.5-VL-7B-Instruct
 
-# Gemini cho chat và phân loại văn bản
+# Gemini cho chat và nhập giao dịch
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-3.8-flash
-GEMINI_INPUT_MODEL=gemini-3.1-flash-lite
+GEMINI_INPUT_MODEL=gemini-3.5-flash-lite
+GEMINI_AUDIO_MODEL=gemini-3.5-flash-lite
+GEMINI_RECEIPT_MODEL=gemini-4-hydrogen
 # Chat hỏi model này một lần khi model chính quá tải, quá giờ, không có hoặc
 # hết hạn mức. Để trống thì không dùng model dự phòng.
 GEMINI_FALLBACK_MODEL=gemini-3.6-flash
@@ -305,7 +307,7 @@ Model local được ưu tiên khi có checkpoint/cache. Quy tắc ngữ nghĩa 
 khoản quen thuộc vào danh mục hiện có ngay cả khi cloud lỗi (source `RULES`,
 không hiển thị như độ tin cậy của model). Các khoản chưa rõ được gửi Gemini
 trong một batch, chọn cả loại thu/chi và danh mục; `GEMINI_INPUT_MODEL` mặc định
-`gemini-3.1-flash-lite`, độc lập model chat, timeout 20 giây.
+`gemini-3.5-flash-lite`, độc lập model chat, timeout 20 giây.
 Số tiền luôn được chuẩn hóa bằng Python, không giao LLM tính số tiền, số dư
 hoặc dự báo. Chỉ các khoản chưa thể phân loại mới yêu cầu chọn danh mục.
 Phong bao tự theo danh mục đã chọn. Ví ghi rõ trong câu phải khớp ví hiện có;

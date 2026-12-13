@@ -2,25 +2,17 @@
 
 Model 4 extracts receipts, including a receipt-level category.
 The authenticated [receipt route](../../../../../docs/adr/0008-shared-ingestion-model-runtime.md)
-uses Qwen and returns one expense draft for review. The standalone Streamlit
-demo (`frontend/demo_pipeline.py`) also implements the Gemini image fallback
-from [ADR 0004](../../../../../docs/adr/0004-three-tier-ai-and-modality-fallback.md).
-It rereads the original image when Qwen extraction fails.
-Configure compatible `GEMINI_AUDIO_MODEL` and `GEMINI_RECEIPT_MODEL` endpoints
-for demo fallback. Fallback runs automatically in the background, without a Gemini
-button or per-request approval dialog. User review before saving is separate
-from fallback execution; manual correction is recovery if automation fails.
-The target Tier 2 fallback orchestrator chooses text/audio/image by the failing
-operation. Qwen extraction fallback triggers on errors/timeouts, truncated output,
-schema/required-field failures or arithmetic inconsistency after accounting for
-documented tax, fees and discounts. A self-reported confidence field is not a
-calibrated probability. Category-only ambiguity uses Model 1, not image rereading.
-After task-specific evaluation, a single Gemini media request may return both
-extracted data and an allowed category. A complete validated result goes straight
-to review; do not reclassify it in another cloud call. If the category is unresolved,
-try the local classifier and retain a needs-review draft once the shared cloud
-budget is exhausted. Demo orchestration is implemented; app orchestration and
-combined semantic media extraction/category output await evaluation/integration.
+uses Qwen first. If extraction fails or the printed total is unusable, the API
+tries Gemini once with the validated original image. A valid total with a line
+item mismatch stays in review. The standalone Streamlit demo also retries on
+arithmetic discrepancies. Both paths require user review before saving.
+
+The authenticated audio recovery route accepts mono PCM16LE at 16 kHz after
+failed on-device transcription. The app sends the recovered text for local
+classification with `allow_cloud=false`. The API and demo use
+`GEMINI_INPUT_MODEL` (default `gemini-3.5-flash-lite`) for text and as the
+default for `GEMINI_AUDIO_MODEL`. Receipt recovery uses `GEMINI_RECEIPT_MODEL`
+(default `gemini-4-hydrogen`).
 
 Schemas use Pydantic v2 with forbidden extra fields, strict integer VND amounts,
 positive item quantities, six Vietnamese categories, finite confidence in [0,1],
@@ -47,12 +39,10 @@ provider. Route availability must be checked independently of key validity.
 DashScope uses its compatible-mode base URL, `DASHSCOPE_API_KEY`, and native
 `qwen2.5-vl-7b-instruct` model ID. No automatic provider/model substitution occurs.
 Gemini calls use `GEMINI_API_KEY`. Chat reads `GEMINI_MODEL` and the optional
-`GEMINI_FALLBACK_MODEL`. The demo uses `GEMINI_INPUT_MODEL` for text and
-separate `GEMINI_AUDIO_MODEL`/`GEMINI_RECEIPT_MODEL` overrides for media
-(otherwise `GEMINI_INPUT_MODEL`). Model access must be checked for the account.
+`GEMINI_FALLBACK_MODEL`. Model access must be checked for the account.
 
-The demo's Gemini client allows one logical request/one transport attempt with
-a 20-second timeout; Qwen uses 15 seconds. It sends original media inline, then
+Gemini has 30 seconds for receipt recovery and 20 seconds for text or audio.
+The demo sends original media inline in a single attempt, then
 validates output independently. Transcript recovery and unresolved image categories
 use local classification once that budget is spent. Its extended receipt schema
 supports separately printed tax/fee/discount adjustments without changing the
@@ -87,8 +77,8 @@ explicitly uses `test_mode=False`. Tests that exercise cloud mode use HTTP
 doubles. `is_mock` exposes the current mode.
 An explicit empty key disables cloud calls regardless of the environment.
 
-Receipt extraction is asynchronous. Each request has a provider HTTP timeout
-and an outer asyncio deadline. Both default to 15 seconds. Call `aclose()`
+Receipt extraction is asynchronous. The provider HTTP timeout and outer
+asyncio deadline are both 15 seconds for Qwen and 30 seconds for Gemini. Call `aclose()`
 when the adapter is no longer needed to release client resources.
 
 From `backend/`:

@@ -332,7 +332,7 @@ Luồng này **phụ thuộc bắt buộc** vào endpoint nhập liệu đa phư
 | Endpoint | Trạng thái hiện tại | Ghi chú |
 |---|---|---|
 | `POST /api/v1/ingestion/text` | ✅ Đã có, đã dùng được | `backend/app/api/v1/ingestion.py:60` |
-| `POST /api/v1/ingestion/audio` | Chưa mở route | Flutter phiên âm trên thiết bị và gửi văn bản. |
+| `POST /api/v1/ingestion/audio` | Đã triển khai | Dự phòng khi phiên âm trên thiết bị lỗi hoặc rỗng. |
 | `POST /api/v1/ingestion/receipt` | Đã triển khai | Người dùng đã xác thực có thể gửi ảnh hóa đơn để tạo bản nháp chi tiêu. |
 
 > Tính năng hỏi trước khi mua từ ảnh cần nhận diện đúng loại chứng từ và số tiền. Route hóa đơn hiện trả bản nháp chi tiêu.
@@ -974,8 +974,8 @@ flowchart LR
 **Quyết định kiến trúc đã chốt** (theo ADR 0004 và ADR 0008):
 
 - **ASR chạy on-device trên Flutter.** Nút "Nói nhanh" phiên âm bằng
-  sherpa-onnx/PhoWhisper INT8 trên máy. **Không** mở `POST /api/v1/ingestion/audio`
-  ở backend Python — server-side offline ASR không đáp ứng yêu cầu on-device.
+  sherpa-onnx/PhoWhisper INT8 trên máy. Chỉ gửi bản ghi đến `POST /api/v1/ingestion/audio`
+  nếu phiên âm lỗi hoặc rỗng và bản ghi có tín hiệu.
 - **Hóa đơn** đã có route upload riêng theo [ADR 0008](adr/0008-shared-ingestion-model-runtime.md) và #102. Backend kiểm tra ảnh rồi gọi `IngestReceipt.draft`.
 
 **Phần đã xong, không làm lại:**
@@ -1216,9 +1216,9 @@ writes chat sessions that ADR 0001 currently exposes as read-only.
 |---|---|---|
 | Model 1 (PhoBERT + LoRA) | Kiểm tra `/ready/ai` sau khi cài adapter và cache nền | `backend/app/infrastructure/ai/classifier/runtime.py` |
 | Model 3 (PhoWhisper offline) | ✅ Artifact đã tải + bundle, `sherpa_onnx`/`av` đã cài — ⚠️ còn kiểm chứng thủ công trên Android | `backend/app/infrastructure/ai/edge_asr/recognizer.py`, `frontend/lib/features/ai/services/voice_input_native.dart` |
-| Model 4 (Qwen VLM) | ⚠️ Adapter có, ❌ chưa có route HTTP, ❌ chưa nối nút Camera | `backend/app/infrastructure/ai/cloud_vlm/qwen_client.py` |
+| Model 4 (Qwen VLM) | Đã nối camera, chọn ảnh và dự phòng khi đọc lỗi | `backend/app/infrastructure/ai/cloud_vlm/qwen_client.py` |
 | `/api/v1/ingestion/text` | ✅ Đang chạy, có test hồi quy transcript (#94) | `backend/app/api/v1/ingestion.py:60` |
-| `/api/v1/ingestion/audio` | ❌ Chưa có route | `execute_audio()` tồn tại, không route |
+| `/api/v1/ingestion/audio` | Đã triển khai | `backend/app/api/v1/ingestion.py` |
 | `/api/v1/ingestion/receipt` | Đã triển khai | `backend/app/api/v1/ingestion.py` |
 | `/api/v1/budget-plans` | ✅ Đang chạy — 6 endpoint | `backend/app/api/v1/endpoints/budget_plans.py` |
 | `/api/v1/chat` | ✅ Đang chạy — 5 endpoint | `backend/app/api/v1/endpoints/chat.py` |

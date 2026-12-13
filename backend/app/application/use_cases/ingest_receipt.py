@@ -4,6 +4,10 @@ from app.domain.interfaces.transaction_parser_interface import TransactionDraft
 from app.domain.interfaces.vlm_interface import IReceiptExtractor, ReceiptData
 
 
+class InvalidReceiptTotal(ValueError):
+    """An unreadable printed total can be retried with another extractor."""
+
+
 class IngestReceipt:
     def __init__(self, extractor: IReceiptExtractor) -> None:
         """Depend only on the asynchronous domain receipt port."""
@@ -26,7 +30,7 @@ class IngestReceipt:
             or receipt.total > 9_999_999_999_999
             or receipt.total != receipt.total.to_integral_value()
         ):
-            raise ValueError(
+            raise InvalidReceiptTotal(
                 "Không đọc được tổng tiền VND hợp lệ. Hãy chọn ảnh rõ hơn."
             )
         description = "; ".join(

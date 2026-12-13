@@ -5,6 +5,7 @@
 !tests/backend-e2e/docker/
 !tests/backend-e2e/docker/requirements.lock
 !backend/pyproject.toml
+!backend/.env.example
 !backend/app/
 !backend/app/**
 !backend/scripts/

@@ -207,7 +207,7 @@ class NaturalInputCard extends StatelessWidget {
         ],
         const SizedBox(height: 12),
         Text(
-          'Ảnh được gửi đến dịch vụ AI để đọc hóa đơn.',
+          'Ảnh hóa đơn được gửi đến dịch vụ AI. Bản ghi âm chỉ được gửi khi thiết bị không nhận ra lời nói.',
           style: TextStyle(
             fontSize: 12,
             height: 1.5,
