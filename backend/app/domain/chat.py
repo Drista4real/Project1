@@ -9,7 +9,7 @@ application layer needs, so the language model stays outside the domain.
 import calendar
 import re
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Protocol
 
@@ -319,6 +319,78 @@ class PlaceSuggestion(BaseModel):
     google_maps_uri: str | None = None
 
 
+#: Groups of three may be split by a dot, a comma or a space: 1 200 000.
+# At most seven groups: a bound that keeps a long chain of digits linear.
+_NUMBER = r"\d+(?:[.,\u00a0\u202f\u2009 ]\d{3}){0,6}(?:[.,]\d+)?"
+_RANGE = r"\s?(?:-|–|—|~|to|đến|tới)\s?"
+_SCALE = r"k|m|b|mn|bn|tr|triệu|nghìn|tỷ|million|thousand|billion"
+#: After a symbol a number may lose its leading zero ($.50) or carry a scale.
+_SCALED = rf"(?:{_NUMBER}|\.\d+)(?:\s?(?:{_SCALE})(?!\w))?"
+_CODES = (
+    r"usd|eur|jpy|krw|thb|sgd|gbp|cny|aud|myr|twd|hkd|cad|chf|nzd|idr|inr|php"
+    r"|rm|rp|vn[dđ]"
+)
+#: A dollar sign may follow up to three letters: US$, S$, HK$, NT$.
+_SYMBOLS = r"[a-z]{0,3}\$|€|£|¥|₩|฿|₫"
+_WORDS = (
+    r"đồng|dong|đô la|đô|dollars?|euros?|yen|yên|baht|bạt|won|nhân dân tệ|tệ"
+    r"|ringgit|rupiah|pesos?|do la|do"
+)
+_UNITS = (
+    rf"(?:tr|k)\d{{1,3}}|₫|{_WORDS}|đ|d|{_CODES}|triệu|trieu|tr|nghìn|nghin"
+    r"|ngàn|ngan|tỷ|tỉ|ty|ti|củ|cu|k|million|thousand|billion|[$€£¥₩฿]"
+)
+#: An amount of money: a number with a Vietnamese unit (marked or not), a
+#: currency word, symbol or code, alone or as a range. Dates, nights and
+#: people are not. A symbol may lead a range ($30–400) and carry a scale
+#: ($300k, $1.5M); any other word after it is not part of the amount.
+MONEY = re.compile(
+    rf"(?<![\w$€£¥₩฿₫])(?:(?:{_SYMBOLS}|{_CODES})\s?{_SCALED}"
+    rf"(?:{_RANGE}(?:{_SYMBOLS}|{_CODES})?\s?{_SCALED})?"
+    rf"|{_NUMBER}(?:{_RANGE}{_NUMBER})?\s?(?:{_UNITS}))(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def money_spans(text: str) -> list[tuple[int, int]]:
+    """Where the text names an amount of money, as character spans."""
+    return [match.span() for match in MONEY.finditer(text)]
+
+
+class GroundedSource(BaseModel):
+    """A web page a grounding support points to: its URL and its title."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str
+    title: str
+
+
+class GoalCostEstimate(BaseModel):
+    """A Grounded Result kept as it came, with its sources (ADR 0018).
+
+    No price is parsed out of `text`: the user reads it and types the goal
+    amount. It lives only in the chat message's tool trace, stamped with the
+    moment it was fetched.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str
+    #: The Search Suggestions, HTML that the client must render as given.
+    search_entry_point: str | None
+    sources: tuple[GroundedSource, ...]
+    fetched_at: datetime
+
+
+class GoalCostUnavailable(Exception):
+    """No grounded estimate to show; `reason` says why, without details."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 class ChatTurn(BaseModel):
     """The outcome of one assistant turn."""
 
@@ -376,6 +448,19 @@ class PlacesSearch(Protocol):
         max_price_level: int,
         min_rating: float,
     ) -> Sequence[PlaceSuggestion]: ...
+
+
+class GoalCostSearch(Protocol):
+    """Looks up what a goal may cost through grounded web search."""
+
+    @property
+    def available(self) -> bool:
+        """False unless grounding is configured and switched on."""
+        ...
+
+    async def estimate(self, query: str) -> GoalCostEstimate:
+        """Return the grounded result, or raise `GoalCostUnavailable`."""
+        ...
 
 
 class LanguageModel(Protocol):

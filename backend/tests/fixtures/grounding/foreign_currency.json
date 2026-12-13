@@ -1,0 +1,44 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "text": "Vé tham quan khoảng 25 USD/người. Nên đặt trước 2 tuần."
+          }
+        ]
+      },
+      "finishReason": "STOP",
+      "groundingMetadata": {
+        "webSearchQueries": [
+          "giá vé tham quan"
+        ],
+        "searchEntryPoint": {
+          "renderedContent": "<style>.container{display:flex}</style><div class=\"container\"><a class=\"chip\" href=\"https://www.google.com/search?q=chi+phi+da+lat\">chi phí du lịch Đà Lạt</a></div>"
+        },
+        "groundingChunks": [
+          {
+            "web": {
+              "uri": "https://example.vn/xe-khach-da-lat",
+              "title": "example.vn"
+            }
+          }
+        ],
+        "groundingSupports": [
+          {
+            "segment": {
+              "startIndex": 0,
+              "endIndex": 39,
+              "text": "Vé tham quan khoảng 25 USD/người."
+            },
+            "groundingChunkIndices": [
+              0
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "modelVersion": "gemini-3.8-flash"
+}

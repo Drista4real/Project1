@@ -14,6 +14,7 @@ from app.application.chat_tools import (
     ConfirmGoalPlanArgs,
     ConfirmRebalanceArgs,
     CreateBudgetPlanArgs,
+    EstimateGoalCostArgs,
     ProposeGoalPlanArgs,
     ProposeRebalanceArgs,
     SearchNearbySimilarPlacesArgs,
@@ -194,6 +195,10 @@ def _registry(handler_calls: list[dict]) -> ToolRegistry:
         handler_calls.append({"name": "confirm_goal_plan", "args": arguments})
         return {"plan_id": 43}
 
+    async def estimate_handler(arguments):
+        handler_calls.append({"name": "estimate_goal_cost", "args": arguments})
+        return {"available": False, "reason": "not_configured"}
+
     return ToolRegistry(
         (
             ToolHandler(
@@ -276,6 +281,15 @@ def _registry(handler_calls: list[dict]) -> ToolRegistry:
                     input_model=ConfirmGoalPlanArgs,
                 ),
                 handler=goal_confirm_handler,
+            ),
+            ToolHandler(
+                spec=ToolSpec(
+                    name="estimate_goal_cost",
+                    description="Look up what a trip may cost",
+                    writes=False,
+                    input_model=EstimateGoalCostArgs,
+                ),
+                handler=estimate_handler,
             ),
         )
     )
@@ -418,6 +432,7 @@ class TestToolRegistry:
             "sum_amounts",
             "propose_goal_plan",
             "confirm_goal_plan",
+            "estimate_goal_cost",
         }
 
     def test_declarations_do_not_leak_schema_noise(self):
