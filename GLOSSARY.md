@@ -139,11 +139,16 @@
   plan, which the user says they set aside for the goal that plan names.
   Confirming the next goal plan adds it to the goal's current amount; nothing
   adds it on its own (ADR 0018). _Avoid_: deposit, contribution.
-- **Goal cost estimate**: a list of what a goal costs, each price tied to a
-  web source, offered as advice in the chat and never stored as data. Not
-  available yet (ADR 0018); until then a goal's amount is one the user
-  typed or a ratio of a figure the user gave. _Avoid_: price quote, goal
-  budget.
+- **Goal cost estimate**: a Grounded Result about what a goal may cost, kept
+  as it came with its Search Suggestions, its sources and the moment it was
+  fetched. It is advice in the chat, never parsed into prices or stored as
+  data; the user still types the goal's amount. Built but off until the
+  gates of ADR 0018 pass. _Avoid_: price quote, price list, goal budget.
+- **Grounded Result**: the text Gemini answers with Google Search grounding,
+  with the sources its supports cite. It is shown unmodified or not at all
+  (ADR 0018). _Avoid_: search summary.
+- **Search Suggestions**: the `searchEntryPoint` HTML of a Grounded Result,
+  which the client must render as given. _Avoid_: search chips.
 - **Savings target**: the money one budget plan sets aside over its whole
   window. _Avoid_: monthly savings target, target amount.
 - **Monthly savings target**: a default on the user's profile that plan
