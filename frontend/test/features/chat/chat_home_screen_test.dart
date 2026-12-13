@@ -43,6 +43,9 @@ class FakeChatRepository implements ChatRepository {
   FakeChatRepository({this.available = true, this.failHistory = false});
 
   final bool available;
+
+  /// The history of a stored conversation cannot be read. The conversation
+  /// is resumed, since a new one has no history to read.
   final bool failHistory;
   final List<String> sent = [];
 
@@ -61,6 +64,16 @@ class FakeChatRepository implements ChatRepository {
   }) async {
     return ChatSession(id: 1, title: title, slots: const BudgetSlots());
   }
+
+  @override
+  Future<ChatSessionPage> sessions({int limit = 20, int offset = 0}) async =>
+      failHistory
+      ? const ChatSessionPage(
+          items: [ChatSession(id: 1, title: 'Cũ', slots: BudgetSlots())],
+          total: 1,
+          offset: 0,
+        )
+      : const ChatSessionPage(items: [], total: 0, offset: 0);
 
   @override
   Future<ChatSession> session(int sessionId) async {
@@ -634,6 +647,10 @@ class _BrokenChatRepository implements ChatRepository {
   }) async {
     return ChatSession(id: 1, title: title, slots: const BudgetSlots());
   }
+
+  @override
+  Future<ChatSessionPage> sessions({int limit = 20, int offset = 0}) async =>
+      const ChatSessionPage(items: [], total: 0, offset: 0);
 
   @override
   Future<ChatSession> session(int sessionId) async {

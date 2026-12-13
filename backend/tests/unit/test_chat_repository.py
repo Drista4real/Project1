@@ -10,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 from postgrest.exceptions import APIError
 
+from app.domain.chat import ChatError
 from app.infrastructure.repositories.chat import SupabaseChatRepository
 
 
@@ -32,12 +33,14 @@ class _Query:
         self.selected: list[str] = []
         self.inserted: list[dict] = []
         self.updates: list[dict] = []
+        self.filters: list[tuple] = []
 
     def select(self, columns, **kwargs):
         self.selected.append(columns)
         return self
 
     def eq(self, *args, **kwargs):
+        self.filters.append(args)
         return self
 
     def order(self, *args, **kwargs):
@@ -398,3 +401,87 @@ class TestWalletChipsRestore:
         (question,) = messages[0].questions
         assert question.options[0].answer == "Dùng ví Tiền mặt (mã ví 7)"
         assert messages[0].options == ("Tiền mặt",)
+
+
+class TestSessionList:
+    """The list of conversations, each with a line that tells it apart."""
+
+    def _row(self, session_id, messages):
+        return {
+            "id": session_id,
+            "title": "Cuộc trò chuyện tư vấn",
+            "updated_at": "2026-12-13T02:00:00+00:00",
+            "ai_chat_messages": messages,
+        }
+
+    def test_each_session_carries_its_first_user_message(self):
+        query = _Query(
+            result=_result(
+                [
+                    self._row(7, [{"content": "Mình muốn mua xe máy\ntrong 6 tháng"}]),
+                    self._row(3, []),
+                ]
+            )
+        )
+        repository = SupabaseChatRepository(_Client([query]), "user-1")
+
+        page = repository.list_sessions(20, 0)
+
+        assert [item.id for item in page["items"]] == [7, 3]
+        assert page["items"][0].preview == "Mình muốn mua xe máy"
+        assert page["items"][1].preview is None
+        assert "ai_chat_messages(content)" in query.selected[0]
+        assert ("ai_chat_messages.sender", "user") in query.filters
+
+    def test_a_long_first_message_is_cut(self):
+        query = _Query(result=_result([self._row(1, [{"content": "a" * 200}])]))
+        repository = SupabaseChatRepository(_Client([query]), "user-1")
+
+        preview = repository.list_sessions(20, 0)["items"][0].preview
+
+        assert len(preview) <= 80
+        assert preview.endswith("…")
+
+    def test_the_list_still_works_when_the_preview_cannot_be_read(self):
+        query = _Query(
+            error=APIError({"code": "PGRST200", "message": "no relationship"}),
+            result=_result([{"id": 1, "title": "Test"}]),
+        )
+        repository = SupabaseChatRepository(_Client([query, query]), "user-1")
+
+        page = repository.list_sessions(20, 0)
+
+        assert page["items"][0].id == 1
+        assert page["items"][0].preview is None
+        assert "ai_chat_messages" not in query.selected[1]
+
+
+class TestOwnerScope:
+    """Only the signed-in user's conversations are listed or opened."""
+
+    def test_the_list_is_filtered_by_owner(self):
+        query = _Query(result=_result([]))
+        repository = SupabaseChatRepository(_Client([query]), "user-1")
+
+        repository.list_sessions(20, 0)
+
+        assert ("user_id", "user-1") in query.filters
+
+    def test_one_session_is_filtered_by_owner(self):
+        query = _Query(result=_result([{"id": 9, "title": "Test"}]))
+        repository = SupabaseChatRepository(_Client([query]), "user-1")
+
+        repository.session(9)
+
+        assert ("user_id", "user-1") in query.filters
+        assert ("id", 9) in query.filters
+
+    def test_another_users_session_is_not_found(self):
+        # The owner filter leaves no row for a session of someone else.
+        query = _Query(result=_result([]))
+        repository = SupabaseChatRepository(_Client([query]), "user-1")
+
+        with pytest.raises(ChatError) as error:
+            repository.session(9)
+
+        assert error.value.status == 404

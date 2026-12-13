@@ -53,25 +53,38 @@ class ChatCubit extends Cubit<ChatState> {
 
   final ChatRepository repository;
 
-  /// Load the tool catalog and open a conversation.
-  Future<void> start() async {
-    emit(state.copyWith(loading: true, clearError: true));
+  /// Bumped whenever the screen moves to another conversation, so an answer
+  /// still in flight for the one it left is dropped.
+  int _epoch = 0;
+
+  bool _stale(int epoch) => isClosed || epoch != _epoch;
+
+  /// The turns still waiting for their answer, by session.
+  final Map<int, Future<void>> _inFlight = {};
+
+  /// Load the tool catalog and resume the latest conversation.
+  ///
+  /// A new conversation is created only when the user has none yet, or when
+  /// the list cannot be read: the composer must never stay locked.
+  Future<void> start() => _begin(resume: true);
+
+  /// Start a new conversation and drop the collected slots.
+  Future<void> reset() => _begin(resume: false);
+
+  Future<void> _begin({required bool resume}) async {
+    final epoch = ++_epoch;
+    emit(const ChatState());
+    final List<ChatTool> tools;
+    final ChatSession? latest;
+    final ChatSession session;
     try {
-      final tools = await repository.tools();
-      final session = await repository.createSession();
-      // The session is usable as soon as it exists. The history is a
-      // convenience: a failure to read it must not lock the composer.
-      emit(
-        state.copyWith(
-          sessionId: session.id,
-          slots: session.slots,
-          tools: tools,
-          assistantAvailable: true,
-          loading: false,
-          clearError: true,
-        ),
-      );
+      tools = await repository.tools();
+      latest = resume ? await _latestSession() : null;
+      // A screen that closed or moved on must not leave an empty session.
+      if (_stale(epoch)) return;
+      session = latest ?? await repository.createSession();
     } catch (error) {
+      if (_stale(epoch)) return;
       emit(
         state.copyWith(
           loading: false,
@@ -81,12 +94,77 @@ class ChatCubit extends Cubit<ChatState> {
       );
       return;
     }
+    await _show(session, tools, epoch, fresh: latest == null);
+  }
+
+  Future<ChatSession?> _latestSession() async {
     try {
-      final history = await repository.messages(state.sessionId!);
-      emit(state.copyWith(messages: history, clearError: true));
-    } catch (error) {
-      emit(state.copyWith(error: _message(error)));
+      final page = await repository.sessions(limit: 1);
+      return page.items.isEmpty ? null : page.items.first;
+    } catch (_) {
+      // The history is a convenience: start a new conversation instead.
+      return null;
     }
+  }
+
+  /// Reopen an earlier conversation with its messages and slots.
+  ///
+  /// A message still waiting for its answer belongs to the conversation the
+  /// user leaves; its answer is dropped when it arrives. Coming back to that
+  /// conversation waits for the answer, which the server stores before it
+  /// replies, so the history read afterwards holds it.
+  Future<void> open(ChatSession session) async {
+    final epoch = ++_epoch;
+    final tools = state.tools;
+    // No session id until its history is shown: nothing can be sent into a
+    // conversation the screen does not show yet.
+    emit(ChatState(tools: tools));
+    var shown = session;
+    final pending = _inFlight[session.id];
+    if (pending != null) {
+      await pending;
+      if (_stale(epoch)) return;
+      try {
+        // The answer may have changed the slots.
+        shown = await repository.session(session.id);
+      } catch (_) {
+        // The listed slots are shown; the history still holds the answer.
+      }
+      if (_stale(epoch)) return;
+    }
+    await _show(shown, tools, epoch);
+  }
+
+  /// Show a conversation once its history is read.
+  ///
+  /// The session is usable as soon as it exists. The history is a
+  /// convenience: a failure to read it must not lock the composer.
+  Future<void> _show(
+    ChatSession session,
+    List<ChatTool> tools,
+    int epoch, {
+    bool fresh = false,
+  }) async {
+    var history = const <ChatMessage>[];
+    String? error;
+    try {
+      // A session created a moment ago has no history to read.
+      if (!fresh) history = await repository.messages(session.id);
+    } catch (failure) {
+      error = _message(failure);
+    }
+    if (_stale(epoch)) return;
+    emit(
+      ChatState(
+        sessionId: session.id,
+        messages: history,
+        slots: session.slots,
+        tools: tools,
+        assistantAvailable: true,
+        loading: false,
+        error: error,
+      ),
+    );
   }
 
   /// Send one message and append the assistant's answer.
@@ -95,6 +173,7 @@ class ChatCubit extends Cubit<ChatState> {
     if (message.isEmpty || state.sending) return;
     final sessionId = state.sessionId;
     if (sessionId == null) return;
+    final epoch = _epoch;
 
     final pending = ChatMessage(
       id: -DateTime.now().millisecondsSinceEpoch,
@@ -109,7 +188,16 @@ class ChatCubit extends Cubit<ChatState> {
       ),
     );
     try {
-      final turn = await repository.send(sessionId: sessionId, message: message);
+      final reply = repository.send(sessionId: sessionId, message: message);
+      final waiting = reply.then<void>((_) {}, onError: (_) {});
+      _inFlight[sessionId] = waiting;
+      final ChatTurn turn;
+      try {
+        turn = await reply;
+      } finally {
+        if (_inFlight[sessionId] == waiting) _inFlight.remove(sessionId);
+      }
+      if (_stale(epoch)) return;
       emit(
         state.copyWith(
           messages: [
@@ -129,6 +217,7 @@ class ChatCubit extends Cubit<ChatState> {
         ),
       );
     } catch (error) {
+      if (_stale(epoch)) return;
       emit(
         state.copyWith(
           messages: state.messages.where((item) => item.id != pending.id).toList(),
@@ -137,12 +226,6 @@ class ChatCubit extends Cubit<ChatState> {
         ),
       );
     }
-  }
-
-  /// Start a new conversation and drop the collected slots.
-  Future<void> reset() async {
-    emit(const ChatState());
-    await start();
   }
 
   /// Turn an error into a message the user can act on.

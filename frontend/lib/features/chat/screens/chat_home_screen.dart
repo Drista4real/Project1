@@ -10,6 +10,7 @@ import 'package:project_one/features/chat/cubit/chat_cubit.dart';
 import 'package:project_one/features/chat/data/chat_repository.dart';
 import 'package:project_one/features/chat/models/chat_models.dart';
 import 'package:project_one/features/chat/widgets/chat_greeting.dart';
+import 'package:project_one/features/chat/widgets/chat_history_sheet.dart';
 import 'package:project_one/features/chat/widgets/chat_message_block.dart';
 import 'package:project_one/features/chat/widgets/chat_message_bubble.dart';
 import 'package:project_one/features/onboarding/data/monthly_setup_gate.dart';
@@ -71,6 +72,21 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
     if (message.isEmpty) return;
     _controller.clear();
     await _cubit.send(message);
+  }
+
+  /// Let the user pick an earlier conversation and reopen it.
+  Future<void> _openHistory() async {
+    final picked = await showChatHistory(
+      context,
+      repository: _cubit.repository,
+      currentSessionId: _cubit.state.sessionId,
+    );
+    if (picked == null || !mounted || picked.id == _cubit.state.sessionId) {
+      return;
+    }
+    // A draft typed for the conversation the user leaves does not follow.
+    _controller.clear();
+    await _cubit.open(picked);
   }
 
   String _displayName() {
@@ -186,6 +202,11 @@ class _ChatHomeScreenState extends State<ChatHomeScreen> {
         ],
       ),
       actions: [
+        IconButton(
+          onPressed: state.loading ? null : _openHistory,
+          tooltip: 'Lịch sử trò chuyện',
+          icon: const Icon(Icons.history_rounded),
+        ),
         IconButton(
           onPressed: state.loading ? null : _cubit.reset,
           tooltip: 'Cuộc trò chuyện mới',
