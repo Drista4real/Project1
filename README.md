@@ -7,10 +7,10 @@ Dự án gồm ứng dụng Flutter, backend FastAPI và demo AI độc lập b�
 Ứng dụng quản lý thu/chi theo phương pháp Kakeibo, ngân sách, ví và các kế hoạch
 cá nhân. AI hỗ trợ tạo nháp giao dịch từ văn bản, giọng nói và ảnh hóa đơn.
 
-## Chạy ứng dụng Android với Render và Supabase Cloud
+## Chạy ứng dụng Android với VPS và Supabase Cloud
 
-**Kakeibo - Render** là cấu hình chạy chung của nhóm. Flutter đăng nhập vào
-Supabase **Pro** và gọi [API Project1 trên Render](https://project1-lpw3.onrender.com/docs).
+**Kakeibo - VPS** là cấu hình chạy chung của nhóm. Flutter đăng nhập vào
+Supabase **Pro** và gọi [API Kakeibo trên VPS](https://kakeibozen.duckdns.org/docs).
 Chỉ cần Internet, Flutter, Android SDK và thiết bị Android. Bạn có thể để
 Docker tắt và giữ nguyên `backend/.env`.
 
@@ -24,7 +24,7 @@ từ GitHub Releases. Các tệp model nằm ngoài Git.
    [settings.json](.vscode/settings.json) thành **Id** của AVD trên máy.
 3. Lần đầu, chạy `flutter pub get` trong `frontend/`. Dừng phiên cũ nếu vừa
    chuyển từ demo Docker. Mở `frontend/lib/main.dart`, bấm **Run** của Dart,
-   hoặc chọn **Run and Debug → Kakeibo - Render** rồi nhấn **Ctrl+F5**
+   hoặc chọn **Run and Debug → Kakeibo - VPS** rồi nhấn **Ctrl+F5**
    (chạy thường) hay **F5** (debug). Có thể dùng Hot Reload trong phiên chạy.
 4. Đăng nhập bằng tài khoản **trong ứng dụng** của môi trường chung. Tài khoản
    Dashboard và tài khoản demo trong `dev/local/runtime/login.json` là riêng.
@@ -40,14 +40,13 @@ flutter run -d emulator-5554
 ```
 
 Thay `emulator-5554` bằng ID thiết bị từ `flutter devices`. Bỏ các tham số
-`--dart-define` cũ trỏ về máy cá nhân. Lần gọi đầu có thể chậm khi Render
-khởi động lại. Kiểm tra [trạng thái API](https://project1-lpw3.onrender.com/health)
-trước khi đổi cấu hình. [Trạng thái Model 1](https://project1-lpw3.onrender.com/ready/ai)
-có thể trả 503 khi API vẫn hoạt động. Các tính năng AI phụ thuộc vào model
-trong APK và dịch vụ đã cấu hình trên bản deploy.
+`--dart-define` cũ để dùng VPS mặc định. Nếu kết nối chậm, kiểm tra
+[trạng thái API](https://kakeibozen.duckdns.org/health).
+[Trạng thái Model 1](https://kakeibozen.duckdns.org/ready/ai) chỉ kiểm tra
+PhoBERT và LoRA trên VPS. Mã 503 tại đây không đồng nghĩa toàn bộ API bị lỗi.
 
 Chỉ khi cần dữ liệu giả để kiểm thử độc lập mới dùng [demo Docker](LOCAL_SETUP.md).
-Các thay đổi backend trên máy chỉ xuất hiện trên Render sau khi triển khai.
+Các thay đổi backend trên máy chỉ xuất hiện trên VPS sau khi triển khai.
 
 ## Triển khai trên VPS
 
@@ -138,7 +137,7 @@ Project1/
 ├── postman/                   # Collection và mẫu môi trường API
 ├── docs/                      # Đặc tả, ADR và hướng dẫn
 ├── GLOSSARY.md                 # Thuật ngữ miền dùng chung
-└── render.yaml                # Cấu hình triển khai backend trên Render
+└── deploy/vps/                # Docker Compose, Caddy và cấu hình mẫu trên VPS
 ```
 
 ## Phụ lục cho người phát triển backend riêng
@@ -200,7 +199,7 @@ REDIS_URL=redis://localhost:6379/0
 
 Backend và Flutter phải trỏ tới cùng project. Dùng publishable key hoặc legacy
 anon key. Dữ liệu tài chính được truy cập theo JWT người dùng và RLS. Giữ khóa
-cloud thật ngoài Git và Flutter. Cấu hình ở đây không cập nhật Render.
+cloud thật ngoài Git và Flutter. Cấu hình ở đây không cập nhật VPS.
 Chỉ cấp `DATABASE_URL` trong [phiên quản trị riêng](backend/README.md#apply-the-migrations).
 
 Từ thư mục `backend/`, chạy API:
@@ -312,6 +311,6 @@ bị thật. Hướng dẫn các bộ kiểm thử khác nằm tại
 - [Hướng dẫn frontend](frontend/README.md) và [backend](backend/README.md)
 - [Taxonomy và quy tắc gán nhãn](docs/DATA_TAXONOMY_AND_ANNOTATION.md)
 - [Bàn giao dataset Model 1](docs/MODEL1_MERGED_DATASET.md)
-- [Phát hành Android APK và backend Render](docs/release-v1.md)
+- [Phát hành Android APK và backend trên VPS](docs/release-v1.md)
 - [Lịch sử thay đổi](CHANGELOG.md)
 - [GitHub Issues — yêu cầu và công việc triển khai](https://github.com/Drista4real/Project1/issues)

@@ -5,8 +5,9 @@ FastAPI and Celery foundation for the Kakeibo finance app. Flutter remains in
 
 ## Deploy v1
 
-Android APK + Render Docker: xem [hướng dẫn phát hành](../docs/release-v1.md).
-Blueprint ở `../render.yaml`; Docker CMD dùng `PORT` do Render cấp.
+Xem [hướng dẫn phát hành APK](../docs/release-v1.md) và
+[triển khai Docker Compose trên VPS](../deploy/vps/README.md).
+Caddy chuyển tiếp HTTPS tới API ở cổng 8000.
 
 ## Classifier dataset preparation
 
@@ -29,7 +30,7 @@ ASR and classifier adapters. Model 4 remains independent. See
 Android quick input also exposes `POST /api/v1/ingestion/receipt` (see #102).
 Send the user's bearer token and raw JPEG/PNG/WebP bytes with matching
 `Content-Type`; maximum 8 MiB / 20 megapixels / one frame. Configure the existing
-Qwen provider and key in Render Environment for the deployed API, or in
+Qwen provider and key in `~/kakeibo/.env` on the VPS, or in
 `backend/.env` for a local backend. Missing configuration returns 503,
 invalid images 422, unsupported formats 415 and oversized bodies 413. The
 response uses the text endpoint's `drafts` shape with `source: "QWEN"` and
@@ -91,10 +92,10 @@ if (-not (Test-Path -LiteralPath .env)) { Copy-Item -LiteralPath .env.example -D
 ```
 
 `backend/.env` is only for running the backend on this machine. A standard
-Android launch uses the shared Render API without reading this file. Compare
+Android launch uses the shared VPS API without reading this file. Compare
 variable names with [the template](.env.example) when updating an existing
-checkout. Keep a single entry per name. Do not import the whole file into
-Render or create a second `.env` at the repository root.
+checkout. Keep a single entry per name. The VPS uses its own
+[environment template](../deploy/vps/.env.example) outside the checkout.
 Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` to the same project used by
 Flutter. These settings are required for finance endpoints; `/health` still works
 without them. Use a publishable key (or legacy anon key), never a service role key.
@@ -357,12 +358,12 @@ Từ `frontend/`, thay địa chỉ ví dụ bằng IP LAN của máy chạy bac
 flutter run -d <android-device-id> --dart-define=API_BASE_URL=http://192.168.1.10:8000
 ```
 
-APK debug mặc định gọi Render. Chỉ khi thử backend riêng mới truyền
+APK debug mặc định gọi VPS. Chỉ khi thử backend riêng mới truyền
 `--dart-define=API_BASE_URL=http://10.0.2.2:8000` cho Android Emulator
 hoặc IP LAN cho điện thoại thật. Với Docker
 Compose, `GEMINI_API_KEY`, `GEMINI_MODEL` và `GEMINI_FALLBACK_MODEL` được chuyển
-vào container API; trên Render, điền key ở Environment rồi deploy phiên bản mới
-khi sẵn sàng. Mỗi lượt chat ghi model đã trả lời vào log và vào cột
+vào container API. Trên VPS, cập nhật `~/kakeibo/.env` rồi tạo lại container API
+theo [hướng dẫn triển khai](../deploy/vps/README.md). Mỗi lượt chat ghi model đã trả lời vào log và vào cột
 `ai_chat_messages.model_name` (migration `202612090001`); trước khi áp migration,
 API vẫn lưu tin nhắn, chỉ bỏ tên model.
 
@@ -554,7 +555,7 @@ and [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp).
 
 ## Test Flutter against a separate local API
 
-For normal app runs, use [Kakeibo - Render](../README.md). The examples below
+For normal app runs, use [Kakeibo - VPS](../README.md). The examples below
 override the API for local backend testing. Keep the Flutter and API Supabase
 settings on the same isolated test project.
 

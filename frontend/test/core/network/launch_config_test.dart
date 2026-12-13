@@ -3,12 +3,12 @@ import 'package:project_one/core/config/supabase_config.dart';
 import 'package:project_one/core/network/backend_client.dart';
 
 void main() {
-  test('Flutter uses the shared services unless explicitly overridden', () {
+  test('Flutter uses the VPS and Supabase unless explicitly overridden', () {
     const url = String.fromEnvironment('API_BASE_URL');
     expect(
       BackendClient.baseUrl,
       url.isEmpty
-          ? 'https://project1-lpw3.onrender.com'
+          ? 'https://kakeibozen.duckdns.org'
           : url.replaceFirst(RegExp(r'/+$'), ''),
     );
     expect(

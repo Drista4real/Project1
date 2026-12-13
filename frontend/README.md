@@ -7,7 +7,7 @@ mẫu thư OTP và Anonymous Sign-Ins trên Supabase để sử dụng dịch v�
 Logo gốc và preview Android nằm trong `assets/branding/`; tái tạo PNG và native
 resources bằng `python tool/generate_branding.py` (cần Pillow).
 
-Bản v1 phát hành Android APK, backend Docker trên Render. Xem
+Bản v1 phát hành Android APK, backend Docker trên VPS. Xem
 [hướng dẫn phát hành](../docs/release-v1.md) để tạo khóa ký và build APK với URL API thật.
 
 Ứng dụng dùng Supabase Auth để đăng nhập và chuyển access token của người dùng
@@ -107,12 +107,12 @@ Kiểm tra thay đổi bằng `flutter analyze` và `flutter test` từ thư m�
 
 ## Chạy Android với dịch vụ chung
 
-Xem [hướng dẫn VS Code](../README.md) để chạy **Kakeibo - Render**. Khi mở
+Xem [hướng dẫn VS Code](../README.md) để chạy **Kakeibo - VPS**. Khi mở
 riêng thư mục `frontend/`, chọn thiết bị Android, chạy `flutter pub get`
 rồi `flutter run`. Không cần Docker hoặc file `.env` của backend.
 
 Giá trị mặc định trong [BackendClient](lib/core/network/backend_client.dart)
-trỏ tới `https://project1-lpw3.onrender.com`. [SupabaseConfig](lib/core/config/supabase_config.dart)
+trỏ tới `https://kakeibozen.duckdns.org`. [SupabaseConfig](lib/core/config/supabase_config.dart)
 dùng Supabase Pro. Khi chuyển từ demo Docker, dừng phiên cũ và mở lại app
 để Flutter nạp giá trị mặc định. Đăng nhập bằng tài khoản của app trên cloud.
 

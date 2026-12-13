@@ -1,17 +1,18 @@
 ## Running the app
 
-For a normal run or demo, use the single **Kakeibo - Render** profile in
+For a normal run or demo, use the single **Kakeibo - VPS** profile in
 VS Code or run `flutter run -d <android-device-id>` from `frontend/`.
-Use the defaults in Flutter for the shared Render API
-(`https://project1-lpw3.onrender.com`) and Supabase Pro
+Use the defaults in Flutter for the shared VPS API
+(`https://kakeibozen.duckdns.org`) and Supabase Pro
 (`wvzceuvziyeppmkrozqk`). No backend process or private .env file is needed.
 See the first section of README.md for device setup.
 
 Keep shared data separate from test fixtures. Use isolated services for
 automated integration tests. Reserve `start-local.ps1`, `dev/local/` and
-local Dart defines for explicitly requested local work. If Render is slow
+local Dart defines for explicitly requested local work. If the VPS API is slow
 or unavailable, check `/health` and report the issue without switching
 databases. A 503 from `/ready/ai` concerns Model 1 only.
+See `deploy/vps/README.md` for deployment and rollback.
 
 ## Agent skills
 

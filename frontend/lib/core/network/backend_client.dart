@@ -14,10 +14,10 @@ class FinanceApiException implements Exception {
 }
 
 class BackendClient {
-  static const _renderUrl = 'https://project1-lpw3.onrender.com';
+  static const _vpsUrl = 'https://kakeibozen.duckdns.org';
   static const _configuredBaseUrl = String.fromEnvironment('API_BASE_URL');
   static final baseUrl = _configuredBaseUrl.isEmpty
-      ? _renderUrl
+      ? _vpsUrl
       : _configuredBaseUrl.replaceFirst(RegExp(r'/+$'), '');
 
   Future<dynamic> request(
@@ -49,8 +49,6 @@ class BackendClient {
       throw const FinanceApiException('Vui lòng đăng nhập lại.');
     }
     final client = http.Client();
-    // Any request can wake the shared Render service. Allow time for the
-    // initial response without replaying writes or extending body downloads.
     final timeout = Duration(
       seconds: path.startsWith('/chat/turn')
           ? 90
@@ -67,11 +65,7 @@ class BackendClient {
       if (body != null) request.body = jsonEncode(body);
       if (bytes != null) request.bodyBytes = bytes;
       final response = await http.Response.fromStream(
-        await client
-            .send(request)
-            .timeout(
-              baseUrl == _renderUrl ? const Duration(seconds: 90) : timeout,
-            ),
+        await client.send(request).timeout(timeout),
       ).timeout(timeout);
       if (response.statusCode >= 400) {
         Object? detail;

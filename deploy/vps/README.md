@@ -74,12 +74,15 @@ Thay tên miền khi kiểm tra máy khác. `/health` trả `ok` khi API hoạt 
 503, kiểm tra `docker compose logs --tail 100 api`, phiên bản model, quyền
 đọc và giới hạn bộ nhớ. Tránh chia sẻ log chứa dữ liệu riêng tư.
 
-Để chạy ứng dụng với VPS, dùng lệnh sau từ `frontend/` trên máy phát triển.
+Flutter mặc định gọi `https://kakeibozen.duckdns.org`. Chạy từ `frontend/` trên máy phát triển.
 Thay `emulator-5554` bằng mã thiết bị trong `flutter devices`.
 
 ```bash
-flutter run -d emulator-5554 --dart-define=API_BASE_URL=https://kakeibozen.duckdns.org
+flutter run -d emulator-5554
 ```
+
+Nếu đổi tên miền, truyền `--dart-define=API_BASE_URL=https://<tên-miền-mới>`
+khi chạy hoặc build lại APK. URL gốc không chứa `/api/v1`.
 
 ## Cập nhật riêng API và khôi phục
 
