@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="Kakeibo disposable CI regression" tests="28" time="15.226">
+  <testsuite name="01 Public health" id="a14ef957-3f64-45ed-bc4f-2bf644ecd9e9" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.347">
+    <testcase name="HTTP 200" time="0.347" classname="01PublicHealth"/>
+    <testcase name="Process is healthy" time="0.347" classname="01PublicHealth"/>
+  </testsuite>
+  <testsuite name="02 OpenAPI exposes implemented operations" id="c6dd7750-d7d2-47a5-afeb-126421f75508" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="5.914">
+    <testcase name="HTTP 200" time="5.914" classname="02OpenApiExposesImplementedOperations"/>
+    <testcase name="API contract" time="5.914" classname="02OpenApiExposesImplementedOperations"/>
+  </testsuite>
+  <testsuite name="03 Missing token is rejected" id="89a8fc7e-5de8-4270-9220-b30f9d0cb4f8" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.347">
+    <testcase name="HTTP 401" time="0.347" classname="03MissingTokenIsRejected"/>
+    <testcase name="Bearer challenge" time="0.347" classname="03MissingTokenIsRejected"/>
+  </testsuite>
+  <testsuite name="04 Invalid token is rejected" id="a6c1609d-e222-4871-b36e-69febc1b9e94" timestamp="2026-12-13T06:21:16.090Z" tests="1" failures="0" errors="0" time="0.805">
+    <testcase name="HTTP 401" time="0.805" classname="04InvalidTokenIsRejected"/>
+  </testsuite>
+  <testsuite name="05 Sign up isolated user" id="0f5bc242-a0d4-44a2-8890-304e718d931a" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="1.293">
+    <testcase name="HTTP 200" time="1.293" classname="05SignUpIsolatedUser"/>
+    <testcase name="User created" time="1.293" classname="05SignUpIsolatedUser"/>
+  </testsuite>
+  <testsuite name="06 Password login" id="98872d6f-161b-45f0-870f-86fcb51960ed" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.394">
+    <testcase name="HTTP 200" time="0.394" classname="06PasswordLogin"/>
+    <testcase name="User session issued" time="0.394" classname="06PasswordLogin"/>
+  </testsuite>
+  <testsuite name="07 Refresh session" id="1ac1c02e-aa8e-4e70-a744-dcd4e11ba5f4" timestamp="2026-12-13T06:21:16.090Z" tests="3" failures="0" errors="0" time="0.328">
+    <testcase name="HTTP 200" time="0.328" classname="07RefreshSession"/>
+    <testcase name="Refresh preserves user" time="0.328" classname="07RefreshSession"/>
+    <testcase name="New session issued" time="0.328" classname="07RefreshSession"/>
+  </testsuite>
+  <testsuite name="08 Create dedicated wallet" id="d4931596-256b-4732-ba99-cbdc268b969d" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.612">
+    <testcase name="HTTP 201" time="0.612" classname="08CreateDedicatedWallet"/>
+    <testcase name="Wallet belongs to user" time="0.612" classname="08CreateDedicatedWallet"/>
+  </testsuite>
+  <testsuite name="09 Read starting balance" id="e522f49c-9fa8-49c2-8f2e-3b9bbb42510c" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.278">
+    <testcase name="HTTP 200" time="0.278" classname="09ReadStartingBalance"/>
+    <testcase name="Wallet balance 100000.1" time="0.278" classname="09ReadStartingBalance"/>
+  </testsuite>
+  <testsuite name="10 Analyze Vietnamese input without saving" id="be37dc8e-3391-4e37-ac05-b250c79da422" timestamp="2026-12-13T06:21:16.090Z" tests="3" failures="0" errors="0" time="0.207">
+    <testcase name="HTTP 200" time="0.207" classname="10AnalyzeVietnameseInputWithoutSaving"/>
+    <testcase name="Editable draft contract" time="0.207" classname="10AnalyzeVietnameseInputWithoutSaving"/>
+    <testcase name="Deterministic money extraction" time="0.207" classname="10AnalyzeVietnameseInputWithoutSaving"/>
+  </testsuite>
+  <testsuite name="11 Analysis did not create transactions" id="3bbd541b-d29b-46c1-9e9a-9942ee5df467" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.332">
+    <testcase name="HTTP 200" time="0.332" classname="11AnalysisDidNotCreateTransactions"/>
+    <testcase name="No implicit save" time="0.332" classname="11AnalysisDidNotCreateTransactions"/>
+  </testsuite>
+  <testsuite name="12 Analysis did not change wallet" id="3953a5d2-3222-410e-8fd7-7bfc1784ca84" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.418">
+    <testcase name="HTTP 200" time="0.418" classname="12AnalysisDidNotChangeWallet"/>
+    <testcase name="Wallet balance 100000.1" time="0.418" classname="12AnalysisDidNotChangeWallet"/>
+  </testsuite>
+  <testsuite name="13 Ambiguous amount requires review" id="72ac68b6-9c69-402f-b7cf-2c40f9da4362" timestamp="2026-12-13T06:21:16.090Z" tests="3" failures="0" errors="0" time="0.299">
+    <testcase name="HTTP 200" time="0.299" classname="13AmbiguousAmountRequiresReview"/>
+    <testcase name="Editable draft contract" time="0.299" classname="13AmbiguousAmountRequiresReview"/>
+    <testcase name="No guessed amount" time="0.299" classname="13AmbiguousAmountRequiresReview"/>
+  </testsuite>
+  <testsuite name="14 Empty input fails validation" id="0dd4c9c7-6f62-4350-9f38-2ca956be9a00" timestamp="2026-12-13T06:21:16.090Z" tests="1" failures="0" errors="0" time="0.159">
+    <testcase name="HTTP 422" time="0.159" classname="14EmptyInputFailsValidation"/>
+  </testsuite>
+  <testsuite name="15 Invalid money fails validation" id="34d83f29-fe3f-4748-a6e1-f429d6d46329" timestamp="2026-12-13T06:21:16.090Z" tests="1" failures="0" errors="0" time="0.185">
+    <testcase name="HTTP 422" time="0.185" classname="15InvalidMoneyFailsValidation"/>
+  </testsuite>
+  <testsuite name="16 Invalid pagination fails validation" id="d6d6317a-4748-4405-9a29-2dbf3aa3839b" timestamp="2026-12-13T06:21:16.090Z" tests="1" failures="0" errors="0" time="0.177">
+    <testcase name="HTTP 422" time="0.177" classname="16InvalidPaginationFailsValidation"/>
+  </testsuite>
+  <testsuite name="17 Explicitly confirm and save draft" id="05ed565d-0e7d-4598-8afd-3bc61cddb8be" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.400">
+    <testcase name="HTTP 201" time="0.400" classname="17ExplicitlyConfirmAndSaveDraft"/>
+    <testcase name="Saved money and owner" time="0.400" classname="17ExplicitlyConfirmAndSaveDraft"/>
+  </testsuite>
+  <testsuite name="18 Saved expense changes wallet" id="4ba9ac2b-09a7-4fc2-a5b5-6a40b1e09eee" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.362">
+    <testcase name="HTTP 200" time="0.362" classname="18SavedExpenseChangesWallet"/>
+    <testcase name="Wallet balance 35000.1" time="0.362" classname="18SavedExpenseChangesWallet"/>
+  </testsuite>
+  <testsuite name="19 Read persisted transaction" id="2045db00-6f3b-4ea8-bae6-f14c30aec45c" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.266">
+    <testcase name="HTTP 200" time="0.266" classname="19ReadPersistedTransaction"/>
+    <testcase name="Transaction contract and precision" time="0.266" classname="19ReadPersistedTransaction"/>
+  </testsuite>
+  <testsuite name="20 Correct expense with decimal amount" id="7d35eecf-7ba7-4493-95c5-b4094bdb8ab2" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.202">
+    <testcase name="HTTP 200" time="0.202" classname="20CorrectExpenseWithDecimalAmount"/>
+    <testcase name="Correction accepted" time="0.202" classname="20CorrectExpenseWithDecimalAmount"/>
+  </testsuite>
+  <testsuite name="21 Correction reverses old balance effect" id="0e7aeca0-1e96-471d-a21a-3e8e77ec2693" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.165">
+    <testcase name="HTTP 200" time="0.165" classname="21CorrectionReversesOldBalanceEffect"/>
+    <testcase name="Wallet balance 39999.85" time="0.165" classname="21CorrectionReversesOldBalanceEffect"/>
+  </testsuite>
+  <testsuite name="22 Overview reflects saved expense" id="addba337-249d-49df-98ee-4204345606b9" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.224">
+    <testcase name="HTTP 200" time="0.224" classname="22OverviewReflectsSavedExpense"/>
+    <testcase name="Overview reconciles" time="0.224" classname="22OverviewReflectsSavedExpense"/>
+  </testsuite>
+  <testsuite name="23 Reject unexpected ownership field" id="f1238f98-c024-4c5d-97a7-3f3aba852b38" timestamp="2026-12-13T06:21:16.090Z" tests="1" failures="0" errors="0" time="0.192">
+    <testcase name="HTTP 422" time="0.192" classname="23RejectUnexpectedOwnershipField"/>
+  </testsuite>
+  <testsuite name="24 Rejected update leaves amount intact" id="c13f0221-6566-404c-a014-58bee4ebc558" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.237">
+    <testcase name="HTTP 200" time="0.237" classname="24RejectedUpdateLeavesAmountIntact"/>
+    <testcase name="Unchanged after rejection" time="0.237" classname="24RejectedUpdateLeavesAmountIntact"/>
+  </testsuite>
+  <testsuite name="25 Delete saved transaction" id="ff567fbe-1882-4058-a72f-f010edba2e78" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.188">
+    <testcase name="HTTP 204" time="0.188" classname="25DeleteSavedTransaction"/>
+    <testcase name="Empty deletion response" time="0.188" classname="25DeleteSavedTransaction"/>
+  </testsuite>
+  <testsuite name="26 Deletion restores original wallet balance" id="263049a3-c699-47a8-a1f7-6d51336c51ac" timestamp="2026-12-13T06:21:16.090Z" tests="2" failures="0" errors="0" time="0.197">
+    <testcase name="HTTP 200" time="0.197" classname="26DeletionRestoresOriginalWalletBalance"/>
+    <testcase name="Wallet balance 100000.1" time="0.197" classname="26DeletionRestoresOriginalWalletBalance"/>
+  </testsuite>
+  <testsuite name="27 Deleted transaction is absent" id="db0284fa-e5f3-4497-8374-840e32b7effa" timestamp="2026-12-13T06:21:16.090Z" tests="1" failures="0" errors="0" time="0.226">
+    <testcase name="HTTP 404" time="0.226" classname="27DeletedTransactionIsAbsent"/>
+  </testsuite>
+  <testsuite name="28 Remove dedicated wallet" id="0061c81c-468f-420e-8833-82d1517119f1" timestamp="2026-12-13T06:21:16.090Z" tests="1" failures="0" errors="0" time="0.472">
+    <testcase name="HTTP 204" time="0.472" classname="28RemoveDedicatedWallet"/>
+  </testsuite>
+</testsuites>

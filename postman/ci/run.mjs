@@ -4,8 +4,9 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-if (process.env.GITHUB_ACTIONS !== 'true' || !process.env.TEST_ANON_KEY) {
-  throw new Error('Run the Backend Java E2E workflow with generated test credentials.');
+if ((process.env.GITHUB_ACTIONS !== 'true' && process.env.E2E_LOCAL !== 'true') ||
+    !process.env.TEST_ANON_KEY) {
+  throw new Error('Use the disposable Backend Java E2E stack and generated test credentials.');
 }
 
 const temporary = mkdtempSync(join(tmpdir(), 'kakeibo-postman-'));

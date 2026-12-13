@@ -192,6 +192,7 @@ services:
       - ./.certs.ci/ca.crt:/certs/ca.crt:ro
     environment:
       GITHUB_ACTIONS: ${GITHUB_ACTIONS:-false}
+      E2E_LOCAL: ${E2E_LOCAL:-false}
       TEST_ANON_KEY: ${TEST_ANON_KEY:?}
 
 volumes:

@@ -59,8 +59,28 @@ docker compose --project-name project1-finance-audit --env-file .env.ci down --v
 Remove-Item -LiteralPath .env.ci
 ```
 
-Postman vẫn dùng workflow CI và chứng chỉ TLS tạm theo quy trình bên dưới.
-Không đặt `GITHUB_ACTIONS=true` để giả môi trường CI trên máy cá nhân.
+Postman cũng có thể chạy local trên stack tạm. Chỉ dùng checkout sạch không có
+`.env.ci` hoặc `.certs.ci` đang dùng; script tạo chứng chỉ từ chối ghi đè thư
+mục có sẵn. Chạy từ `tests/backend-e2e` trong PowerShell:
+
+```powershell
+$env:E2E_LOCAL = 'true'
+if ((Test-Path .env.ci) -or (Test-Path .certs.ci)) { throw 'Dùng checkout sạch cho test tạm.' }
+python docker/generate_env.py
+../../backend/.venv/Scripts/python.exe docker/generate_postman_tls.py
+docker compose --project-name project1-postman-audit --env-file .env.ci --profile postman up --detach --build --wait --wait-timeout 240 postman-gateway
+docker compose --project-name project1-postman-audit --env-file .env.ci --profile postman build postman
+docker compose --project-name project1-postman-audit --env-file .env.ci --profile postman run --name project1-postman-audit-result --no-deps postman
+docker cp project1-postman-audit-result:/reports ./postman-results
+```
+
+Chạy `up` cùng gateway ngay khi tạo stack sạch: chạy lại bước migrate với
+database đã khởi tạo có thể thất bại do schema gốc tạo policy trùng. Sau khi
+thu báo cáo, dọn đúng project bằng `docker compose --project-name
+project1-postman-audit --env-file .env.ci --profile postman down --volumes
+--remove-orphans` rồi xóa `.env.ci` và `.certs.ci` được tạo cho lần chạy này.
+Chứng chỉ và credential chỉ dùng trong môi trường thử nghiệm. Không đặt
+`GITHUB_ACTIONS=true` để giả môi trường CI trên máy cá nhân.
 
 ### Workflow
 

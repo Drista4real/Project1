@@ -1,0 +1,12 @@
+services:
+  performance:
+    image: grafana/k6:0.54.0
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      TEST_ANON_KEY: ${TEST_ANON_KEY:?Generate the disposable .env.ci first}
+    volumes:
+      - ../performance/scenario.js:/scripts/scenario.js:ro
+      - ../performance/results:/results
+    command: [run, /scripts/scenario.js]
