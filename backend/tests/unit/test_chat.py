@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 
 from app.application.chat import (
+    RESULT_FALLBACK,
     ChatService,
     looks_like_injection,
 )
@@ -26,6 +27,8 @@ from app.domain.chat import (
     BudgetSlots,
     ChatError,
     ChatMessage,
+    ChatQuestion,
+    ChatQuestionOption,
     ChatSession,
     ToolCall,
 )
@@ -2090,3 +2093,247 @@ class TestTheConfirmationCarriesTheTap:
 
         assert keys[0] == keys[1]
         assert calls[0]["args"].idempotency_key != keys[0]
+
+
+class TestNoRawJsonReachesTheUser:
+    """A tool result is put into words, never shown as JSON."""
+
+    _RESULT_KEYS = ('"level"', '"plan_id"', '"total_income"')
+
+    def _assert_readable(self, text: str) -> None:
+        stripped = text.strip()
+        assert stripped
+        assert stripped[0] not in "{["
+        assert not any(key in text for key in self._RESULT_KEYS)
+
+    async def _turn(self, model, repository=None):
+        repository = repository or FakeRepository()
+        service = ChatService(
+            repository=repository,
+            registry=_registry([]),
+            model=model,
+            system_prompt="system",
+        )
+        turn = await service.run_turn(session_id=1, user_input="Mua giay 800k")
+        return turn, repository
+
+    @pytest.mark.asyncio
+    async def test_a_failed_explanation_answers_in_words(self):
+        model = AnsweringModel([("", (_IMPACT_CALL,))], ["gemini-3.8-flash", None])
+
+        turn, repository = await self._turn(model)
+
+        self._assert_readable(turn.reply)
+        self._assert_readable(repository.stored_messages[-1].content)
+
+    @pytest.mark.asyncio
+    async def test_an_empty_explanation_answers_in_words(self):
+        model = FakeModel([("", (_IMPACT_CALL,)), ("", ())])
+
+        turn, repository = await self._turn(model)
+
+        self._assert_readable(turn.reply)
+        self._assert_readable(repository.stored_messages[-1].content)
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            '{"level": "SAFE"}',
+            '```json\n{"level": "SAFE"}\n```',
+            'Kết quả: {"level": "SAFE", "plan_id": 42}',
+            '[{"plan_id": 42}]',
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_an_explanation_the_model_wrote_as_json_is_replaced(self, raw):
+        model = FakeModel([("", (_IMPACT_CALL,)), (raw, ())])
+
+        turn, repository = await self._turn(model)
+
+        self._assert_readable(turn.reply)
+        self._assert_readable(repository.stored_messages[-1].content)
+
+    @pytest.mark.asyncio
+    async def test_a_text_reply_the_model_wrote_as_json_is_replaced(self, caplog):
+        model = FakeModel([('{"total_income": "8000000"}', ())])
+
+        with caplog.at_level("WARNING"):
+            turn, repository = await self._turn(model)
+
+        self._assert_readable(turn.reply)
+        self._assert_readable(repository.stored_messages[-1].content)
+        assert "JSON" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_a_plain_answer_with_braces_is_kept(self):
+        model = FakeModel([("Bạn còn {khoảng} 2 ngày [ước tính].", ())])
+
+        turn, _ = await self._turn(model)
+
+        assert turn.reply == "Bạn còn {khoảng} 2 ngày [ước tính]."
+
+    def test_a_stored_json_reply_is_shown_in_words(self):
+        repository = FakeRepository()
+        repository.append_message(1, "user", "Mua giay")
+        repository.append_message(1, "assistant", '{"level": "SAFE"}')
+        service = ChatService(
+            repository=repository,
+            registry=_registry([]),
+            model=FakeModel([]),
+            system_prompt="system",
+        )
+
+        messages = service.messages(1)
+
+        assert messages[0].content == "Mua giay"
+        self._assert_readable(messages[1].content)
+
+
+class TestNoRawJsonInChoices:
+    """Chips, captions and embedded arrays get the same guard as a reply."""
+
+    def _service(self, model, repository=None):
+        return ChatService(
+            repository=repository or FakeRepository(),
+            registry=_registry([]),
+            model=model,
+            system_prompt="system",
+        )
+
+    @pytest.mark.asyncio
+    async def test_an_array_inside_a_sentence_is_replaced(self):
+        model = FakeModel([('Kết quả: ["SAFE", "WARNING"] nhé.', ())])
+
+        turn = await self._service(model).run_turn(session_id=1, user_input="Hi")
+
+        assert '["SAFE"' not in turn.reply
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "Kết quả: [1000000, 2000000] nhé.",
+            "Kết quả: [true, false, null] nhé.",
+            'Kết quả: ["a\\"b", "c\\"d"] nhé.',
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_any_json_container_inside_a_sentence_is_replaced(self, raw):
+        repository = FakeRepository()
+        service = self._service(FakeModel([(raw, ())]), repository)
+
+        turn = await service.run_turn(session_id=1, user_input="Hi")
+
+        assert turn.reply == RESULT_FALLBACK
+        assert service.messages(1)[-1].content == RESULT_FALLBACK
+
+    @pytest.mark.parametrize(
+        "plain",
+        ["Xem mục [1] nhé.", "Bạn còn {khoảng} 2 ngày [ước tính]."],
+    )
+    @pytest.mark.asyncio
+    async def test_brackets_in_plain_prose_are_kept(self, plain):
+        service = self._service(FakeModel([(plain, ())]))
+
+        turn = await service.run_turn(session_id=1, user_input="Hi")
+
+        assert turn.reply == plain
+
+    @pytest.mark.asyncio
+    async def test_a_batch_with_json_chips_is_not_shown(self):
+        call = ToolCall(
+            name="ask_user_question",
+            arguments={
+                "questions": [
+                    {
+                        "question": "Bạn chọn phương án nào?",
+                        "options": [
+                            {"label": '{"plan_id": 42}'},
+                            {"label": "Khác"},
+                        ],
+                    }
+                ]
+            },
+        )
+        repository = FakeRepository()
+
+        turn = await self._service(FakeModel([("", (call,))]), repository).run_turn(
+            session_id=1, user_input="Lap ke hoach"
+        )
+
+        assert turn.questions == ()
+        assert turn.options == ()
+        assert "{" not in turn.reply
+        assert "{" not in repository.stored_messages[-1].content
+
+    def test_a_stored_batch_with_json_chips_is_not_shown(self):
+        repository = FakeRepository()
+        repository.stored_messages.append(
+            ChatMessage(
+                id=7,
+                session_id=1,
+                sender="assistant",
+                content="Mình cần bạn trả lời mấy câu sau:",
+                tool_name="ask_user_question",
+                questions=(
+                    ChatQuestion(
+                        question='{"plan_id": 42}',
+                        options=(ChatQuestionOption(label="A"),),
+                    ),
+                ),
+                options=("A",),
+            )
+        )
+
+        message = self._service(FakeModel([]), repository).messages(1)[0]
+
+        assert message.questions == ()
+        assert message.options == ()
+        assert "{" not in message.content
+
+
+class TestAWriteIsNotAskedTwice:
+    """A write that worked but was not explained must not be repeated."""
+
+    _CREATE = ToolCall(
+        name="create_budget_plan",
+        arguments={
+            "total_income": "8000000",
+            "duration_days": 30,
+            "savings_target": "2000000",
+            "fixed_expenses": "3000000",
+        },
+    )
+
+    @pytest.mark.parametrize("explanation", [None, "", '{"plan_id": 42}'])
+    @pytest.mark.asyncio
+    async def test_the_fallback_says_the_write_is_done(self, explanation):
+        if explanation is None:
+            model = AnsweringModel([("", (self._CREATE,))], ["m", None])
+        else:
+            model = FakeModel([("", (self._CREATE,)), (explanation, ())])
+        service = ChatService(
+            repository=FakeRepository(),
+            registry=_registry([]),
+            model=model,
+            system_prompt="system",
+        )
+
+        turn = await service.run_turn(session_id=1, user_input="Lap ke hoach")
+
+        assert "không cần gửi lại" in turn.reply
+        assert "hỏi lại" not in turn.reply
+
+    @pytest.mark.asyncio
+    async def test_a_read_still_invites_a_new_question(self):
+        model = FakeModel([("", (_IMPACT_CALL,)), ("", ())])
+        service = ChatService(
+            repository=FakeRepository(),
+            registry=_registry([]),
+            model=model,
+            system_prompt="system",
+        )
+
+        turn = await service.run_turn(session_id=1, user_input="Mua giay")
+
+        assert "hỏi lại" in turn.reply
+

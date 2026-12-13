@@ -9,7 +9,9 @@ services through the tool registry (ADR 0009) and it keeps the collected slots
 on the server so an interrupted session resumes without re-asking (ADR 0010).
 """
 
+import json
 import logging
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -195,6 +197,90 @@ def _goal_plan_text(outcome: ToolOutcome) -> str:
     return GOAL_PLAN_UNAVAILABLE
 
 
+#: The answer when a tool result could not be put into words. It carries no
+#: figure: only a tool result may state one (RULES.md Rule 1).
+RESULT_FALLBACK = (
+    "Mình đã xử lý xong yêu cầu nhưng chưa diễn giải được kết quả. "
+    "Bạn hỏi lại giúp mình nhé."
+)
+
+#: The same after a write that worked: asking again would write twice.
+WRITE_FALLBACK = (
+    "Mình đã lưu xong yêu cầu nhưng chưa diễn giải được kết quả. "
+    "Bạn không cần gửi lại, hãy xem kết quả trong ứng dụng nhé."
+)
+
+#: When a batch of questions could not be shown.
+QUESTION_RETRY = "Mình chưa gửi được câu hỏi lên. Bạn thử nói lại giúp mình nhé."
+
+#: A JSON key inside a reply: an opening brace or a comma, then "key":.
+_JSON_KEY = re.compile(r'[{,]\s*"[^"\n]{1,80}"\s*:')
+
+_DECODER = json.JSONDecoder()
+
+
+def _is_data(value: object) -> bool:
+    """A decoded container that reads as data, not as a bracketed word.
+
+    "[1]" in a sentence is a reference; an object, a list of two or more
+    values or a list holding a string is a result someone pasted.
+    """
+    if isinstance(value, dict):
+        return bool(value)
+    if isinstance(value, list):
+        return len(value) > 1 or any(
+            isinstance(item, str | dict | list) for item in value
+        )
+    return False
+
+
+def _embeds_json(text: str) -> bool:
+    """Report whether a JSON object or array sits anywhere in the text."""
+    for index, char in enumerate(text):
+        if char not in "{[":
+            continue
+        try:
+            value, _ = _DECODER.raw_decode(text, index)
+        except ValueError:
+            continue
+        if _is_data(value):
+            return True
+    return False
+
+
+def looks_like_json(text: str) -> bool:
+    """Report whether a reply is, or carries, raw JSON instead of words."""
+    body = text.strip().strip("`").strip()
+    if body[:4].lower() == "json":
+        body = body[4:].strip()
+    if body[:1] in ("{", "["):
+        try:
+            if isinstance(json.loads(body), dict | list):
+                return True
+        except ValueError:
+            pass
+    return bool(_JSON_KEY.search(text)) or _embeds_json(text)
+
+
+def readable_reply(text: str, fallback: str = RESULT_FALLBACK) -> str:
+    """The reply the user reads: never raw JSON, whoever wrote it."""
+    if not looks_like_json(text):
+        return text
+    logger.warning("An assistant reply looked like JSON; replaced with a sentence")
+    return fallback
+
+
+def choices_look_like_json(
+    questions: Sequence[ChatQuestion], options: Sequence[str] = ()
+) -> bool:
+    """Report whether a caption or a chip the user would read is JSON."""
+    texts = [*options]
+    for question in questions:
+        texts.append(question.question)
+        texts.extend(option.label for option in question.options)
+    return any(looks_like_json(text) for text in texts)
+
+
 @dataclass(frozen=True)
 class _Reply:
     """One model decision, with at most one tool result and its questions."""
@@ -240,9 +326,37 @@ class ChatService:
         return self.repository.create_session(title)
 
     def messages(self, session_id: int, limit: int = 50) -> list[ChatMessage]:
-        """Return the messages of one conversation."""
+        """Return the messages of one conversation.
+
+        A reply stored as raw JSON before the guard existed is shown in words.
+        """
         self.repository.session(session_id)
-        return self.repository.messages(session_id, limit)
+        return [
+            self._readable_message(message)
+            for message in self.repository.messages(session_id, limit)
+        ]
+
+    def _readable_message(self, message: ChatMessage) -> ChatMessage:
+        """A stored assistant message as the user may read it: no JSON."""
+        if message.sender != "assistant":
+            return message
+        if choices_look_like_json(message.questions, message.options):
+            logger.warning("A stored batch looked like JSON; its chips are hidden")
+            return message.model_copy(
+                update={"content": QUESTION_RETRY, "questions": (), "options": ()}
+            )
+        ok = (message.tool_result or {}).get("ok") is not False
+        fallback = self._fallback(message.tool_name, ok)
+        return message.model_copy(
+            update={"content": readable_reply(message.content, fallback)}
+        )
+
+    def _fallback(self, tool_name: str | None, ok: bool) -> str:
+        """The sentence that stands for a reply that could not be shown."""
+        wrote = (
+            ok and tool_name in self.registry.names and self.registry.writes(tool_name)
+        )
+        return WRITE_FALLBACK if wrote else RESULT_FALLBACK
 
     async def run_turn(self, *, session_id: int, user_input: str) -> ChatTurn:
         """Handle one user message and return the assistant's answer."""
@@ -269,6 +383,14 @@ class ChatService:
 
         outcome = reply.outcome
         outcomes = (outcome,) if outcome else ()
+        text = readable_reply(
+            reply.text,
+            self._fallback(outcome.name, outcome.ok) if outcome else RESULT_FALLBACK,
+        )
+        questions = reply.questions
+        if choices_look_like_json(questions):
+            logger.warning("A batch of questions looked like JSON; not shown")
+            text, questions = QUESTION_RETRY, ()
         slots = with_goal_slots(
             slots.merge(reply.collected), outcomes, history, message
         )
@@ -276,7 +398,7 @@ class ChatService:
         self.repository.append_message(
             session_id,
             "assistant",
-            reply.text,
+            text,
             tool_name=outcome.name if outcome else None,
             tool_args=outcome.arguments if outcome else None,
             tool_result=_outcome_payload(outcome) if outcome else None,
@@ -289,11 +411,11 @@ class ChatService:
         )
         return ChatTurn(
             session_id=session_id,
-            reply=reply.text,
+            reply=text,
             tool_calls=outcomes,
             slots=slots,
-            options=question_labels(reply.questions),
-            questions=reply.questions,
+            options=question_labels(questions),
+            questions=questions,
         )
 
     async def _converse(
@@ -393,10 +515,10 @@ class ChatService:
                 tools=(),
                 history=(),
             )
-        except Exception:  # noqa: BLE001 - keep the raw result as the answer
-            logger.warning("Could not explain the tool result; returning it raw")
-            return tool_result_text(outcome)
-        return reply or tool_result_text(outcome)
+        except Exception:  # noqa: BLE001 - the user still gets an answer
+            logger.warning("Could not explain the tool result; answering in words")
+            return self._fallback(outcome.name, outcome.ok)
+        return reply or self._fallback(outcome.name, outcome.ok)
 
     def _explain_failure(self, outcome: ToolOutcome) -> str:
         """Explain a failed tool call without inventing a result."""
@@ -405,7 +527,7 @@ class ChatService:
             # limit, which means nothing to the user. They only need to know
             # that the questions did not come through and that they can try
             # again.
-            return "Mình chưa gửi được câu hỏi lên. Bạn thử nói lại giúp mình nhé."
+            return QUESTION_RETRY
         if outcome.error == PURCHASE_NEEDS_A_PLAN_MESSAGE:
             # The sentence already says what to do next; a retry hint
             # would contradict it.
