@@ -1,0 +1,14 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Kakeibo - Render",
+            "type": "dart",
+            "request": "launch",
+            "cwd": "${workspaceFolder}/frontend",
+            "program": "lib/main.dart",
+            "templateFor": "frontend/lib/main.dart",
+            "emulatorId": "${config:dart.env.KAKEIBO_AVD}"
+        }
+    ]
+}

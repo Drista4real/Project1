@@ -1,7 +1,8 @@
 # Dữ liệu giả để thử app trên máy cá nhân
 
-**Máy mới hoặc chưa có model?** Bắt đầu bằng [hướng dẫn cài từ đầu](../../LOCAL_SETUP.md)
-và lệnh `.\start-local.ps1 -Light`. Phần bên dưới dành cho người đã cài công cụ.
+**Chạy app của nhóm?** Dùng [Kakeibo - Render](../../README.md).
+Thư mục này chỉ phục vụ kiểm thử riêng với Supabase Local và dữ liệu mẫu.
+Xem [hướng dẫn thiết lập demo](../../LOCAL_SETUP.md) nếu cần chạy thử độc lập.
 
 ## Mở demo Android bằng một lệnh trên Windows
 

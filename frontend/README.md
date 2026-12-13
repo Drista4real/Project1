@@ -105,36 +105,21 @@ của chức năng và giữ các hiệu ứng điều hướng/thông báo ở 
 
 Kiểm tra thay đổi bằng `flutter analyze` và `flutter test` từ thư mục `frontend`.
 
-## Chạy cục bộ
+## Chạy Android với dịch vụ chung
 
-Khởi động API từ thư mục `backend`:
+Xem [hướng dẫn VS Code](../README.md) để chạy **Kakeibo - Render**. Khi mở
+riêng thư mục `frontend/`, chọn thiết bị Android, chạy `flutter pub get`
+rồi `flutter run`. Không cần Docker hoặc file `.env` của backend.
 
-```powershell
-.\.venv\Scripts\Activate.ps1
-python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
+Giá trị mặc định trong [BackendClient](lib/core/network/backend_client.dart)
+trỏ tới `https://project1-lpw3.onrender.com`. [SupabaseConfig](lib/core/config/supabase_config.dart)
+dùng Supabase Pro. Khi chuyển từ demo Docker, dừng phiên cũ và mở lại app
+để Flutter nạp giá trị mặc định. Đăng nhập bằng tài khoản của app trên cloud.
 
-Từ thư mục `frontend`, chạy web trên cổng được CORS cho phép:
-
-```powershell
-flutter run -d chrome --web-port=5173 --dart-define=API_BASE_URL=http://localhost:8000
-```
-
-Android emulator dùng:
-
-```powershell
-flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
-```
-
-Web/desktop mặc định gọi `localhost:8000`; Android mặc định gọi `10.0.2.2:8000`.
-Trên điện thoại thật, truyền địa chỉ IP LAN của máy chạy backend bằng
-`--dart-define=API_BASE_URL=http://<IP-LAN>:8000`. `API_BASE_URL` là URL gốc,
-không thêm `/api/v1`. Khi thay đổi biến này cần chạy lại ứng dụng.
-Production dùng API có HTTPS.
-
-Backend `.env` và cấu hình Supabase Flutter phải trỏ tới cùng một project.
-Chạy các migration theo [hướng dẫn backend](../backend/README.md) trước khi
-quản lý dữ liệu. Đăng nhập trước khi mở các màn tài chính.
+Khi kiểm thử một backend khác, đặt rõ `API_BASE_URL` (URL gốc, không thêm
+`/api/v1`), `SUPABASE_URL` và `SUPABASE_ANON_KEY` bằng `--dart-define`.
+Backend và Flutter phải dùng cùng dự án Supabase thử nghiệm. Xem
+[hướng dẫn demo cách ly](../LOCAL_SETUP.md) nếu cần dữ liệu mẫu.
 
 ## Các màn đã kết nối
 

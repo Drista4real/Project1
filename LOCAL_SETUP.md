@@ -1,4 +1,8 @@
-# Kakeibo Zen • Chạy local trên máy mới
+# Kakeibo Zen • Kiểm thử riêng với Docker
+
+**Để chạy app hằng ngày, dùng [Kakeibo - Render](README.md).** Chỉ thực hiện
+các bước dưới đây khi cần dữ liệu mẫu cách ly. Nút Run của Dart và cấu hình
+VS Code mặc định vẫn kết nối dịch vụ chung, kể cả khi Docker đang chạy.
 
 **Đích đầu tiên** — Mở app trên Android, đăng nhập vào Supabase Local và nhìn thấy số dư mẫu **38.795.000 ₫** trong **Sổ thu chi**. Chỉ cần gói mã nguồn cho bước này. Không cần Render, tài khoản Supabase của nhóm, khóa AI hay GPU.
 
@@ -16,12 +20,12 @@ Hướng dẫn chính dành cho **Windows x64, PowerShell, Docker Desktop chạy
 
 **Cách A — Nhận file từ bạn trong nhóm.** Giải nén `Kakeibo-local.zip` vào thư mục ngắn, ví dụ `C:\dev`. Mở thư mục `Kakeibo-local` trong File Explorer, chọn **Open in Terminal** và dùng PowerShell. Đừng chạy lệnh ngay trong cửa sổ xem ZIP. Gói này không cần quyền đọc GitHub. Nếu có `Kakeibo-LoRA.zip`, để riêng tới mục 5.
 
-Gói ZIP dành cho chạy demo, đã bỏ cấu hình Supabase Cloud mặc định trong Flutter và dữ liệu huấn luyện. Cả bản ZIP và bản Git đều cần chạy app bằng các script dưới đây để nạp cấu hình local của chính máy bạn.
+Gói ZIP dành cho chạy demo, đã bỏ cấu hình Supabase Cloud mặc định trong Flutter và dữ liệu huấn luyện. Dùng script bên dưới để nạp cấu hình local của chính máy bạn.
 
-**Cách B — Lấy từ GitHub.** Cần quyền đọc [Drista4real/Project1](https://github.com/Drista4real/Project1). Dùng nhánh có script khởi động. Khi tính năng đã được merge, có thể dùng nhánh nhận merge.
+**Cách B — Lấy từ GitHub.** Cần quyền đọc [Drista4real/Project1](https://github.com/Drista4real/Project1). Nếu đã có repo, cập nhật nhánh chứa thay đổi. Nếu tải mới, dùng nhánh `develop`.
 
 ```powershell
-git clone --branch feature/local-environment https://github.com/Drista4real/Project1.git Kakeibo-local
+git clone --branch develop https://github.com/Drista4real/Project1.git Kakeibo-local
 Set-Location Kakeibo-local
 ```
 
@@ -76,6 +80,8 @@ try {
 ```
 
 ## 3. Lần đầu chạy Android
+
+Dùng PowerShell cho demo này. Để dùng Hot Reload với dữ liệu mẫu, xem mục 4.
 
 Chạy **một** trong hai lệnh dưới. Nếu tên AVD đã đúng `Kakeibo_API_35`, chỉ cần lệnh đầu.
 

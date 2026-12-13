@@ -15,7 +15,7 @@ Phạm vi gồm [schema khởi tạo](../frontend/supabase/schema.sql), [24 migr
 | `rebalance_plan` | [ADR 0016](adr/0016-close-rebalance-plan-to-clients.md) giữ hàm và thu hồi quyền gọi từ client. |
 | Dự báo, cảnh báo và tư vấn đã lưu | [ADR 0019](adr/0019-retire-cashflow-inference.md) yêu cầu giữ khả năng đọc lịch sử sau khi gỡ Model 2. |
 
-**Điểm cần lưu ý khi rà soát quyền** — Policy `notes_public_access` dùng `FOR ALL USING (true) WITH CHECK (true)`. Policy này không giới hạn dòng đối với vai trò có quyền tương ứng trên bảng. Cần đối chiếu quyền được cấp, dữ liệu hiện có và các client bên ngoài trước khi quyết định thay đổi bảng.
+**Cập nhật ngày 13/12/2026** — [Migration 202612130001](../backend/supabase/migrations/202612130001_client_privileges.sql) gỡ chính sách `notes_public_access` và thu hồi quyền của ứng dụng trên bảng thử kết nối. Dữ liệu được giữ nguyên. [Kiểm thử phân quyền](../tests/backend-e2e/sql/client_privileges_test.sql) kiểm tra cả quyền kế thừa và khả năng tách ví của hai người dùng khách.
 
 ## Package và Git
 

@@ -20,6 +20,8 @@ def launch(tmp_path):
     (local / "get-adb.ps1").write_text("'adb.exe'")
     (local / "check-android.ps1").write_text(
         'param($Device,[switch]$Ai) "probe $Device $Ai"\n'
+        "if ($Mode -eq 'booting' -and ++$global:probes -eq 1) "
+        "{ throw 'Android network starting' }\n"
         "if ($Mode -eq 'unreachable') { throw 'Cannot reach local API' }"
     )
     (local / "run-app.ps1").write_text(
@@ -30,6 +32,8 @@ def launch(tmp_path):
 param($Mode)
 $ErrorActionPreference = 'Stop'
 $global:LASTEXITCODE = 0
+$global:probes = 0
+function Start-Sleep {}
 $global:running = $Mode -ne 'cold'
 function docker {
     $global:LASTEXITCODE = 0
@@ -102,3 +106,10 @@ def test_failed_checks_block_flutter(launch, mode):
     assert result.returncode != 0
     assert "backend " in result.stdout
     assert "app emulator-" not in result.stdout
+
+
+def test_retries_until_android_network_is_available(launch):
+    result = launch("booting")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.count("probe emulator-5560 True") == 2
+    assert result.stdout.count("app emulator-5560 True") == 1

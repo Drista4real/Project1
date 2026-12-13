@@ -1,4 +1,7 @@
 {
     "java.configuration.updateBuildConfiguration": "interactive",
-    "python.terminal.useEnvFile": true
+    "python.terminal.useEnvFile": true,
+    "dart.env": {
+        "KAKEIBO_AVD": "Kakeibo_API_35"
+    }
 }

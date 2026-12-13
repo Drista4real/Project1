@@ -4,7 +4,7 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    branch: app_CRUD
+    branch: develop
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     buildFilter:
@@ -12,7 +12,7 @@ services:
         - backend/**
         - render.yaml
     healthCheckPath: /health
-    autoDeployTrigger: off
+    autoDeployTrigger: 'off'
     envVars:
       - key: SUPABASE_URL
         sync: false
@@ -28,3 +28,24 @@ services:
         value: gemini-3.6-flash
       - key: GEMINI_INPUT_MODEL
         value: gemini-3.1-flash-lite
+      # Model 4 uses the FPT Cloud endpoint. Keep its key out of Git.
+      - key: FPT_API_KEY
+        sync: false
+      - key: QWEN_BASE_URL
+        value: https://mkp-api.fptcloud.com/v1
+      - key: QWEN_MODEL
+        value: Qwen2.5-VL-7B-Instruct
+      # Model 1 needs the local-ai build and read-only weights on a larger host.
+      # Disabling startup warm-up alone does not disable on-demand inference.
+      - key: CLASSIFIER_DEVICE
+        value: cpu
+      - key: CLASSIFIER_WARMUP
+        value: 'false'
+      - key: CLASSIFIER_LORA_MERGE
+        value: 'false'
+      - key: CLASSIFIER_LORA_DIR
+        value: /weights/checkpoints/classifier_lora
+      - key: CLASSIFIER_LORA_CACHE_DIR
+        value: /weights/cache/phobert-lora
+      - key: HF_HUB_OFFLINE
+        value: '1'

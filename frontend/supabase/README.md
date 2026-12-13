@@ -9,8 +9,9 @@ Adding SMTP settings to backend/.env does not configure hosted Supabase Auth.
 In the Supabase project used by the app:
 
 1. Enable the Email provider and email confirmation. Set email OTP length to 6
-   and expiry to 600 seconds. The server enforces expiry, reuse and rate limits;
-   the client's 60-second resend countdown is only a convenience.
+   and expiry to 600 seconds. This [expiry also applies to email links](https://supabase.com/docs/guides/auth/auth-email-passwordless),
+   including confirmation and password recovery. The 60-second resend countdown
+   in Flutter is independent of that expiry.
 2. Configure custom SMTP and a verified sender in Authentication settings to
    deliver to ordinary user addresses. The default sender has recipient and
    quota restrictions. Keep SMTP credentials only in the service configuration.
@@ -21,12 +22,13 @@ In the Supabase project used by the app:
    `email-templates/change-email.html` → Change email address.
    Every template includes `{{ .Token }}` so users can enter the code in the app.
    This app's primary flows use typed codes and do not require a mobile redirect.
-4. Enable Anonymous Sign-Ins. Check identity-linking settings against the
-   [Supabase anonymous account guide](https://supabase.com/docs/guides/auth/auth-anonymous).
-   Keep ownership policies using auth.uid(); anonymous users still have the
-   authenticated role, not a shared guest identity. If CAPTCHA is required by the
-   project, its client challenge/token must also be integrated before these
-   requests can succeed; configuration errors are shown without losing the form.
+4. In Authentication → Rate Limits, check that anonymous sign-ins are limited
+   to at most 30 requests per hour per IP. Enable Anonymous Sign-Ins in
+   Sign In / Providers. Each guest uses the `authenticated` role with a
+   private `auth.uid()`. Granting privileges to `anon` is unnecessary for
+   guests. [Supabase recommends CAPTCHA](https://supabase.com/docs/guides/auth/auth-anonymous)
+   to prevent abuse. Integrate the challenge and token in Flutter before
+   enabling CAPTCHA on the server.
 5. For an existing database, apply
    `backend/supabase/migrations/202610180001_auth_profile_email_sync.sql` using a
    database owner in the SQL editor. Do not reset an existing schema. New
