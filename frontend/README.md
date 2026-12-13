@@ -154,11 +154,14 @@ giao dịch qua nút điều hướng, màn hiện tại cũng tải lại.
 
 Màn **Nhập Nhanh AI** nối ba cách nhập vào nháp giao dịch:
 
-- **Xem giao dịch:** gửi văn bản qua `/api/v1/ingestion/text` để Model 1 phân loại.
-- **Ghi âm:** Model 3 PhoWhisper trên Android phiên âm rồi tự gửi bản chép
-  lời sang cùng API phân tích. Có thể sửa chữ và phân tích lại. Assets tiếng Việt
-  phải được chuẩn bị trước khi build theo hướng dẫn ở README gốc.
-- **Hóa đơn:** chọn ảnh JPEG/PNG/WebP tối đa 8 MB; backend gọi Model 4 và trả một
+- **Xem giao dịch** gửi văn bản qua `/api/v1/ingestion/text` để Model 1 phân loại.
+  Nội dung bản nháp được thêm dấu cho các cụm quen thuộc như “cat toc 100k”
+  → “cắt tóc 100K”. Ô nhập giữ nguyên câu gốc.
+- **Ghi âm** dùng PhoWhisper trên Android để phiên âm rồi gửi bản chép
+  lời sang cùng API phân tích. Gradle tự [chuẩn bị Model 3](../docs/MODEL3_SETUP.md)
+  khi build Android.
+- **Ảnh hóa đơn** cho phép chụp ảnh trên Android và iOS hoặc chọn ảnh có sẵn
+  (JPEG/PNG/WebP tối đa 8 MB). Backend gọi Model 4 và trả một
   nháp theo tổng tiền VND, giữ ngày hóa đơn nếu đọc được. Ảnh được gửi đến dịch vụ
   AI; lỗi dịch vụ được hiển thị để thử lại hoặc nhập thủ công.
 

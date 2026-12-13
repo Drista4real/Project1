@@ -14,9 +14,9 @@ Supabase **Pro** và gọi [API Project1 trên Render](https://project1-lpw3.onr
 Chỉ cần Internet, Flutter, Android SDK và thiết bị Android. Bạn có thể để
 Docker tắt và giữ nguyên `backend/.env`.
 
-Nếu cần **Nói nhanh** sau khi clone, [chuẩn bị PhoWhisper](docs/MODEL3_SETUP.md)
-một lần trên máy build rồi chạy lại Flutter. Git chỉ chứa hướng dẫn trong
-`frontend/assets/models/phowhisper-tiny/`. Các tệp model nằm ngoài Git.
+Khi build Android, Gradle tự đóng gói [PhoWhisper](docs/MODEL3_SETUP.md)
+để ghi âm và phiên âm ngay trên máy. Lần đầu có thể cần tải khoảng 104 MB
+từ GitHub Releases. Các tệp model nằm ngoài Git.
 
 1. Cài extension **Flutter** của Dart Code. Mở thư mục gốc repo bằng VS Code.
 2. Chạy `flutter doctor` và `flutter emulators`. Cấu hình VS Code dùng AVD
@@ -60,7 +60,7 @@ Các thay đổi backend trên máy chỉ xuất hiện trên Render sau khi tri
 | Kế hoạch chi tiêu động | Backend tính kế hoạch, hạn mức/ngày, sàn sống, mức cảnh báo khoản mua và đề xuất điều chỉnh bằng code tất định; LLM không tự tính tiền. Ghi điều chỉnh qua một RPC PostgreSQL. |
 | Trang chủ hội thoại | Trang chủ (`/`) là canvas hội thoại: gọi chào, gợi ý câu hỏi nhanh, khung chat và ô soạn thảo. Backend giữ phiên, slot và trace tool; LLM chỉ trích xuất slot và đề xuất tool. Sổ thu chi chuyển sang route `/ledger`. |
 | Cài đặt thiết bị | Giao diện sáng/tối, khóa ứng dụng bằng xác thực thiết bị và nhắc nhập liệu hằng ngày. Tùy chọn lưu cục bộ theo UID; nhắc hằng ngày hỗ trợ Android/iOS/macOS. |
-| Nhập nhanh AI | Văn bản và bản phiên âm PhoWhisper trên Android đi qua Model 1 để tạo nháp; nút Hóa đơn chọn ảnh để Model 4 đọc tổng tiền/ngày qua `/api/v1/ingestion/receipt`. Người dùng kiểm tra, sửa và xác nhận trước khi lưu. |
+| Nhập nhanh AI | Văn bản và bản phiên âm PhoWhisper trên Android đi qua Model 1 để tạo nháp. Nút Ảnh hóa đơn cho phép chụp hoặc chọn ảnh để Model 4 đọc tổng tiền và ngày qua `/api/v1/ingestion/receipt`. Người dùng kiểm tra, sửa và xác nhận trước khi lưu. |
 | Dự báo trong Flutter | Đọc dự báo, cảnh báo và tư vấn đã lưu; cập nhật trạng thái đã đọc/đã xử lý của cảnh báo. |
 | Demo AI | Streamlit thử phân loại văn bản, phiên âm và đọc hóa đơn với fallback Gemini cho từng loại đầu vào. |
 
@@ -259,7 +259,7 @@ offline. Biến `CLASSIFIER_BACKEND` cũ được bỏ qua. Nếu thiếu mô h�
 vẫn có thể dùng dịch vụ dự phòng hoặc yêu cầu kiểm tra danh mục thủ công.
 Xem [cấu hình đường dẫn và thiết bị](backend/app/infrastructure/ai/classifier/README.md).
 
-Để dùng phiên âm offline trên Android, tải model rồi chuẩn bị assets:
+Nếu máy build Android không truy cập được GitHub Releases, có thể chuẩn bị trước PhoWhisper trên máy có mạng bằng hai lệnh sau.
 
 ```powershell
 python backend/scripts/download_asr_model.py

@@ -15,7 +15,12 @@ Model 3 remains on-device PhoWhisper INT8/sherpa-onnx: after transcription,
 the screen automatically calls that same text endpoint. No audio upload route
 is introduced. Empty/failed transcription remains an actionable error.
 
-The Hóa đơn button uses the system file picker for JPEG, PNG or WebP images.
+The 2026-12-13 update adds camera capture on Android and iOS alongside the
+system file picker. Captures use the same JPEG, PNG or WebP validation and
+review flow. The app removes the temporary camera file after reading it.
+Android builds now bundle PhoWhisper automatically and check the release
+artifacts against the pinned manifest. Audio stays on the device.
+
 `POST /api/v1/ingestion/receipt` requires the user's bearer token and accepts
 raw image bytes with the corresponding Content-Type. The API caps both declared
 and streamed bodies at 8 MiB, validates actual image format, decoding, a single

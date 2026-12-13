@@ -1,5 +1,19 @@
 # Chạy Model 3 giọng nói sau khi clone
 
+Khi chạy hoặc build Flutter Android, Gradle tự kiểm tra kích thước và SHA-256
+của các tệp PhoWhisper trước khi đóng gói. Gradle dùng lại các tệp hợp lệ trong
+`frontend/assets/models/phowhisper-tiny/` hoặc `weights/onnx/phowhisper-tiny/`
+và tải phần còn thiếu từ GitHub Release `model3-phowhisper-tiny-int8-v1`
+(khoảng 104 MB lần đầu). Máy build Android không cần cài Python.
+Nếu bản cũ báo thiếu model, hãy cài bản APK mới. Hot reload không cập nhật
+các tệp này. Điện thoại không cần tải thêm model khi bấm Ghi âm.
+
+Để kiểm tra APK sau khi build, chạy từ gốc repository với Python 3.11 trở lên.
+
+```powershell
+python frontend/scripts/check_voice_apk.py frontend/build/app/outputs/flutter-apk/app-debug.apk
+```
+
 Model 3 chỉ phiên âm audio thành transcript; văn bản sau chuẩn hóa đi qua
 Model 1 để phân loại. Fallback Gemini phân loại text không sửa được phiên âm
 sai. [Kiến trúc đích, mục 5.5](SPECIFICATION.md#55-ma-trận-fallback-theo-công-đoạn)
@@ -28,7 +42,7 @@ Mock không phải ASR dự phòng.
 Model PhoWhisper-tiny INT8 được phân phối riêng qua GitHub Release, không đưa
 binary vào lịch sử Git. Dùng Python 3.11 trở lên cho các script tải/đóng gói.
 
-## Thành viên trong nhóm
+## Chuẩn bị thủ công cho Android hoặc demo Python
 
 Chạy từ thư mục gốc repository, sau khi đã thiết lập môi trường ứng dụng:
 
@@ -55,7 +69,7 @@ trong môi trường Python dùng để chạy ứng dụng:
 python -m pip install -r backend/requirements-asr.txt
 ```
 
-Để build Flutter Android có giọng nói offline, chép bộ đã tải vào assets:
+Nếu muốn chuẩn bị sẵn các tệp trong thư mục assets trước khi build Android, chạy lệnh sau.
 
 ```powershell
 python frontend/scripts/prepare_voice_assets.py
@@ -65,7 +79,7 @@ Sau đó build/chạy Flutter theo hướng dẫn frontend. Bước chép assets
 runtime Python ASR. Web không dùng giọng nói offline Android.
 
 Backend có thể trả dữ liệu mock khi thiếu model; để bắt buộc dùng model thật,
-khởi tạo adapter với `allow_mock=False`. Việc clone code vẫn cần bước tải trên.
+khởi tạo adapter với `allow_mock=False`. Demo Python cần bộ model trong `weights/`.
 
 ## Người phát hành model (một lần)
 
@@ -91,7 +105,8 @@ python backend/scripts/prepare_asr_model.py
 ```
 
 Không thay assets của v1 bằng model khác. Khi nâng model, tạo tag mới và cập
-nhật `RELEASE_TAG` cùng manifest trong cùng thay đổi code.
+nhật `RELEASE_TAG`, URL trong `frontend/android/app/voice-assets.gradle.kts`
+và manifest trong cùng thay đổi code.
 
 Nếu tải bị HTTP 404: kiểm tra Release đã publish chưa và quyền truy cập private
 repo. Với mạng chập chờn, chạy lại lệnh tải; SHA256 sẽ phát hiện file không đầy đủ.

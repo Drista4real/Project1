@@ -18,6 +18,7 @@ final _previewBoundary = GlobalKey();
 
 class FakeInput implements AiInputRepository {
   String? received;
+  TransactionDraft? textDraft;
   bool single = false;
   int textCalls = 0;
   ReceiptImage? receipt;
@@ -30,8 +31,8 @@ class FakeInput implements AiInputRepository {
     if (pendingReceipt != null) return pendingReceipt!.future;
     return [
       TransactionDraft(
-        text: 'Hóa đơn quán ăn',
-        normalizedText: 'hóa đơn quán ăn',
+        text: 'CA PHE 24K',
+        normalizedText: 'ca phe 24k',
         amount: 100000,
         type: 'expense',
         category: 'Ăn uống',
@@ -46,6 +47,7 @@ class FakeInput implements AiInputRepository {
   Future<List<TransactionDraft>> analyze(String text) async {
     textCalls++;
     received = text;
+    if (textDraft != null) return [textDraft!];
     final drafts = [
       const TransactionDraft(
         text: 'Bún bò 65k tiền mặt',
@@ -81,6 +83,9 @@ class MemoryPreferences implements InputPreferences {
 
 class FakeReceipt implements ReceiptInput {
   ReceiptImage? image;
+  ReceiptImage? photo;
+  @override
+  Future<ReceiptImage?> capture() async => photo;
   Completer<ReceiptImage?>? pending;
   @override
   Future<ReceiptImage?> pick() async =>
@@ -218,6 +223,12 @@ Future<void> speak(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> chooseExistingReceipt(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('aiReceiptButton')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Chọn ảnh có sẵn'));
+}
+
 Future<void> save(WidgetTester tester) async {
   await tester.scrollUntilVisible(
     find.byKey(const ValueKey('confirmAiTransactions')),
@@ -234,6 +245,89 @@ Future<void> save(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('review adds accents without rewriting the original input', (
+    tester,
+  ) async {
+    final finance = SavingRepository();
+    final api = FakeInput()
+      ..textDraft = const TransactionDraft(
+        text: 'cat toc 100k',
+        normalizedText: 'cat toc 100000 đồng',
+        amount: 100000,
+        type: 'expense',
+        category: 'Ăn uống',
+        confidence: 0.85,
+        source: 'LOCAL',
+      );
+    await open(tester, finance, api: api);
+    await tester.enterText(
+      find.byKey(const ValueKey('aiInputText')),
+      'cat toc 100k',
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.text('Xem giao dịch'));
+    await tester.tap(find.text('Xem giao dịch'));
+    await tester.pumpAndSettle();
+    expect(api.received, 'cat toc 100k');
+    expect(find.widgetWithText(TextFormField, 'cắt tóc 100K'), findsOneWidget);
+    expect(find.text('cat toc 100k'), findsOneWidget);
+    await tester.ensureVisible(find.text('Áp dụng thay đổi'));
+    await tester.tap(find.text('Áp dụng thay đổi'));
+    await tester.pumpAndSettle();
+    expect(finance.saved, isEmpty);
+    await save(tester);
+    expect(finance.saved.single['description'], 'cắt tóc 100K');
+    expect(finance.saved.single['amount'], 100000);
+  });
+
+  testWidgets('taking a receipt photo opens review without saving', (
+    tester,
+  ) async {
+    final finance = SavingRepository();
+    final api = FakeInput();
+    final picker = FakeReceipt()
+      ..photo = ReceiptImage(
+        bytes: Uint8List.fromList([0xff, 0xd8, 0xff]),
+        mimeType: 'image/jpeg',
+      );
+    await open(tester, finance, api: api, receipt: picker);
+    await tester.tap(find.text('Ảnh hóa đơn'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chọn ảnh có sẵn'), findsOneWidget);
+    expect(find.text('Chụp ảnh hóa đơn'), findsOneWidget);
+    await tester.tap(find.text('Chụp ảnh hóa đơn'));
+    await tester.pumpAndSettle();
+    expect(api.receipt, same(picker.photo));
+    expect(find.text('Kiểm tra giao dịch'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'CA PHE 24K'), findsOneWidget);
+    expect(finance.saved, isEmpty);
+  });
+
+  testWidgets(
+    'canceling the camera keeps input and drafts and unlocks controls',
+    (tester) async {
+      final api = FakeInput();
+      await open(tester, SavingRepository(), api: api);
+      await analyze(tester);
+      await tester.ensureVisible(find.text('Ảnh hóa đơn'));
+      await tester.tap(find.text('Ảnh hóa đơn'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chụp ảnh hóa đơn'));
+      await tester.pumpAndSettle();
+      expect(api.receipt, isNull);
+      expect(find.text('2 giao dịch'), findsOneWidget);
+      expect(find.text('bún bò 65k, trà sữa 35k'), findsOneWidget);
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.byKey(const ValueKey('aiReceiptButton')),
+            )
+            .enabled,
+        isTrue,
+      );
+    },
+  );
+
   testWidgets(
     'one text draft opens review and applies edits before explicit save',
     (tester) async {
@@ -522,7 +616,7 @@ void main() {
           mimeType: 'image/png',
         );
       await open(tester, finance, api: api, receipt: picker);
-      await tester.tap(find.byKey(const ValueKey('aiReceiptButton')));
+      await chooseExistingReceipt(tester);
       await tester.pumpAndSettle();
       expect(api.receipt, same(picker.image));
       expect(api.textCalls, 0);
@@ -547,7 +641,7 @@ void main() {
       await open(tester, finance, api: api);
       await analyze(tester);
       await tester.ensureVisible(find.byKey(const ValueKey('aiReceiptButton')));
-      await tester.tap(find.byKey(const ValueKey('aiReceiptButton')));
+      await chooseExistingReceipt(tester);
       await tester.pumpAndSettle();
       expect(api.receipt, isNull);
       expect(find.text('2 giao dịch'), findsOneWidget);
@@ -568,7 +662,7 @@ void main() {
         mimeType: 'image/png',
       );
     await open(tester, finance, api: api, receipt: picker);
-    await tester.tap(find.byKey(const ValueKey('aiReceiptButton')));
+    await chooseExistingReceipt(tester);
     await tester.pumpAndSettle();
     expect(find.textContaining('Dịch vụ đọc hóa đơn tạm thời'), findsOneWidget);
     expect(finance.saved, isEmpty);
@@ -586,7 +680,7 @@ void main() {
         mimeType: 'image/png',
       );
     await open(tester, finance, api: api, receipt: picker);
-    await tester.tap(find.byKey(const ValueKey('aiReceiptButton')));
+    await chooseExistingReceipt(tester);
     await tester.pump();
     expect(find.text('Đang đọc hóa đơn…'), findsOneWidget);
     await tester.tap(find.byTooltip('Đóng'));

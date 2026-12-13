@@ -1,6 +1,7 @@
 import 'package:project_one/app/widgets/app_exit_button.dart';
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:project_one/app/app_dependencies.dart';
@@ -22,6 +23,8 @@ import '../widgets/draft_edit_sheet.dart';
 import '../widgets/input_budget_impact.dart';
 import '../widgets/natural_input_card.dart';
 import '../widgets/transaction_review_card.dart';
+
+enum _ReceiptSource { camera, file }
 
 class AiQuickInputScreen extends StatefulWidget {
   const AiQuickInputScreen({
@@ -190,6 +193,7 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
           draft,
           _accounts,
           _categories,
+          isReceipt: receipt != null,
         );
         try {
           final remembered = await _preferences.category(draft.normalizedText);
@@ -349,6 +353,34 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
     }
   }
 
+  bool get _hasCameraOption =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  Future<_ReceiptSource?> _chooseReceiptSource() =>
+      showModalBottomSheet<_ReceiptSource>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Chụp ảnh hóa đơn'),
+                onTap: () => Navigator.pop(context, _ReceiptSource.camera),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Chọn ảnh có sẵn'),
+                onTap: () => Navigator.pop(context, _ReceiptSource.file),
+              ),
+            ],
+          ),
+        ),
+      );
+
   Future<void> _pickReceipt() async {
     if (_receiptBusy ||
         _loading ||
@@ -366,7 +398,13 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
     });
     ReceiptImage? image;
     try {
-      image = await _receipt.pick();
+      final source = _hasCameraOption
+          ? await _chooseReceiptSource()
+          : _ReceiptSource.file;
+      if (!mounted || source == null) return;
+      image = source == _ReceiptSource.camera
+          ? await _receipt.capture()
+          : await _receipt.pick();
     } catch (error) {
       if (mounted) setState(() => _error = '$error');
     } finally {
@@ -577,7 +615,7 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
       title: const Text('Cách nhập nhanh'),
       content: const Text(
         'Gõ một câu như “Ăn trưa 65k tiền mặt”. Với nhiều khoản, dùng dấu phẩy hoặc xuống dòng.\n\n'
-        'Bạn cũng có thể ghi âm hoặc chọn ảnh hóa đơn. Ảnh cần rõ nét, định dạng JPEG, PNG hoặc WebP và không quá 8 MB.\n\n'
+        'Bạn cũng có thể ghi âm hoặc dùng ảnh hóa đơn. Ảnh cần rõ nét, định dạng JPEG, PNG hoặc WebP và không quá 8 MB.\n\n'
         'Kiểm tra lại số tiền, ngày và danh mục. Giao dịch chỉ được lưu khi bạn nhấn Lưu.',
       ),
       actions: [
@@ -627,7 +665,9 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Gõ một câu, ghi âm hoặc chọn ảnh hóa đơn.',
+                    _hasCameraOption
+                        ? 'Gõ một câu, ghi âm, chụp hoặc chọn ảnh hóa đơn.'
+                        : 'Gõ một câu, ghi âm hoặc chọn ảnh hóa đơn.',
                     style: TextStyle(
                       fontSize: 14,
                       height: 1.6,
