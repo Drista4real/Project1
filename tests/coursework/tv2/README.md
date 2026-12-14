@@ -4,7 +4,7 @@ Unit test Python, độ phủ nhánh, thiết kế hộp trắng cho `select_cur
 
 | Tệp | Nội dung |
 | --- | --- |
-| `uncovered-branches.md` | 117 nhánh chưa phủ, lý do và mức rủi ro (B5) |
+| `uncovered-branches.md` | 106 nhánh chưa phủ, lý do và mức rủi ro (B5) |
 | `select_current_plan_cfg.svg`, `.png` | CFG có số nút, ca kiểm thử trên cạnh và 5 đường cơ sở (B3) |
 | `select_current_plan_decision_table.csv` | Bảng quyết định 10 quy tắc (B3) |
 | `build_tv2.py`, `run_tv2.py` | Sinh và chạy 12 collection API44–55 (B4) |
@@ -34,8 +34,9 @@ Lệnh cuối chỉ đạt khi độ phủ nhánh lớn hơn hẳn 90%. Chạy r
 | B1 | `d056d37` | 3.531 đạt | 4.893/5.243 = 93,32% | 1.168/1.344 = 86,90% |
 | B2 | `89f9fce` + 45 test | 3.576 đạt | 4.980/5.243 = 94,98% | 1.216/1.344 = 90,48% |
 | B5 | B2 + 18 test Auth | **3.594 đạt**, 0 lỗi, 0 bỏ qua | 4.992/5.243 = **95,21%** | 1.227/1.344 = **91,29%** |
+| B7 | B5 + 12 test cho `domain/management.py` và `repositories/transactions.py` | **3.606 đạt**, 0 lỗi, 0 bỏ qua | 5.006/5.243 = **95,48%** | 1.238/1.344 = **92,11%** |
 
-Môi trường: Python 3.12.10, pytest 9.1.1, coverage.py 7.17.0. Ngưỡng lớn hơn 90% cần ít nhất 1.210 nhánh, hiện dư 17 nhánh. Nếu đổi `backend/app`, phải đo lại.
+Môi trường: Python 3.12.10, pytest 9.1.1, coverage.py 7.17.0. Ngưỡng lớn hơn 90% cần ít nhất 1.210 nhánh, hiện dư 28 nhánh (B7). Nếu đổi `backend/app`, phải đo lại.
 
 Test đã thêm:
 

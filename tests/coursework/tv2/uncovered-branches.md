@@ -1,6 +1,6 @@
 # Nhánh Python chưa phủ
 
-Đo bằng coverage.py 7.17.0 với `--branch --source=app`. Đã phủ 1227/1344 nhánh (91.29%). Còn 117 nhánh ở 31 tệp.
+Đo bằng coverage.py 7.17.0 với `--branch --source=app`. Đã phủ 1238/1344 nhánh (92.11%). Còn 106 nhánh ở 29 tệp (B7: đã bổ sung test cho `app/domain/management.py` và `app/infrastructure/repositories/transactions.py`).
 
 Mỗi cặp `a->b` là cạnh từ dòng a sang dòng b chưa được đi qua. Đích âm nghĩa là thoát khỏi hàm bắt đầu ở dòng đó.
 
@@ -13,13 +13,11 @@ Phần lớn nhánh còn lại thuộc ba nhóm. Nhóm thứ nhất là lỗi c�
 | `app/infrastructure/ai/chat/gemini_chat.py` | 10 / 34 | 323->343, 445->446, 471->472, 472->471, 472->473, 474->475, 474->476, 487->-485, 487->488, 494->496 | Mọi model dự phòng đều lỗi, client chưa cấu hình, phản hồi không có candidate hoặc part. Cần giả lập SDK Gemini chi tiết. | Thấp: chat trả ChatUnavailable |
 | `app/infrastructure/ai/transaction_parser.py` | 9 / 76 | 128->168, 134->168, 160->161, 162->163, 162->168, 166->167, 166->168, 254->260, 292->294 | Gợi ý danh mục từ đám mây khi classifier cục bộ có độ tin cậy dưới 0,8. CI không gọi Gemini thật. | Thấp: kết quả chỉ là bản nháp, người dùng duyệt |
 | `app/infrastructure/repositories/community.py` | 8 / 36 | 23->25, 35->39, 37->39, 241->252, 250->252, 253->255, 295->-287, 381->383 | Nhánh phòng thủ: giá trị None, email không có phần trước @, tranh chấp khóa trùng mà lần đọc lại rỗng, insert không trả dòng. | Thấp |
-| `app/domain/management.py` | 7 / 22 | 56->57, 72->73, 98->100, 130->132, 152->153, 169->172, 170->172 | Validator từ chối tổ hợp sai: thiếu client_request_id, pillar không khớp loại, ngày kết thúc trước ngày thực hiện, cận dưới lớn hơn cận trên. | Trung bình: nên bổ sung test, logic thuần dễ kiểm |
 | `app/infrastructure/ai/cloud_vlm/qwen_client.py` | 6 / 40 | 81->83, 90->110, 198->199, 315->316, 320->324, 326->327 | Phản hồi Qwen sai dạng: tiền tố json, body không phải object, code khác 200, choice không phải object. | Thấp: lỗi chuyển thành CloudVLMError rồi dự phòng Gemini |
 | `app/infrastructure/ai/edge_asr/normalizer.py` | 6 / 44 | 64->65, 81->83, 140->141, 142->143, 142->144, 147->148 | Ngữ pháp số nói hiếm: thiếu số, "linh/lẻ" mơ hồ, số tiền không nguyên. | Thấp: số không đọc được trả về để người dùng sửa |
 | `app/application/chat.py` | 5 / 66 | 197->199, 272->273, 274->278, 302->306, 413->414 | Phát hiện prompt injection và JSON lồng trong tin nhắn chat. | Trung bình: nhánh an toàn nên có test riêng |
 | `app/infrastructure/ai/cloud_vlm/_gemini.py` | 4 / 14 | 70->71, 72->74, 150->151, 154->156 | Khóa dạng SecretStr, khóa rỗng, SDK trả BaseModel hoặc text rỗng. | Thấp |
 | `app/infrastructure/ai/edge_asr/recognizer.py` | 4 / 38 | 39->41, 66->67, 78->79, 83->84 | Giải mã WAV lỗi trên thiết bị: không có chunk, số kênh lạ, file cụt. Cần sherpa-onnx và model PhoWhisper, không có trong CI. | Thấp: chạy offline trên Android |
-| `app/infrastructure/repositories/transactions.py` | 4 / 12 | 28->29, 28->32, 37->38, 37->39 | PostgREST trả PGRST103 khi offset vượt số dòng, phải đếm lại. Cần lỗi PostgREST thật. | Trung bình: phân trang vượt cuối danh sách |
 | `app/api/v1/ingestion.py` | 3 / 30 | 97->98, 119->120, 134->135 | Ảnh động nhiều frame, Content-Length âm, Content-Type audio sai. Ca 415 audio đã chạy trong Newman API45-02 nhưng Newman không nằm trong số đo coverage.py. | Thấp |
 | `app/infrastructure/repositories/budget_plans.py` | 3 / 60 | 40->41, 437->439, 542->541 | Giá trị None quy về 0, lỗi PT409 không có message, ngày phân bổ không khớp. | Thấp |
 | `app/infrastructure/repositories/finance.py` | 3 / 8 | 95->96, 97->98, 99->101 | Loại giao dịch transfer trong tổng thu chi và trang thứ hai khi có trên 500 dòng. | Trung bình: người dùng có trên 500 giao dịch |
