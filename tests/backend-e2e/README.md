@@ -74,9 +74,20 @@ docker compose --project-name project1-postman-audit --env-file .env.ci --profil
 docker cp project1-postman-audit-result:/reports ./postman-results
 ```
 
-Chạy `up` cùng gateway ngay khi tạo stack sạch: chạy lại bước migrate với
-database đã khởi tạo có thể thất bại do schema gốc tạo policy trùng. Sau khi
-thu báo cáo, dọn đúng project bằng `docker compose --project-name
+Khởi động API cùng gateway trên stack mới để chạy toàn bộ các ca kiểm thử. Khi
+thêm gateway muộn, Compose có thể chạy lại `migrate`. Lần khởi tạo thành công
+ghi mã kiểm tra đầu vào vào schema riêng `e2e_bootstrap` sau khi mọi kiểm tra
+SQL đã đạt. Khi khởi động lại, script chỉ dùng lại DB nếu mã này khớp và
+policy `profiles_select_own` vẫn tồn tại. Với DB cũ thiếu dấu hoàn tất hoặc
+đầu vào thay đổi, dùng project tạm mới. Không chạy lại schema trên DB đó.
+
+Để kiểm tra hồi quy [TC23 / #160](https://github.com/Drista4real/Project1/issues/160),
+từ `tests/backend-e2e` bật `E2E_LOCAL=true`, tạo `.env.ci` và `.certs.ci` như trên
+rồi chạy `python docker/check_gateway_restart.py`. Script tạo project ngẫu nhiên,
+khởi động API trước, thêm gateway trên cùng volume, kiểm tra policy và dọn
+project đó. Không dùng chung project với lần chạy Postman.
+
+Sau khi thu báo cáo, dọn đúng project bằng `docker compose --project-name
 project1-postman-audit --env-file .env.ci --profile postman down --volumes
 --remove-orphans` rồi xóa `.env.ci` và `.certs.ci` được tạo cho lần chạy này.
 Chứng chỉ và credential chỉ dùng trong môi trường thử nghiệm. Không đặt
