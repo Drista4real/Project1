@@ -71,7 +71,14 @@ def find(driver: WebDriver, selector: str, token: str) -> WebElement:
     function scan(root){
     for (const e of root.querySelectorAll(selector)){
       const t=['aria-label','placeholder','aria-description'].map(a=>e.getAttribute(a)||'');
-      if(e.childElementCount===0 || e.getAttribute("role")==="button")t.push(e.innerText||'');
+      // Flutter may render a tappable row as a span with several merged lines.
+      if(e.hasAttribute('flt-tappable') || e.getAttribute('role')==='button'
+          || !e.querySelector('flt-semantics')) {
+        t.push(e.textContent||'');
+        for (const c of e.querySelectorAll('[aria-label]'))t.push(c.getAttribute('aria-label'));
+      }
+      if(label==='Ăn trưa' && e.hasAttribute('flt-tappable')
+          && t.some(x=>x.includes(label)))return e;
       if (e.matches('input,textarea')) {
         t.push(e.closest('flt-semantics')?.getAttribute('aria-label')||'');
         if(t.some(x=>x.includes(label)))return e;
@@ -87,7 +94,7 @@ def find(driver: WebDriver, selector: str, token: str) -> WebElement:
 
 def tap(driver: WebDriver, text: str) -> None:
     """Activate a visible control through WebDriver."""
-    el = find(driver, "[role=button],flt-semantics,button", text)
+    el = find(driver, "[flt-tappable],[role=button],button", text)
     driver.execute_script("arguments[0].scrollIntoView({block:'center'})", el)
     WebDriverWait(driver, 10).until(lambda _: el.is_displayed() and el.is_enabled())
     el.click()
@@ -220,6 +227,7 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
     photo("03-reload")
     tap(driver, "Ăn trưa")
     see(driver, "Chi tiết giao dịch")
+    see(driver, "Ăn trưa")
     tap(driver, "Xóa giao dịch")
     see(driver, "Xóa giao dịch?")
     tap(driver, "Xóa")
