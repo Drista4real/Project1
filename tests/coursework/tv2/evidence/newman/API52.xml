@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="API52 | TV2 | GET /api/v1/budget-plans/{plan_id}" tests="5" time="0.052">
+  <testsuite name="API52-01" id="d8da0342-c4cc-4284-8dbb-ab69230b1f57" timestamp="2026-12-14T09:27:59.842Z" tests="3" failures="0" errors="0" time="0.027">
+    <testcase name="API52-01 HTTP 200" time="0.027" classname="Api5201"/>
+    <testcase name="API52-01 · j.plan.id===1" time="0.027" classname="Api5201"/>
+    <testcase name="API52-01 · j.plan.groups.length===3" time="0.027" classname="Api5201"/>
+  </testsuite>
+  <testsuite name="API52-02" id="6acd6632-1e30-4b8b-bdd6-10601c3cbe9b" timestamp="2026-12-14T09:27:59.842Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="API52-02 HTTP 404" time="0.006" classname="Api5202"/>
+    <testcase name="API52-02 · typeof j.detail==='string'" time="0.006" classname="Api5202"/>
+  </testsuite>
+  <testsuite name="API52-03" id="cd50e8c2-1d1a-4fda-b4a4-7b5ce3e43f4c" timestamp="2026-12-14T09:27:59.842Z" tests="2" failures="0" errors="0" time="0.005">
+    <testcase name="API52-03 HTTP 422" time="0.005" classname="Api5203"/>
+    <testcase name="API52-03 · j.detail.some(e=>e.loc.includes('plan_id'))" time="0.005" classname="Api5203"/>
+  </testsuite>
+  <testsuite name="API52-04" id="05a59951-4a5c-484c-9ce8-114415ea2007" timestamp="2026-12-14T09:27:59.842Z" tests="2" failures="0" errors="0" time="0.008">
+    <testcase name="API52-04 HTTP 404" time="0.008" classname="Api5204"/>
+    <testcase name="API52-04 · typeof j.detail==='string'" time="0.008" classname="Api5204"/>
+  </testsuite>
+  <testsuite name="API52-05" id="fc419cc8-cd6c-47b6-8e0b-f545b2a4a40d" timestamp="2026-12-14T09:27:59.842Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="API52-05 HTTP 401" time="0.006" classname="Api5205"/>
+    <testcase name="API52-05 · typeof j.detail==='string'" time="0.006" classname="Api5205"/>
+  </testsuite>
+</testsuites>

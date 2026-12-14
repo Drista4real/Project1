@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="API48 | TV2 | GET /api/v1/budget-plans" tests="10" time="0.070">
+  <testsuite name="API48-01" id="167d418a-f9f3-4a67-a247-33b2fa592515" timestamp="2026-12-14T09:27:52.470Z" tests="3" failures="0" errors="0" time="0.020">
+    <testcase name="API48-01 HTTP 200" time="0.020" classname="Api4801"/>
+    <testcase name="API48-01 · j.total===3" time="0.020" classname="Api4801"/>
+    <testcase name="API48-01 · j.items.map(p=>p.id).join(',')==='3,2,1'" time="0.020" classname="Api4801"/>
+  </testsuite>
+  <testsuite name="API48-02" id="0b0f6e02-52a7-4fce-bc24-5aa0fe813a06" timestamp="2026-12-14T09:27:52.470Z" tests="3" failures="0" errors="0" time="0.010">
+    <testcase name="API48-02 HTTP 200" time="0.010" classname="Api4802"/>
+    <testcase name="API48-02 · j.total===2" time="0.010" classname="Api4802"/>
+    <testcase name="API48-02 · j.items.every(p=>['ACTIVE','REBALANCED'].includes(p.status))" time="0.010" classname="Api4802"/>
+  </testsuite>
+  <testsuite name="API48-03" id="8e526545-9a1e-4d63-b7c3-d7b10dbf7d5e" timestamp="2026-12-14T09:27:52.470Z" tests="4" failures="0" errors="0" time="0.004">
+    <testcase name="API48-03 HTTP 200" time="0.004" classname="Api4803"/>
+    <testcase name="API48-03 · j.total===3" time="0.004" classname="Api4803"/>
+    <testcase name="API48-03 · j.items.length===1" time="0.004" classname="Api4803"/>
+    <testcase name="API48-03 · j.items[0].id===2" time="0.004" classname="Api4803"/>
+  </testsuite>
+  <testsuite name="API48-04" id="57ca1ea8-2dba-409c-8c38-875b4e926cf9" timestamp="2026-12-14T09:27:52.470Z" tests="2" failures="0" errors="0" time="0.005">
+    <testcase name="API48-04 HTTP 422" time="0.005" classname="Api4804"/>
+    <testcase name="API48-04 · j.detail.some(e=>e.loc.includes('limit'))" time="0.005" classname="Api4804"/>
+  </testsuite>
+  <testsuite name="API48-05" id="f1b77783-559c-417d-a5d9-517ba009b0d5" timestamp="2026-12-14T09:27:52.470Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="API48-05 HTTP 200" time="0.004" classname="Api4805"/>
+    <testcase name="API48-05 · j.items.length===1" time="0.004" classname="Api4805"/>
+  </testsuite>
+  <testsuite name="API48-06" id="4abad25e-9dc7-4b22-aace-e33a62e6aaeb" timestamp="2026-12-14T09:27:52.470Z" tests="3" failures="0" errors="0" time="0.007">
+    <testcase name="API48-06 HTTP 200" time="0.007" classname="Api4806"/>
+    <testcase name="API48-06 · j.items.length===3" time="0.007" classname="Api4806"/>
+    <testcase name="API48-06 · j.limit===100" time="0.007" classname="Api4806"/>
+  </testsuite>
+  <testsuite name="API48-07" id="58c0d01a-7961-4cb5-89e4-35661988e9f1" timestamp="2026-12-14T09:27:52.470Z" tests="2" failures="0" errors="0" time="0.007">
+    <testcase name="API48-07 HTTP 422" time="0.007" classname="Api4807"/>
+    <testcase name="API48-07 · j.detail.some(e=>e.loc.includes('limit'))" time="0.007" classname="Api4807"/>
+  </testsuite>
+  <testsuite name="API48-08" id="a8aa33ba-949a-424e-90ab-0eb92108d98d" timestamp="2026-12-14T09:27:52.470Z" tests="2" failures="0" errors="0" time="0.007">
+    <testcase name="API48-08 HTTP 422" time="0.007" classname="Api4808"/>
+    <testcase name="API48-08 · j.detail.some(e=>e.loc.includes('offset'))" time="0.007" classname="Api4808"/>
+  </testsuite>
+  <testsuite name="API48-09" id="d521ed0e-e120-4aa2-b30e-f50adbda49ec" timestamp="2026-12-14T09:27:52.470Z" tests="3" failures="0" errors="0" time="0.003">
+    <testcase name="API48-09 HTTP 200" time="0.003" classname="Api4809"/>
+    <testcase name="API48-09 · j.total===1" time="0.003" classname="Api4809"/>
+    <testcase name="API48-09 · j.items[0].id===11" time="0.003" classname="Api4809"/>
+  </testsuite>
+  <testsuite name="API48-10" id="1bdca183-c8ce-4b34-9bcb-75aa2b4047c1" timestamp="2026-12-14T09:27:52.470Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="API48-10 HTTP 401" time="0.003" classname="Api4810"/>
+    <testcase name="API48-10 · typeof j.detail==='string'" time="0.003" classname="Api4810"/>
+  </testsuite>
+</testsuites>

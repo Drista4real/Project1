@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="API45 | TV2 | POST /api/v1/ingestion/audio" tests="11" time="0.326">
+  <testsuite name="TC19" id="a1ecc382-693f-4684-a4f8-a3c9342553c2" timestamp="2026-12-14T09:27:44.885Z" tests="2" failures="0" errors="0" time="0.022">
+    <testcase name="TC19 HTTP 422" time="0.022" classname="Tc19"/>
+    <testcase name="TC19 · j.detail.includes('nhập')" time="0.022" classname="Tc19"/>
+  </testsuite>
+  <testsuite name="Đếm lượt gọi nhà cung cấp 0/0/0" id="f24e94ce-8113-4144-9068-2d2949d35996" timestamp="2026-12-14T09:27:44.885Z" tests="2" failures="0" errors="0" time="0.016">
+    <testcase name="Đếm lượt gọi nhà cung cấp 0/0/0 HTTP 200" time="0.016" classname="DmLtGiNhaCungCp000"/>
+    <testcase name="Đếm lượt gọi nhà cung cấp 0/0/0 · j.audio===0&amp;&amp;j.receipt_primary===0&amp;&amp;j.receipt_backup===0" time="0.016" classname="DmLtGiNhaCungCp000"/>
+  </testsuite>
+  <testsuite name="API45-01" id="f49c3ca9-5cb8-42ed-878c-18918c479fa9" timestamp="2026-12-14T09:27:44.885Z" tests="2" failures="0" errors="0" time="0.241">
+    <testcase name="API45-01 HTTP 200" time="0.241" classname="Api4501"/>
+    <testcase name="API45-01 · j.text==='cà phê 30k'" time="0.241" classname="Api4501"/>
+  </testsuite>
+  <testsuite name="Đếm lượt gọi nhà cung cấp 1/0/0" id="af826668-99d8-49db-9a79-e4891331a1cd" timestamp="2026-12-14T09:27:44.885Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="Đếm lượt gọi nhà cung cấp 1/0/0 HTTP 200" time="0.004" classname="DmLtGiNhaCungCp100"/>
+    <testcase name="Đếm lượt gọi nhà cung cấp 1/0/0 · j.audio===1&amp;&amp;j.receipt_primary===0&amp;&amp;j.receipt_backup===0" time="0.004" classname="DmLtGiNhaCungCp100"/>
+  </testsuite>
+  <testsuite name="API45-02" id="772eceec-a4ff-4af0-b0c1-1d0580510eb3" timestamp="2026-12-14T09:27:44.885Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="API45-02 HTTP 415" time="0.003" classname="Api4502"/>
+    <testcase name="API45-02 · j.detail.length>0" time="0.003" classname="Api4502"/>
+  </testsuite>
+  <testsuite name="API45-03" id="e22d304a-3927-4c86-aed4-804f301b789c" timestamp="2026-12-14T09:27:44.885Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="API45-03 HTTP 401" time="0.004" classname="Api4503"/>
+    <testcase name="API45-03 · typeof j.detail==='string'" time="0.004" classname="Api4503"/>
+  </testsuite>
+  <testsuite name="API45-04" id="073dbb00-e97d-4e1e-a2ba-74abfd4333d3" timestamp="2026-12-14T09:27:44.885Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="API45-04 HTTP 422" time="0.004" classname="Api4504"/>
+    <testcase name="API45-04 · j.detail.includes('nhập')" time="0.004" classname="Api4504"/>
+  </testsuite>
+  <testsuite name="API45-05" id="1f966b01-91c0-48c4-b768-7bdb4b69acfd" timestamp="2026-12-14T09:27:44.885Z" tests="2" failures="0" errors="0" time="0.005">
+    <testcase name="API45-05 HTTP 200" time="0.005" classname="Api4505"/>
+    <testcase name="API45-05 · j.text==='cà phê 30k'" time="0.005" classname="Api4505"/>
+  </testsuite>
+  <testsuite name="API45-06" id="bba7f4cf-b4a1-407f-96a2-47f86c011596" timestamp="2026-12-14T09:27:44.885Z" tests="2" failures="0" errors="0" time="0.019">
+    <testcase name="API45-06 HTTP 413" time="0.019" classname="Api4506"/>
+    <testcase name="API45-06 · j.detail.includes('20 giây')" time="0.019" classname="Api4506"/>
+  </testsuite>
+  <testsuite name="API45-07" id="6ea1cf7b-1a25-458b-ab90-808d5325e31b" timestamp="2026-12-14T09:27:44.885Z" tests="3" failures="0" errors="0" time="0.003">
+    <testcase name="API45-07 HTTP 503" time="0.003" classname="Api4507"/>
+    <testcase name="API45-07 · j.detail.includes('nhập thủ công')" time="0.003" classname="Api4507"/>
+    <testcase name="API45-07 · !pm.response.text().includes('private')" time="0.003" classname="Api4507"/>
+  </testsuite>
+  <testsuite name="Đếm lượt gọi nhà cung cấp 3/0/0" id="53357f71-d549-482f-8cc2-d7eef591a6a6" timestamp="2026-12-14T09:27:44.885Z" tests="2" failures="0" errors="0" time="0.005">
+    <testcase name="Đếm lượt gọi nhà cung cấp 3/0/0 HTTP 200" time="0.005" classname="DmLtGiNhaCungCp300"/>
+    <testcase name="Đếm lượt gọi nhà cung cấp 3/0/0 · j.audio===3&amp;&amp;j.receipt_primary===0&amp;&amp;j.receipt_backup===0" time="0.005" classname="DmLtGiNhaCungCp300"/>
+  </testsuite>
+</testsuites>

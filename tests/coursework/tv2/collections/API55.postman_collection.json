@@ -1,0 +1,285 @@
+{
+  "info": {
+    "name": "API55 | TV2 | POST /api/v1/budget-plans/{plan_id}/purchase-impact",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run with run_tv2.py on a fresh in-memory stack. Local test tokens only."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "API55-01",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/budget-plans/1/purchase-impact",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"plan_id\": 1, \"current_day\": 3, \"amount\": \"300000.00\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API55-01 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API55-01 · j.level==='SAFE'\",()=>pm.expect(Boolean(j.level==='SAFE')).to.eql(true));",
+              "pm.test(\"API55-01 · j.remaining_days===5\",()=>pm.expect(Boolean(j.remaining_days===5)).to.eql(true));",
+              "pm.test(\"API55-01 · Number(j.remaining_balance)===4200000\",()=>pm.expect(Boolean(Number(j.remaining_balance)===4200000)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API55-02",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/budget-plans/1/purchase-impact",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"plan_id\": 1, \"current_day\": 3, \"amount\": \"100000.00\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API55-02 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API55-02 · j.level==='WARNING_REBALANCE_NEEDED'\",()=>pm.expect(Boolean(j.level==='WARNING_REBALANCE_NEEDED')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API55-03",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/budget-plans/1/purchase-impact",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"plan_id\": 1, \"current_day\": 3, \"amount\": \"3500000.00\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API55-03 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API55-03 · j.level==='CRITICAL_DANGER'\",()=>pm.expect(Boolean(j.level==='CRITICAL_DANGER')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API55-04",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/budget-plans/3/purchase-impact",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"plan_id\": 1, \"current_day\": 3, \"amount\": \"100000.00\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API55-04 HTTP 409\",()=>pm.response.to.have.status(409));",
+              "const j=pm.response.json();",
+              "pm.test(\"API55-04 · j.detail==='Kế hoạch này không phải kế hoạch hiện hành.'\",()=>pm.expect(Boolean(j.detail==='Kế hoạch này không phải kế hoạch hiện hành.')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API55-05",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/budget-plans/1/purchase-impact",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"plan_id\": 1, \"current_day\": 3, \"amount\": \"0\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API55-05 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API55-05 · j.detail.some(e=>e.loc.includes('amount'))\",()=>pm.expect(Boolean(j.detail.some(e=>e.loc.includes('amount')))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API55-06",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/budget-plans/1/purchase-impact",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"plan_id\": 1, \"current_day\": 3, \"amount\": \"0.01\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API55-06 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API55-06 · j.level==='WARNING_REBALANCE_NEEDED'\",()=>pm.expect(Boolean(j.level==='WARNING_REBALANCE_NEEDED')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API55-07",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/budget-plans/1/purchase-impact",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"plan_id\": 1, \"current_day\": 3, \"amount\": \"100000.00\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{otherToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API55-07 HTTP 409\",()=>pm.response.to.have.status(409));",
+              "const j=pm.response.json();",
+              "pm.test(\"API55-07 · j.detail==='Chưa có kế hoạch hiện hành.'\",()=>pm.expect(Boolean(j.detail==='Chưa có kế hoạch hiện hành.')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API55-08",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/budget-plans/1/purchase-impact",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"plan_id\": 1, \"current_day\": 3, \"amount\": \"100000.00\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API55-08 HTTP 401\",()=>pm.response.to.have.status(401));",
+              "const j=pm.response.json();",
+              "pm.test(\"API55-08 · typeof j.detail==='string'\",()=>pm.expect(Boolean(typeof j.detail==='string')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if(!/^http:\\/\\/127[.]0[.]0[.]1:[0-9]+$/.test(pm.environment.get('baseUrl'))) { pm.execution.skipRequest(); throw Error('Local fixture only'); }"
+        ]
+      }
+    }
+  ]
+}

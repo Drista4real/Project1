@@ -1,0 +1,144 @@
+{
+  "info": {
+    "name": "API52 | TV2 | GET /api/v1/budget-plans/{plan_id}",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run with run_tv2.py on a fresh in-memory stack. Local test tokens only."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "API52-01",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans/1"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API52-01 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API52-01 · j.plan.id===1\",()=>pm.expect(Boolean(j.plan.id===1)).to.eql(true));",
+              "pm.test(\"API52-01 · j.plan.groups.length===3\",()=>pm.expect(Boolean(j.plan.groups.length===3)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API52-02",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans/999"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API52-02 HTTP 404\",()=>pm.response.to.have.status(404));",
+              "const j=pm.response.json();",
+              "pm.test(\"API52-02 · typeof j.detail==='string'\",()=>pm.expect(Boolean(typeof j.detail==='string')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API52-03",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans/abc"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API52-03 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API52-03 · j.detail.some(e=>e.loc.includes('plan_id'))\",()=>pm.expect(Boolean(j.detail.some(e=>e.loc.includes('plan_id')))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API52-04",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans/1",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{otherToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API52-04 HTTP 404\",()=>pm.response.to.have.status(404));",
+              "const j=pm.response.json();",
+              "pm.test(\"API52-04 · typeof j.detail==='string'\",()=>pm.expect(Boolean(typeof j.detail==='string')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API52-05",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans/1",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API52-05 HTTP 401\",()=>pm.response.to.have.status(401));",
+              "const j=pm.response.json();",
+              "pm.test(\"API52-05 · typeof j.detail==='string'\",()=>pm.expect(Boolean(typeof j.detail==='string')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if(!/^http:\\/\\/127[.]0[.]0[.]1:[0-9]+$/.test(pm.environment.get('baseUrl'))) { pm.execution.skipRequest(); throw Error('Local fixture only'); }"
+        ]
+      }
+    }
+  ]
+}

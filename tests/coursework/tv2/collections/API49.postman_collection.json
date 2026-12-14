@@ -1,0 +1,226 @@
+{
+  "info": {
+    "name": "API49 | TV2 | POST /api/v1/budget-plans/preview",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run with run_tv2.py on a fresh in-memory stack. Local test tokens only."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "API49-01",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/budget-plans/preview",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\": \"Kế hoạch TV2\", \"total_income\": \"8000000.00\", \"duration_days\": 20, \"savings_target\": \"800000.00\", \"fixed_expenses\": \"3100000.00\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API49-01 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API49-01 · Number(j.spendable_budget)===4100000\",()=>pm.expect(Boolean(Number(j.spendable_budget)===4100000)).to.eql(true));",
+              "pm.test(\"API49-01 · Number(j.daily_allowance)===205000\",()=>pm.expect(Boolean(Number(j.daily_allowance)===205000)).to.eql(true));",
+              "pm.test(\"API49-01 · Number(j.survival_floor)===155000\",()=>pm.expect(Boolean(Number(j.survival_floor)===155000)).to.eql(true));",
+              "pm.test(\"API49-01 · j.groups.length===3\",()=>pm.expect(Boolean(j.groups.length===3)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Đọc lại số kế hoạch = 3",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Đọc lại số kế hoạch = 3 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"Đọc lại số kế hoạch = 3 · j.total===3\",()=>pm.expect(Boolean(j.total===3)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API49-02",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/budget-plans/preview",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\": \"Kế hoạch TV2\", \"total_income\": \"8000000.00\", \"duration_days\": 20, \"savings_target\": \"4900000.00\", \"fixed_expenses\": \"3100000.00\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API49-02 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API49-02 · j.detail==='Số tiền hiện có phải nhiều hơn chi cố định và tiền để dành.'\",()=>pm.expect(Boolean(j.detail==='Số tiền hiện có phải nhiều hơn chi cố định và tiền để dành.')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API49-03",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/budget-plans/preview",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\": \"Kế hoạch TV2\", \"total_income\": \"8000000.00\", \"duration_days\": 20, \"savings_target\": \"4899999.99\", \"fixed_expenses\": \"3100000.00\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API49-03 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API49-03 · Number(j.spendable_budget)===0.01\",()=>pm.expect(Boolean(Number(j.spendable_budget)===0.01)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API49-04",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/budget-plans/preview",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\": \"Kế hoạch TV2\", \"total_income\": \"-1.00\", \"duration_days\": 20, \"savings_target\": \"800000.00\", \"fixed_expenses\": \"3100000.00\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API49-04 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API49-04 · j.detail.some(e=>e.loc.includes('total_income'))\",()=>pm.expect(Boolean(j.detail.some(e=>e.loc.includes('total_income')))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API49-05",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/budget-plans/preview",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\": \"Kế hoạch TV2\", \"total_income\": \"8000000.00\", \"duration_days\": 20, \"savings_target\": \"800000.00\", \"fixed_expenses\": \"3100000.00\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API49-05 HTTP 401\",()=>pm.response.to.have.status(401));",
+              "const j=pm.response.json();",
+              "pm.test(\"API49-05 · typeof j.detail==='string'\",()=>pm.expect(Boolean(typeof j.detail==='string')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Đọc lại số kế hoạch = 3",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Đọc lại số kế hoạch = 3 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"Đọc lại số kế hoạch = 3 · j.total===3\",()=>pm.expect(Boolean(j.total===3)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if(!/^http:\\/\\/127[.]0[.]0[.]1:[0-9]+$/.test(pm.environment.get('baseUrl'))) { pm.execution.skipRequest(); throw Error('Local fixture only'); }"
+        ]
+      }
+    }
+  ]
+}

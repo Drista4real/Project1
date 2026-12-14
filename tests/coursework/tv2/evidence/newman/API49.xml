@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="API49 | TV2 | POST /api/v1/budget-plans/preview" tests="7" time="0.061">
+  <testsuite name="API49-01" id="d60281c7-8352-4b3a-8cd8-8a21f2b9b6d5" timestamp="2026-12-14T09:27:54.574Z" tests="5" failures="0" errors="0" time="0.026">
+    <testcase name="API49-01 HTTP 200" time="0.026" classname="Api4901"/>
+    <testcase name="API49-01 · Number(j.spendable_budget)===4100000" time="0.026" classname="Api4901"/>
+    <testcase name="API49-01 · Number(j.daily_allowance)===205000" time="0.026" classname="Api4901"/>
+    <testcase name="API49-01 · Number(j.survival_floor)===155000" time="0.026" classname="Api4901"/>
+    <testcase name="API49-01 · j.groups.length===3" time="0.026" classname="Api4901"/>
+  </testsuite>
+  <testsuite name="Đọc lại số kế hoạch = 3" id="a4e30d59-e59d-4bd8-b5fe-c80926d42c90" timestamp="2026-12-14T09:27:54.574Z" tests="2" failures="0" errors="0" time="0.009">
+    <testcase name="Đọc lại số kế hoạch = 3 HTTP 200" time="0.009" classname="DcLiSKHoch3"/>
+    <testcase name="Đọc lại số kế hoạch = 3 · j.total===3" time="0.009" classname="DcLiSKHoch3"/>
+  </testsuite>
+  <testsuite name="API49-02" id="e7b9a8aa-fe4e-41e5-be29-18c507eaddae" timestamp="2026-12-14T09:27:54.574Z" tests="2" failures="0" errors="0" time="0.005">
+    <testcase name="API49-02 HTTP 422" time="0.005" classname="Api4902"/>
+    <testcase name="API49-02 · j.detail==='Số tiền hiện có phải nhiều hơn chi cố định và tiền để dành.'" time="0.005" classname="Api4902"/>
+  </testsuite>
+  <testsuite name="API49-03" id="8684a4c7-9a77-4eff-96ee-c132378731c0" timestamp="2026-12-14T09:27:54.574Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="API49-03 HTTP 200" time="0.006" classname="Api4903"/>
+    <testcase name="API49-03 · Number(j.spendable_budget)===0.01" time="0.006" classname="Api4903"/>
+  </testsuite>
+  <testsuite name="API49-04" id="08b7ef39-1251-4b3b-bb82-f59ca23a2236" timestamp="2026-12-14T09:27:54.574Z" tests="2" failures="0" errors="0" time="0.008">
+    <testcase name="API49-04 HTTP 422" time="0.008" classname="Api4904"/>
+    <testcase name="API49-04 · j.detail.some(e=>e.loc.includes('total_income'))" time="0.008" classname="Api4904"/>
+  </testsuite>
+  <testsuite name="API49-05" id="f591f981-cd58-45ee-b1ab-41696ed2758b" timestamp="2026-12-14T09:27:54.574Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="API49-05 HTTP 401" time="0.003" classname="Api4905"/>
+    <testcase name="API49-05 · typeof j.detail==='string'" time="0.003" classname="Api4905"/>
+  </testsuite>
+  <testsuite name="Đọc lại số kế hoạch = 3" id="42eb701b-f84f-4038-821f-80a54599c89b" timestamp="2026-12-14T09:27:54.574Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="Đọc lại số kế hoạch = 3 HTTP 200" time="0.004" classname="DcLiSKHoch3"/>
+    <testcase name="Đọc lại số kế hoạch = 3 · j.total===3" time="0.004" classname="DcLiSKHoch3"/>
+  </testsuite>
+</testsuites>

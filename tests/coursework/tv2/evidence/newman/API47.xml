@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="API47 | TV2 | POST /api/v1/budget-plans" tests="15" time="0.109">
+  <testsuite name="API47-01" id="9f6d3184-6f0e-4209-b094-8507e32b8344" timestamp="2026-12-14T09:27:49.812Z" tests="7" failures="0" errors="0" time="0.027">
+    <testcase name="API47-01 HTTP 201" time="0.027" classname="Api4701"/>
+    <testcase name="API47-01 · j.plan.id===4" time="0.027" classname="Api4701"/>
+    <testcase name="API47-01 · j.plan.status==='ACTIVE'" time="0.027" classname="Api4701"/>
+    <testcase name="API47-01 · Number(j.plan.spendable_budget)===4100000" time="0.027" classname="Api4701"/>
+    <testcase name="API47-01 · Number(j.plan.daily_allowance)===205000" time="0.027" classname="Api4701"/>
+    <testcase name="API47-01 · j.plan.groups.length===3" time="0.027" classname="Api4701"/>
+    <testcase name="API47-01 · j.plan.groups.reduce((s,g)=>s+Number(g.daily_amount),0)===205000" time="0.027" classname="Api4701"/>
+  </testsuite>
+  <testsuite name="Đọc lại số kế hoạch = 4" id="b104c73f-240c-404d-a209-a01935c55beb" timestamp="2026-12-14T09:27:49.812Z" tests="2" failures="0" errors="0" time="0.011">
+    <testcase name="Đọc lại số kế hoạch = 4 HTTP 200" time="0.011" classname="DcLiSKHoch4"/>
+    <testcase name="Đọc lại số kế hoạch = 4 · j.total===4" time="0.011" classname="DcLiSKHoch4"/>
+  </testsuite>
+  <testsuite name="API47-02" id="74575af2-f5a3-4b1f-9417-12e939ceb705" timestamp="2026-12-14T09:27:49.812Z" tests="2" failures="0" errors="0" time="0.008">
+    <testcase name="API47-02 HTTP 422" time="0.008" classname="Api4702"/>
+    <testcase name="API47-02 · typeof j.detail==='string'" time="0.008" classname="Api4702"/>
+  </testsuite>
+  <testsuite name="Đọc lại số kế hoạch = 4" id="504967ab-70ce-4bb6-83cb-e30b4fa55f37" timestamp="2026-12-14T09:27:49.812Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="Đọc lại số kế hoạch = 4 HTTP 200" time="0.006" classname="DcLiSKHoch4"/>
+    <testcase name="Đọc lại số kế hoạch = 4 · j.total===4" time="0.006" classname="DcLiSKHoch4"/>
+  </testsuite>
+  <testsuite name="API47-03" id="218504b8-79fe-452f-9969-ea771dcc582e" timestamp="2026-12-14T09:27:49.812Z" tests="2" failures="0" errors="0" time="0.008">
+    <testcase name="API47-03 HTTP 422" time="0.008" classname="Api4703"/>
+    <testcase name="API47-03 · j.detail.some(e=>e.loc.includes('group_ratios'))" time="0.008" classname="Api4703"/>
+  </testsuite>
+  <testsuite name="API47-04" id="5d7c93c6-e7e8-4345-88a9-a583b9f217f4" timestamp="2026-12-14T09:27:49.812Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="API47-04 HTTP 422" time="0.003" classname="Api4704"/>
+    <testcase name="API47-04 · j.detail.some(e=>e.loc.includes('duration_days'))" time="0.003" classname="Api4704"/>
+  </testsuite>
+  <testsuite name="API47-05" id="baa1c640-97b0-43a9-b298-e66eb80bfa98" timestamp="2026-12-14T09:27:49.812Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="API47-05 HTTP 422" time="0.004" classname="Api4705"/>
+    <testcase name="API47-05 · j.detail.some(e=>e.loc.includes('duration_days'))" time="0.004" classname="Api4705"/>
+  </testsuite>
+  <testsuite name="API47-06" id="cb06c8f9-5a65-4ed4-abf8-e10f8cf9ee6a" timestamp="2026-12-14T09:27:49.812Z" tests="3" failures="0" errors="0" time="0.006">
+    <testcase name="API47-06 HTTP 201" time="0.006" classname="Api4706"/>
+    <testcase name="API47-06 · j.plan.id===5" time="0.006" classname="Api4706"/>
+    <testcase name="API47-06 · j.plan.duration_days===365" time="0.006" classname="Api4706"/>
+  </testsuite>
+  <testsuite name="API47-07" id="261137d6-0da3-40ac-a0eb-c6411c127017" timestamp="2026-12-14T09:27:49.812Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="API47-07 HTTP 201" time="0.003" classname="Api4707"/>
+    <testcase name="API47-07 · j.plan.id===6" time="0.003" classname="Api4707"/>
+  </testsuite>
+  <testsuite name="API47-08" id="aace3a08-d105-417b-a04d-ded0f31ce89b" timestamp="2026-12-14T09:27:49.812Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="API47-08 HTTP 201" time="0.004" classname="Api4708"/>
+    <testcase name="API47-08 · j.plan.id===6" time="0.004" classname="Api4708"/>
+  </testsuite>
+  <testsuite name="Đọc lại số kế hoạch = 6" id="6d13e514-75c5-4d21-b4ba-d4d92c01f0df" timestamp="2026-12-14T09:27:49.812Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="Đọc lại số kế hoạch = 6 HTTP 200" time="0.003" classname="DcLiSKHoch6"/>
+    <testcase name="Đọc lại số kế hoạch = 6 · j.total===6" time="0.003" classname="DcLiSKHoch6"/>
+  </testsuite>
+  <testsuite name="API47-09" id="28ed6730-39a7-4398-9345-0c99b9ce1511" timestamp="2026-12-14T09:27:49.812Z" tests="2" failures="0" errors="0" time="0.005">
+    <testcase name="API47-09 HTTP 422" time="0.005" classname="Api4709"/>
+    <testcase name="API47-09 · j.detail.some(e=>e.loc.includes('user_id'))" time="0.005" classname="Api4709"/>
+  </testsuite>
+  <testsuite name="API47-10" id="c762fe8f-7729-4757-a9b0-6c2acf0854a2" timestamp="2026-12-14T09:27:49.812Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="API47-10 HTTP 401" time="0.006" classname="Api4710"/>
+    <testcase name="API47-10 · typeof j.detail==='string'" time="0.006" classname="Api4710"/>
+  </testsuite>
+  <testsuite name="Đọc lại số kế hoạch = 6" id="31f19ba8-956d-4ddb-aee8-31d78cca4f34" timestamp="2026-12-14T09:27:49.812Z" tests="2" failures="0" errors="0" time="0.008">
+    <testcase name="Đọc lại số kế hoạch = 6 HTTP 200" time="0.008" classname="DcLiSKHoch6"/>
+    <testcase name="Đọc lại số kế hoạch = 6 · j.total===6" time="0.008" classname="DcLiSKHoch6"/>
+  </testsuite>
+  <testsuite name="Đọc lại số kế hoạch = 1" id="c8f099f7-bf00-4750-a1d2-90800afe4303" timestamp="2026-12-14T09:27:49.812Z" tests="2" failures="0" errors="0" time="0.007">
+    <testcase name="Đọc lại số kế hoạch = 1 HTTP 200" time="0.007" classname="DcLiSKHoch1"/>
+    <testcase name="Đọc lại số kế hoạch = 1 · j.total===1" time="0.007" classname="DcLiSKHoch1"/>
+  </testsuite>
+</testsuites>
