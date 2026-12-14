@@ -1,0 +1,11 @@
+Rule,Workbook TC,Equivalence class / boundary,Status open?,Started?,Not expired?,Candidate?,Decision / expected result,Mapped test case(s),Notes
+R1,,Eligible/open,Yes (ACTIVE or REBALANCED),Yes: start_date <= today,Yes: today <= end_date,Yes,"Single candidate may be returned; multiple candidates use R5/R6",test_a_plan_starting_today_is_current; test_a_rebalanced_plan_can_be_current,"end_date = start_date + duration_days - 1; end day is inclusive"
+R2,TC24,Rejected status,No (COLLECTING/READY/CANCELLED/EXPIRED),*,*,No,Exclude from candidates,test_other_statuses_are_never_current,"TC24 is the CANCELLED parameter case"
+R3,TC22,Future start,Yes,No: start_date > today,*,No,Exclude; return None if no other candidates,test_a_plan_that_has_not_started_is_not_current; test_a_future_plan_alone_means_there_is_no_current_plan,"Start date today is accepted; tomorrow is rejected"
+R4,,Expired,Yes,Yes,No: today > end_date,No,Exclude; return None if no other candidates,test_an_expired_plan_is_not_current,"Selector exclusion"
+R5,,Several eligible with distinct starts,Yes for all,Yes,Yes,Yes,Choose greatest start_date,test_overlapping_plans_pick_the_latest_start_date,"Input order does not determine winner"
+R6,TC09,Several eligible with tied starts,Yes for all,Yes,Yes,Yes,Choose greatest id,test_a_tie_on_start_date_picks_the_larger_id,"Test checks both input orders"
+R7,,Empty input,N/A,N/A,N/A,No,Return None,test_no_plan_means_no_current_plan,"No candidate exists"
+R8,TC08,Exact last valid day,Yes,Yes,Yes: today = end_date,Yes,Plan remains eligible,test_a_plan_is_current_on_its_last_valid_day; test_23_59_in_vietnam_is_still_the_last_day,"Selector boundary plus Vietnam-local clock boundary"
+R9,TC08,Day after last valid day,Yes,Yes,No: today = end_date + 1,No,Plan is excluded; return None if alone,test_a_plan_is_not_current_the_day_after_its_last_valid_day; test_00_00_in_vietnam_is_the_next_day,"Selector boundary plus Vietnam-local clock boundary"
+R10,,Minimum duration,Yes,Yes,Yes on start date when duration_days = 1,Yes,The start date is also the only valid day,test_a_one_day_plan_ends_on_its_start_day,"Boundary of plan_end_date helper"
