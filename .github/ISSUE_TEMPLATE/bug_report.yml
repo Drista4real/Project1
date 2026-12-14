@@ -1,0 +1,105 @@
+name: Báo lỗi Project1
+description: Ghi một lỗi có thể tái hiện, gắn ca kiểm thử và bằng chứng để kiểm lại.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tìm issue trùng trước khi tạo. Dùng một issue cho cùng nguyên nhân và liệt kê mọi ca bị ảnh hưởng.
+        Đây là kho công khai. Chỉ đưa dữ liệu giả lập và bằng chứng đã che thông tin riêng.
+        [Cách phân loại, kiểm lại và đóng lỗi](https://github.com/Drista4real/Project1/blob/main/.github/BUG_REPORT.md)
+  - type: dropdown
+    id: category
+    attributes:
+      label: Loại lỗi
+      options:
+        - Sản phẩm
+        - Kịch bản kiểm thử
+        - Môi trường hoặc CI
+        - Chưa xác định
+    validations:
+      required: true
+  - type: input
+    id: cases
+    attributes:
+      label: Mã yêu cầu và ca bị ảnh hưởng
+      description: Ghi mã RTM và tất cả mã ca liên quan. Nếu phát hiện khi khám phá, ghi luồng thao tác để bổ sung ca sau.
+      placeholder: R13 · TC23
+    validations:
+      required: true
+  - type: input
+    id: revision
+    attributes:
+      label: Phiên bản xảy ra lỗi
+      description: Ghi nhánh và SHA thực chạy hoặc mã bản dựng có thể tra cứu.
+      placeholder: develop · d056d37
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Môi trường và điều kiện ban đầu
+      description: Nêu thiết bị, trình duyệt hoặc dịch vụ thử, quyền người dùng, dữ liệu mẫu và trạng thái trước bước đầu tiên.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Các bước tái hiện
+      description: Đánh số từng bước. Với API, ghi phương thức, đường dẫn, tham số và nội dung gửi đã ẩn dữ liệu riêng.
+      placeholder: |
+        1. Chuẩn bị dữ liệu thử.
+        2. Thực hiện thao tác.
+        3. Đọc lại dữ liệu và ghi nhận kết quả.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Kết quả mong đợi
+      description: Ghi căn cứ từ yêu cầu, trạng thái giao diện hoặc HTTP và dữ liệu sau thao tác.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Kết quả thực tế và phạm vi ảnh hưởng
+      description: Nêu sai lệch, số lần gặp trên tổng số lần thử và cách xử lý tạm nếu có.
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Mức ảnh hưởng (Severity)
+      options:
+        - Nghiêm trọng
+        - Cao
+        - Vừa
+        - Thấp
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Ưu tiên xử lý (Priority)
+      options:
+        - P0
+        - P1
+        - P2
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Minh chứng lúc phát hiện
+      description: Ghi liên kết run, job, lần chạy hoặc log và ảnh đã che dữ liệu. Với lỗi ngắt quãng, giữ cả lượt trượt.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Kiểm tra trước khi gửi
+      options:
+        - label: Tôi đã loại bỏ thông tin cá nhân, dữ liệu tài chính thật, mật khẩu, khóa và token khỏi nội dung và tệp đính kèm.
+          required: true
