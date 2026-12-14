@@ -40,7 +40,7 @@ jobs:
         run: |
           python tests/backend-e2e/docker/generate_env.py
           docker compose config --quiet
-          docker compose up --build --detach --wait --wait-timeout 300 api
+          docker compose up --build --detach --wait --wait-timeout 300 api browser-auth
       - name: Run two Chrome journeys and verify saved evidence
         run: python tests/browser/tc15/ci.py
       - name: Show test request outcomes without headers or query strings

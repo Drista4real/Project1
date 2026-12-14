@@ -5,7 +5,13 @@ services:
     environment:
       CLASSIFIER_WARMUP: "false"
       CORS_ORIGINS: '["http://127.0.0.1:5173"]'
-  gateway:
+  browser-auth:
+    image: nginx:1.28.0-alpine
+    depends_on:
+      gateway:
+        condition: service_healthy
+    volumes:
+      - ../browser/tc15/auth.ci.conf:/etc/nginx/conf.d/default.conf:ro
     ports: ["127.0.0.1:18151:8000"]
   auth:
     environment:

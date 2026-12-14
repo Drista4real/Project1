@@ -184,10 +184,13 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
     see(driver, "Thêm giao dịch")
     # Ordinary expenses use the primary account. state() checks its id and name.
     see(driver, "Chi tiêu")
-    find(driver, "input,textarea", "Số tiền").send_keys("60000")
-    find(driver, "textarea,input", "Nội dung (không bắt buộc)").send_keys(
-        "Ăn trưa"
-    )
+    amount_input = find(driver, "input,textarea", "Số tiền")
+    amount_input.click()
+    amount_input.send_keys("60000")
+    note_input = find(driver, "textarea,input", "Nội dung")
+    note_input.click()
+    note_input.send_keys("Ăn trưa")
+    WebDriverWait(driver, 5).until(lambda _: note_input.get_property("value") == "Ăn trưa")
     tap(driver, "Lưu giao dịch")
 
     def verify(count: int, amount: int) -> int | None:
@@ -207,6 +210,7 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
 
     created = verify(1, 40000)
     driver.get(base + "/#/ledger")
+    see(driver, "Sổ thu chi")
     see(driver, "Ăn trưa")
     photo("02-saved")
     driver.refresh()
@@ -220,6 +224,7 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
     see(driver, "Xóa giao dịch?")
     tap(driver, "Xóa")
     verify(0, 100000)
+    see(driver, "Sổ thu chi")
     driver.refresh()
     see(driver, "Sổ thu chi")
     see(driver, "Tháng này chưa có giao dịch nào.")
