@@ -11,7 +11,7 @@ Unit test Python, độ phủ nhánh, thiết kế hộp trắng cho `select_cur
 | `collections/`, `TV2.postman_environment.json`, `fixtures/` | Collection Postman v2.1, environment chỉ có token thử cục bộ, ảnh hóa đơn mẫu |
 | `api_cases.csv` | 81 ca để chép vào Testcase API |
 | `AI.md`, `ai-pipeline.mmd` | Huấn luyện Model 1, luồng API và đối chiếu SR_005 (B4, B6) |
-| `evidence/` | JUnit, coverage.json của pytest (đo ngày 14/12/2026 tại SHA `7a810af`), JUnit Newman và bảng kết quả. Báo cáo HTML sinh bằng `python -m coverage html -d coverage-html` (thư mục tự ignore, dung lượng 5 MB, nộp kèm bản nén) |
+| `evidence/` | JUnit, coverage.json của pytest (đo ngày 14/12/2026 tại SHA `7a810af`), JUnit Newman và bảng kết quả. Báo cáo HTML `coverage-html/` (5 MB, mở `index.html`) sinh từ cùng lần đo với `coverage.json` (14/12/2026 19:10, 1.238/1.344 nhánh), đã đưa vào Git. Tạo lại bằng `python -m coverage html -d coverage-html` |
 
 ## Unit test và độ phủ
 

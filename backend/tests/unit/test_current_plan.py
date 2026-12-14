@@ -95,7 +95,7 @@ class TestSelectCurrentPlan:
 
     def test_a_tie_on_start_date_picks_the_larger_id(self):
         low = _plan(4)
-        high = _plan(7)
+        high = _plan(8)
         assert select_current_plan([high, low], self.TODAY) == high
         assert select_current_plan([low, high], self.TODAY) == high
 
