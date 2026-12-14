@@ -26,7 +26,7 @@ def prepare() -> None:
         if line.startswith("TEST_ANON_KEY=")
     )
     email = f"tc15-{secrets.token_hex(6)}@example.test"
-    password = "Test1!" + secrets.token_hex(16)
+    password = "Test1a" + secrets.token_hex(9)
     print(f"::add-mask::{password}", flush=True)
     payload = json.dumps({"email": email, "password": password}).encode()
     headers = {"apikey": anon, "Content-Type": "application/json"}

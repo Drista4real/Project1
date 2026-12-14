@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -9,7 +10,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 import pytest
-from scenarios.test_smoke import READ_TEXT, click, element, fill, login_form, see
+from scenarios.test_smoke import FIND_SEMANTIC, READ_TEXT, click, element, fill, login_form, see
 from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support.ui import WebDriverWait
@@ -121,22 +122,49 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
         """Store a screenshot in the current run directory."""
         assert driver.save_screenshot(str(out / f"{n}.png"))
 
+    def report_ui() -> None:
+        # Record only known UI messages and field labels from the local test page.
+        if (out / "04-restored.png").exists():
+            return
+        visible = driver.execute_script(READ_TEXT)
+        markers = [
+            "Bỏ qua", "Đăng nhập", "Chào mừng", "Nhập email", "Nhập mật khẩu",
+            "Không thể kết nối", "không đúng", "không hợp lệ", "Thử lại",
+            "Đăng ký", "Sổ thu chi", "Chi tiêu", "Nội dung", "Số tiền",
+            "Thêm giao dịch", "Lưu giao dịch", "Ăn trưa", "Xóa giao dịch",
+            "Không thể lưu", "Chưa tải được", "Tháng này chưa có giao dịch",
+        ]
+        print("UI markers:", [m for m in markers if m in visible])
+        print("Ledger tab:", bool(driver.execute_script(FIND_SEMANTIC, "nav-ledger")))
+        for entry in driver.get_log("browser"):
+            msg = entry["message"]
+            codes = re.findall(r"ERR_[A-Z_]+|CORS|[45]\d\d \(", msg)
+            if codes:
+                print("Chrome:", codes)
+
+    request.addfinalizer(report_ui)
     driver.set_window_size(1440, 2200)
     (out / "state.log").write_text("0 100000\n", encoding="utf8")
     login_form(driver)
     fill(driver, "auth-email", email)
     fill(driver, "auth-password", password)
     click(driver, "auth-submit")
-    # New users with no plan see this prompt in each fresh Chrome profile.
-    see(driver, "Bỏ qua")
-    tap(driver, "Bỏ qua")
+    # The monthly setup prompt is optional and loads asynchronously.
+    WebDriverWait(driver, 40).until(
+        lambda d: d.execute_script(FIND_SEMANTIC, "nav-ledger")
+        or "Bỏ qua" in d.execute_script(READ_TEXT)
+    )
+    if "Bỏ qua" in driver.execute_script(READ_TEXT):
+        tap(driver, "Bỏ qua")
     element(driver, "nav-ledger")
     photo("01-home")
+    # Use a fresh route load so an asynchronous setup redirect cannot race the form.
     driver.get(base + "/#/add-transaction")
+    driver.refresh()
     see(driver, "Thêm giao dịch")
     # Ordinary expenses use the primary account. state() checks its id and name.
     see(driver, "Chi tiêu")
-    find(driver, "input,textarea", "Số tiền *").send_keys("60000")
+    find(driver, "input,textarea", "Số tiền").send_keys("60000")
     find(driver, "textarea,input", "Nội dung (không bắt buộc)").send_keys(
         "Ăn trưa"
     )

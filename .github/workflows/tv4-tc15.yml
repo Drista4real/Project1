@@ -43,6 +43,10 @@ jobs:
           docker compose up --build --detach --wait --wait-timeout 300 api
       - name: Run two Chrome journeys and verify saved evidence
         run: python tests/browser/tc15/ci.py
+      - name: Show test request outcomes without headers or query strings
+        if: failure()
+        run: |
+          docker compose logs --no-color gateway api | grep -oE '(GET|POST|DELETE|OPTIONS|PATCH) /[a-zA-Z0-9/_.-]+(\?[^ ]+)? HTTP/[0-9.]+" [0-9]{3}' | cut -d '?' -f1 | tail -45 || true
       - name: Save only test evidence
         if: always()
         uses: actions/upload-artifact@v4
