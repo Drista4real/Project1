@@ -104,6 +104,11 @@ class TestSelectCurrentPlan:
         future = _plan(2, start_date=date(2026, 11, 6))
         assert select_current_plan([started, future], self.TODAY) == started
 
+    def test_a_future_plan_alone_means_there_is_no_current_plan(self):
+        future = _plan(2, start_date=date(2026, 11, 6))
+
+        assert select_current_plan([future], self.TODAY) is None
+
     def test_a_plan_starting_today_is_current(self):
         today = _plan(2, start_date=self.TODAY)
         assert select_current_plan([_plan(1), today], self.TODAY) == today
@@ -111,6 +116,16 @@ class TestSelectCurrentPlan:
     def test_an_expired_plan_is_not_current(self):
         expired = _plan(1, start_date=date(2026, 10, 1))
         assert select_current_plan([expired], self.TODAY) is None
+
+    def test_a_plan_is_current_on_its_last_valid_day(self):
+        plan = _plan()
+
+        assert select_current_plan([plan], date(2026, 11, 7)) == plan
+
+    def test_a_plan_is_not_current_the_day_after_its_last_valid_day(self):
+        plan = _plan()
+
+        assert select_current_plan([plan], date(2026, 11, 8)) is None
 
     def test_a_rebalanced_plan_can_be_current(self):
         plan = _plan(1, status="REBALANCED")
