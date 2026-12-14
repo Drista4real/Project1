@@ -10,7 +10,10 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 import pytest
-from scenarios.test_smoke import FIND_SEMANTIC, READ_TEXT, click, element, fill, login_form, see
+from scenarios.test_smoke import FIND_SEMANTIC, READ_TEXT, element, login_form, see
+from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support.ui import WebDriverWait
@@ -130,11 +133,19 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
         markers = [
             "Bỏ qua", "Đăng nhập", "Chào mừng", "Nhập email", "Nhập mật khẩu",
             "Không thể kết nối", "không đúng", "không hợp lệ", "Thử lại",
+            "Đang xử lý", "Không thể xác thực", "Kiểm tra URL", "Không tìm thấy",
+            "đang giới hạn", "xác nhận tài khoản", "chưa thể tạo", "thử lại",
             "Đăng ký", "Sổ thu chi", "Chi tiêu", "Nội dung", "Số tiền",
             "Thêm giao dịch", "Lưu giao dịch", "Ăn trưa", "Xóa giao dịch",
             "Không thể lưu", "Chưa tải được", "Tháng này chưa có giao dịch",
         ]
         print("UI markers:", [m for m in markers if m in visible])
+        print("Local resources:", driver.execute_script("""
+            return performance.getEntriesByType('resource').filter(r => {
+              const u = new URL(r.name);
+              return u.hostname === '127.0.0.1' && /^\\/(api|auth)\\//.test(u.pathname);
+            }).map(r=>[new URL(r.name).pathname, r.responseStatus]);
+        """))
         print("Ledger tab:", bool(driver.execute_script(FIND_SEMANTIC, "nav-ledger")))
         for entry in driver.get_log("browser"):
             msg = entry["message"]
@@ -146,9 +157,18 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
     driver.set_window_size(1440, 2200)
     (out / "state.log").write_text("0 100000\n", encoding="utf8")
     login_form(driver)
-    fill(driver, "auth-email", email)
-    fill(driver, "auth-password", password)
-    click(driver, "auth-submit")
+    def enter_auth(identifier: str, value: str) -> None:
+        """Focus the real input and wait for the complete value before submitting."""
+        node = element(driver, identifier)
+        field = node if node.tag_name == "input" else node.find_element(By.CSS_SELECTOR, "input")
+        field.click()
+        field.send_keys(value)
+        WebDriverWait(driver, 5).until(lambda _: field.get_property("value") == value)
+
+    enter_auth("auth-email", email)
+    enter_auth("auth-password", password)
+    # The password field's done action calls the same form validation as the button.
+    ActionChains(driver).send_keys(Keys.ENTER).perform()
     # The monthly setup prompt is optional and loads asynchronously.
     WebDriverWait(driver, 40).until(
         lambda d: d.execute_script(FIND_SEMANTIC, "nav-ledger")

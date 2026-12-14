@@ -46,7 +46,7 @@ jobs:
       - name: Show test request outcomes without headers or query strings
         if: failure()
         run: |
-          docker compose logs --no-color gateway api | grep -oE '(GET|POST|DELETE|OPTIONS|PATCH) /[a-zA-Z0-9/_.-]+(\?[^ ]+)? HTTP/[0-9.]+" [0-9]{3}' | cut -d '?' -f1 | tail -45 || true
+          docker compose logs --no-color gateway api | grep -oE '(GET|POST|DELETE|OPTIONS|PATCH) /[a-zA-Z0-9/_.-]+(\?[^ ]+)? HTTP/[0-9.]+" [0-9]{3}' | sed -E 's/\?[^ ]+ / /g' | grep -v '/health' | tail -45 || true
       - name: Save only test evidence
         if: always()
         uses: actions/upload-artifact@v4
