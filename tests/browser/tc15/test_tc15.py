@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 from scenarios.test_smoke import FIND_SEMANTIC, READ_TEXT, element, login_form, see
+from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -164,6 +165,7 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
     driver.set_window_size(1440, 2200)
     (out / "state.log").write_text("0 100000\n", encoding="utf8")
     login_form(driver)
+
     def enter_auth(identifier: str, value: str) -> None:
         """Focus the real input and wait for the complete value before submitting."""
         node = element(driver, identifier)
@@ -191,13 +193,29 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
     see(driver, "Thêm giao dịch")
     # Ordinary expenses use the primary account. state() checks its id and name.
     see(driver, "Chi tiêu")
-    amount_input = find(driver, "input,textarea", "Số tiền")
-    amount_input.click()
-    amount_input.send_keys("60000")
-    note_input = find(driver, "textarea,input", "Nội dung")
-    note_input.click()
-    note_input.send_keys("Ăn trưa")
-    WebDriverWait(driver, 5).until(lambda _: note_input.get_property("value") == "Ăn trưa")
+    def enter_expense_field(label: str, expected: str) -> None:
+        """Flutter may replace the editing node as the form finishes loading."""
+        def type_and_check(d: WebDriver) -> bool:
+            field = find(d, "input,textarea", label)
+            if not field.is_enabled() or not field.is_displayed():
+                return False
+            if field.get_property("value") != expected:
+                field.click()
+                ActionChains(d).pause(0.3).perform()
+                field.send_keys(Keys.CONTROL, "a", Keys.NULL, expected)
+            # Read the value again after Flutter has rendered its next frame.
+            d.execute_async_script(
+                "const done=arguments[0]; requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));"
+            )
+            return field.get_property("value") == expected
+
+        WebDriverWait(driver, 10, ignored_exceptions=(StaleElementReferenceException,)).until(
+            type_and_check, message=f"Input not committed: {label}"
+        )
+
+    enter_expense_field("Số tiền", "60000")
+    enter_expense_field("Nội dung", "Ăn trưa")
+    assert find(driver, "input,textarea", "Số tiền").get_property("value") == "60000"
     tap(driver, "Lưu giao dịch")
 
     def verify(count: int, amount: int) -> int | None:
