@@ -1,0 +1,49 @@
+flowchart LR
+  subgraph Train["Huấn luyện Model 1 (Colab T4)"]
+    D["data/prepared<br/>train · validation · test"] --> P["underthesea<br/>tách từ"]
+    P --> L["PhoBERT-base-v2 + LoRA<br/>r=8, alpha=16, 5 epoch"]
+    L --> E["Chọn epoch theo<br/>Macro F1 validation"]
+    E --> T["Đánh giá lại trên test"]
+    T --> A["Adapter LoRA<br/>ngoài Git"]
+  end
+
+  subgraph App["Flutter"]
+    U["Người dùng nhập<br/>chữ · giọng nói · ảnh"]
+    V["PhoWhisper INT8<br/>sherpa-onnx trên máy"]
+    R["Màn Kiểm tra giao dịch<br/>SR_005"]
+  end
+
+  subgraph API["FastAPI · chỉ trả bản nháp"]
+    A44["API44 /ingestion/text"]
+    A45["API45 /ingestion/audio"]
+    A46["API46 /ingestion/receipt"]
+    C{"Model 1<br/>tin cậy ≥ 0,8?"}
+    G["Gemini gợi ý danh mục<br/>khi allow_cloud"]
+    Q["Qwen VLM đọc hóa đơn"]
+    GR["Gemini đọc lại hóa đơn"]
+    GA["Gemini phiên âm"]
+  end
+
+  A -. tải khi khởi động .-> C
+  U -- chữ --> A44
+  U -- giọng nói --> V
+  V -- nhận được lời --> A44
+  V -- lỗi nhận dạng --> A45
+  A45 --> GA
+  GA -- văn bản, allow_cloud=false --> A44
+  A45 -- im lặng hoặc lỗi: 422/503 --> M["Nhập thủ công"]
+  A44 --> C
+  C -- có --> DR["Bản nháp<br/>LOCAL"]
+  C -- không --> G
+  G --> DR2["Bản nháp<br/>GEMINI hoặc RULES"]
+  U -- ảnh --> A46
+  A46 --> Q
+  Q -- đọc được --> DR3["Bản nháp QWEN"]
+  Q -- lỗi --> GR
+  GR -- đọc được --> DR4["Bản nháp GEMINI_IMAGE"]
+  GR -- lỗi: 503 --> M
+  DR --> R
+  DR2 --> R
+  DR3 --> R
+  DR4 --> R
+  R -- người dùng xác nhận --> S["API04 POST /transactions<br/>ghi sổ, trừ ví"]

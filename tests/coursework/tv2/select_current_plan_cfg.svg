@@ -1,80 +1,119 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1050" viewBox="0 0 1500 1050" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1420" viewBox="0 0 1500 1420" role="img" aria-labelledby="title desc">
 <title id="title">CFG select_current_plan</title>
-<desc id="desc">Lọc từng kế hoạch theo status open, ngày bắt đầu và ngày hết hạn; chọn ngày bắt đầu mới nhất rồi ID lớn nhất, hoặc None nếu không có candidate.</desc>
+<desc id="desc">Lọc từng kế hoạch theo trạng thái mở, ngày bắt đầu và ngày hết hạn; chọn ngày bắt đầu mới nhất rồi id lớn nhất, hoặc None nếu không có ứng viên. Mỗi cạnh ghi ca kiểm thử đi qua nó.</desc>
 <defs>
-  <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="10" markerHeight="10" orient="auto"><path d="M0 0L10 5L0 10z" fill="#36526f"/></marker>
+  <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path d="M0 0L10 5L0 10z" fill="#26704a"/></marker>
   <style>
     text{font-family:"Segoe UI",Arial,sans-serif;fill:#17324f}
-    .title{font-size:32px;font-weight:700}.sub{font-size:18px;fill:#536b84}
+    .title{font-size:32px;font-weight:700}.sub{font-size:17px;fill:#536b84}
     .node{fill:#fff;stroke:#24558b;stroke-width:3}.decision{fill:#eef5ff;stroke:#24558b;stroke-width:3}
     .terminal{fill:#eaf7ef;stroke:#26704a;stroke-width:3}.result{fill:#f1f8f3;stroke:#26704a;stroke-width:3}
-    .label{font-size:20px;font-weight:600;text-anchor:middle;dominant-baseline:middle}
-    .small{font-size:16px;font-weight:500}.edge{fill:none;stroke:#36526f;stroke-width:3;marker-end:url(#arrow)}
-    .edge-label{font-size:16px;font-weight:700;fill:#264d79}.note{font-size:16px;fill:#334d68}
+    .label{font-size:19px;font-weight:600;text-anchor:middle;dominant-baseline:middle}
+    .small{font-size:15px;font-weight:500}.id{font-size:16px;font-weight:700;fill:#8a5a00;text-anchor:end;dominant-baseline:middle}
+    .edge{fill:none;stroke:#26704a;stroke-width:3;marker-end:url(#arrow)}
+    .edge-label{font-size:16px;font-weight:700;fill:#1f5f3d}.tc{font-size:14px;font-weight:600;fill:#8a5a00}
+    .note{font-size:16px;fill:#334d68}.head{font-size:16px;font-weight:700;fill:#17324f}
   </style>
 </defs>
-<rect width="1500" height="1050" fill="#f7f9fc"/>
-<text x="60" y="58" class="title">Control-flow graph: select_current_plan</text>
-<text x="60" y="88" class="sub">V(G) = 5 (4 điểm quyết định: 3 điều kiện lọc + vòng lặp); nhánh false bỏ qua plan hiện tại.</text>
+<rect width="1500" height="1420" fill="#f7f9fc"/>
+<text x="60" y="50" class="title">Control-flow graph: select_current_plan</text>
+<text x="60" y="80" class="sub">backend/app/domain/budget_plan.py · V(G) = 4 quyết định + 1 = 5 đường độc lập · Cạnh xanh: đã có test đi qua</text>
 
-<!-- Main flow -->
-<path class="edge" d="M520 112V135"/>
-<path class="edge" d="M520 195V210"/>
-<path class="edge" d="M520 290V330"/>
-<text class="edge-label" x="540" y="315">Có</text>
-<path class="edge" d="M520 450V490"/>
-<text class="edge-label" x="540" y="475">Đúng</text>
-<path class="edge" d="M520 610V650"/>
-<text class="edge-label" x="540" y="635">Đúng</text>
-<path class="edge" d="M520 770V810"/>
-<text class="edge-label" x="540" y="795">Đúng</text>
+<!-- Main column -->
+<path class="edge" d="M420 165V185"/>
+<path class="edge" d="M420 245V275"/>
+<path class="edge" d="M420 355V405"/>
+<text class="edge-label" x="435" y="385">Có</text>
+<path class="edge" d="M420 525V575"/>
+<text class="edge-label" x="435" y="555">Đúng</text>
+<path class="edge" d="M420 695V745"/>
+<text class="edge-label" x="435" y="725">Đúng</text>
+<path class="edge" d="M420 865V915"/>
+<text class="edge-label" x="435" y="895">Đúng</text>
+<text class="tc" x="490" y="895">TC08 · TC09</text>
 
-<!-- Loop exits and rejected-plan paths -->
-<path class="edge" d="M640 250H880V160H1000"/>
-<text class="edge-label" x="760" y="235">Không còn plan</text>
-<path class="edge" d="M640 390H810V400H900"/>
-<text class="edge-label" x="715" y="378">Sai</text>
-<path class="edge" d="M640 550H850V430H900"/>
-<text class="edge-label" x="725" y="535">Sai</text>
-<path class="edge" d="M640 710H850V460H900"/>
-<text class="edge-label" x="725" y="695">Sai</text>
-<path class="edge" d="M1140 435H1240V250H640"/>
-<text class="edge-label" x="1160" y="420">Bỏ qua, xét tiếp</text>
-<path class="edge" d="M660 840H1240V250H640"/>
-<text class="edge-label" x="900" y="825">Candidate được thêm; xét tiếp</text>
+<!-- False branches into the skip node -->
+<path class="edge" d="M540 465H680V600H760"/>
+<text class="edge-label" x="555" y="455">Sai</text>
+<text class="tc" x="590" y="455">TC24</text>
+<path class="edge" d="M540 635H760"/>
+<text class="edge-label" x="555" y="625">Sai</text>
+<text class="tc" x="590" y="625">TC22</text>
+<path class="edge" d="M540 805H720V700H760"/>
+<text class="edge-label" x="555" y="795">Sai</text>
+<text class="tc" x="590" y="795">TC08 (+1 ngày)</text>
 
-<!-- Result path -->
-<path class="edge" d="M1210 190V305"/>
-<path class="edge" d="M1210 385V435"/>
+<!-- Loop back to N3 along the left lane -->
+<path class="edge" d="M870 740V1010H200V315H300"/>
+<path fill="none" stroke="#26704a" stroke-width="3" d="M280 945H200"/>
+<text class="edge-label" x="890" y="990">Xét plan tiếp theo</text>
 
-<ellipse class="terminal" cx="520" cy="82" rx="150" ry="30"/>
-<text class="label" x="520" y="82">Bắt đầu</text>
-<rect class="node" x="370" y="135" width="300" height="60" rx="12"/>
-<text class="label" x="520" y="165">Khởi tạo candidates = []</text>
-<polygon class="decision" points="520,210 640,250 520,290 400,250"/>
-<text class="label" x="520" y="250">Còn plan để xét?</text>
-<polygon class="decision" points="520,330 640,390 520,450 400,390"/>
-<text class="label" x="520" y="382">status thuộc</text>
-<text class="label small" x="520" y="405">{ACTIVE, REBALANCED}?</text>
-<polygon class="decision" points="520,490 640,550 520,610 400,550"/>
-<text class="label" x="520" y="550">start_date &lt;= today?</text>
-<polygon class="decision" points="520,650 640,710 520,770 400,710"/>
-<text class="label" x="520" y="710">today &lt;= end_date?</text>
-<rect class="node" x="380" y="810" width="280" height="60" rx="12"/>
-<text class="label" x="520" y="840">Thêm plan vào candidates</text>
-<rect class="node" x="900" y="385" width="240" height="100" rx="12"/>
-<text class="label" x="1020" y="420">Bỏ qua plan</text>
-<text class="label small" x="1020" y="450">xét phần tử tiếp theo</text>
-<rect class="node" x="1000" y="130" width="420" height="60" rx="12"/>
-<text class="label" x="1210" y="160">max(candidates, key=(start_date, id), default=None)</text>
-<rect class="result" x="1030" y="305" width="360" height="80" rx="12"/>
-<text class="label" x="1210" y="345">Trả plan thắng hoặc None</text>
-<ellipse class="terminal" cx="1210" cy="465" rx="100" ry="30"/>
-<text class="label" x="1210" y="465">Kết thúc</text>
+<!-- Loop exit and result column -->
+<path class="edge" d="M540 315H1060"/>
+<text class="edge-label" x="600" y="303">Không còn plan</text>
+<text class="tc" x="600" y="337">P1 · danh sách rỗng</text>
+<path class="edge" d="M1260 345V400"/>
+<text class="tc" x="1275" y="378">TC09: hòa ngày, id 8 thắng id 4</text>
+<path class="edge" d="M1260 470V500"/>
 
-<rect x="60" y="900" width="1380" height="95" rx="12" fill="#fff8e8" stroke="#d7a640" stroke-width="2"/>
-<text x="85" y="937" class="note" font-weight="700">Ngày cuối hợp lệ:</text>
-<text x="260" y="937" class="note">end_date = start_date + duration_days - 1; end_date vẫn được chọn, ngày kế tiếp bị loại.</text>
-<text x="85" y="972" class="note">Nếu có nhiều candidate: start_date mới nhất thắng; nếu hòa, ID lớn nhất thắng. Thứ tự input không làm đổi kết quả.</text>
+<ellipse class="terminal" cx="420" cy="135" rx="130" ry="30"/>
+<text class="label" x="420" y="135">Bắt đầu</text>
+<text class="id" x="275" y="135">N1</text>
+<rect class="node" x="280" y="185" width="280" height="60" rx="12"/>
+<text class="label" x="420" y="215">candidates = []</text>
+<text class="id" x="265" y="215">N2</text>
+<polygon class="decision" points="420,275 540,315 420,355 300,315"/>
+<text class="label" x="420" y="315">Còn plan để xét?</text>
+<text class="id" x="285" y="290">N3</text>
+<polygon class="decision" points="420,405 540,465 420,525 300,465"/>
+<text class="label" x="420" y="455">status thuộc</text>
+<text class="label small" x="420" y="478">{ACTIVE, REBALANCED}?</text>
+<text class="id" x="285" y="465">N4</text>
+<polygon class="decision" points="420,575 540,635 420,695 300,635"/>
+<text class="label" x="420" y="635">start_date &lt;= today?</text>
+<text class="id" x="285" y="635">N5</text>
+<polygon class="decision" points="420,745 540,805 420,865 300,805"/>
+<text class="label" x="420" y="805">today &lt;= end_date?</text>
+<text class="id" x="285" y="805">N6</text>
+<rect class="node" x="280" y="915" width="280" height="60" rx="12"/>
+<text class="label" x="420" y="945">Thêm plan vào candidates</text>
+<text class="id" x="575" y="945" style="text-anchor:start">N7</text>
+<rect class="node" x="760" y="560" width="220" height="180" rx="12"/>
+<text class="label" x="870" y="630">Bỏ qua plan</text>
+<text class="label small" x="870" y="662">không thêm ứng viên</text>
+<text class="id" x="1000" y="650" style="text-anchor:start">N8</text>
+<rect class="node" x="1060" y="285" width="400" height="60" rx="12"/>
+<text class="label small" x="1260" y="315">max(candidates, key=(start_date, id), default=None)</text>
+<text class="id" x="1260" y="270" style="text-anchor:middle">N9</text>
+<rect class="result" x="1090" y="400" width="340" height="70" rx="12"/>
+<text class="label" x="1260" y="435">Trả plan thắng hoặc None</text>
+<text class="id" x="1445" y="435" style="text-anchor:start">N10</text>
+<ellipse class="terminal" cx="1260" cy="530" rx="100" ry="30"/>
+<text class="label" x="1260" y="530">Kết thúc</text>
+<text class="id" x="1375" y="530" style="text-anchor:start">N11</text>
+
+<rect x="60" y="1040" width="1380" height="80" rx="12" fill="#fff8e8" stroke="#d7a640" stroke-width="2"/>
+<text x="85" y="1072" class="note"><tspan font-weight="700">Ngày cuối hợp lệ:</tspan> end_date = start_date + duration_days − 1. Ngày cuối vẫn được chọn, ngày kế tiếp bị loại (giờ Việt Nam, ADR 0012).</text>
+<text x="85" y="1102" class="note"><tspan font-weight="700">Lưu ý đo:</tspan> ba điều kiện nằm trong list comprehension nối bằng and, nên coverage.py không tính chúng là nhánh. Bằng chứng phủ nhánh của hàm là 5 đường dưới đây.</text>
+
+<rect x="60" y="1140" width="1380" height="260" rx="12" fill="#ffffff" stroke="#24558b" stroke-width="2"/>
+<text x="85" y="1172" class="head">Đường cơ sở (V(G) = 5)</text>
+<text x="420" y="1172" class="head">Nút đi qua</text>
+<text x="800" y="1172" class="head">Test trong backend/tests/unit/test_current_plan.py</text>
+<text x="85" y="1212" class="note">P1 · danh sách rỗng → None</text>
+<text x="420" y="1212" class="note">N1 N2 N3 N9 N10 N11</text>
+<text x="800" y="1212" class="note">test_no_plan_means_no_current_plan</text>
+<text x="85" y="1252" class="note">P2 · trạng thái đóng (TC24)</text>
+<text x="420" y="1252" class="note">N3 N4 N8 N3 N9 N10</text>
+<text x="800" y="1252" class="note">test_other_statuses_are_never_current[CANCELLED]</text>
+<text x="85" y="1292" class="note">P3 · chưa bắt đầu (TC22)</text>
+<text x="420" y="1292" class="note">N3 N4 N5 N8 N3 N9 N10</text>
+<text x="800" y="1292" class="note">test_a_future_plan_alone_means_there_is_no_current_plan</text>
+<text x="85" y="1332" class="note">P4 · đã hết hạn (TC08)</text>
+<text x="420" y="1332" class="note">N3 N4 N5 N6 N8 N3 N9 N10</text>
+<text x="800" y="1332" class="note">test_a_plan_is_not_current_the_day_after_its_last_valid_day</text>
+<text x="85" y="1372" class="note">P5 · hợp lệ, chọn max (TC08, TC09)</text>
+<text x="420" y="1372" class="note">N3 N4 N5 N6 N7 N3 N9 N10</text>
+<text x="800" y="1372" class="note">test_a_plan_is_current_on_its_last_valid_day · test_a_tie_on_start_date_picks_the_larger_id</text>
 </svg>
