@@ -1,0 +1,62 @@
+name: TV4 TC15 Chrome
+on:
+  push:
+    branches: [codex/tv4-tc15-actions]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tc15:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: tc15-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_FILE: tests/backend-e2e/compose.yaml:tests/browser/tc15/compose.ci.yaml
+      COMPOSE_ENV_FILES: ${{ github.workspace }}/tests/backend-e2e/.env.ci
+      TV4_API: http://127.0.0.1:18150
+      TV4_AUTH: http://127.0.0.1:18151
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: "3.47.7"
+          channel: stable
+          cache: true
+      - name: Install locked dependencies
+        run: |
+          python -m pip install -r tests/browser/requirements.txt
+          google-chrome --version
+          cd frontend
+          flutter pub get --enforce-lockfile
+      - name: Start disposable Auth, PostgreSQL and FastAPI
+        run: |
+          python tests/backend-e2e/docker/generate_env.py
+          docker compose config --quiet
+          docker compose up --build --detach --wait --wait-timeout 300 api
+      - name: Run two Chrome journeys and verify saved evidence
+        run: python tests/browser/tc15/ci.py
+      - name: Save only test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tc15-chrome-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            tests/browser/artifacts/tc15/**/run-*/*.png
+            tests/browser/artifacts/tc15/**/run-*/state.log
+            tests/browser/artifacts/tc15/**/browser.json
+            tests/browser/artifacts/tc15/**/junit.xml
+            tests/browser/artifacts/tc15/**/tc15.log
+            tests/browser/artifacts/tc15/**/summary.json
+      - name: Remove this run's disposable stack
+        if: always() && hashFiles('tests/backend-e2e/.env.ci') != ''
+        run: docker compose down --volumes

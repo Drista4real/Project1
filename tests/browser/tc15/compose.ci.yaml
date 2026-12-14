@@ -1,0 +1,13 @@
+# Merge with tests/backend-e2e/compose.yaml on the disposable runner.
+services:
+  api:
+    ports: ["127.0.0.1:18150:8000"]
+    environment:
+      CLASSIFIER_WARMUP: "false"
+      CORS_ORIGINS: '["http://127.0.0.1:5173"]'
+  gateway:
+    ports: ["127.0.0.1:18151:8000"]
+  auth:
+    environment:
+      GOTRUE_SITE_URL: http://127.0.0.1:5173
+      API_EXTERNAL_URL: http://127.0.0.1:18151/auth/v1

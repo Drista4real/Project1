@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 import pytest
-from scenarios.test_smoke import click, element, fill, login_form, see
+from scenarios.test_smoke import READ_TEXT, click, element, fill, login_form, see
 from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support.ui import WebDriverWait
@@ -67,7 +67,11 @@ def find(driver: WebDriver, selector: str, token: str) -> WebElement:
     function scan(root){
     for (const e of root.querySelectorAll(selector)){
       const t=['aria-label','placeholder','aria-description'].map(a=>e.getAttribute(a)||'');
-      if(e.childElementCount===0)t.push(e.innerText||'');
+      if(e.childElementCount===0 || e.getAttribute("role")==="button")t.push(e.innerText||'');
+      if (e.matches('input,textarea')) {
+        t.push(e.closest('flt-semantics')?.getAttribute('aria-label')||'');
+        if(t.some(x=>x.includes(label)))return e;
+      }
       if(t.some(x=>x.split('\\n').some(line=>line.trim()===label)))return e;
     }
     for (const e of root.querySelectorAll('*')) if(e.shadowRoot){const m=scan(e.shadowRoot);if(m)return m;}
@@ -81,6 +85,7 @@ def tap(driver: WebDriver, text: str) -> None:
     """Activate a visible control through WebDriver."""
     el = find(driver, "[role=button],flt-semantics,button", text)
     driver.execute_script("arguments[0].scrollIntoView({block:'center'})", el)
+    WebDriverWait(driver, 10).until(lambda _: el.is_displayed() and el.is_enabled())
     el.click()
 
 
@@ -116,15 +121,21 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
         """Store a screenshot in the current run directory."""
         assert driver.save_screenshot(str(out / f"{n}.png"))
 
+    driver.set_window_size(1440, 2200)
+    (out / "state.log").write_text("0 100000\n", encoding="utf8")
     login_form(driver)
     fill(driver, "auth-email", email)
     fill(driver, "auth-password", password)
     click(driver, "auth-submit")
+    # New users with no plan see this prompt in each fresh Chrome profile.
+    see(driver, "Bỏ qua")
+    tap(driver, "Bỏ qua")
     element(driver, "nav-ledger")
     photo("01-home")
     driver.get(base + "/#/add-transaction")
     see(driver, "Thêm giao dịch")
-    see(driver, wallet)
+    # Ordinary expenses use the primary account. state() checks its id and name.
+    see(driver, "Chi tiêu")
     find(driver, "input,textarea", "Số tiền *").send_keys("60000")
     find(driver, "textarea,input", "Nội dung (không bắt buộc)").send_keys(
         "Ăn trưa"
@@ -163,5 +174,7 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
     verify(0, 100000)
     driver.refresh()
     see(driver, "Sổ thu chi")
+    see(driver, "Tháng này chưa có giao dịch nào.")
+    assert "Ăn trưa" not in driver.execute_script(READ_TEXT)
     verify(0, 100000)
     photo("04-restored")
