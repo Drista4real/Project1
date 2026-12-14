@@ -1,0 +1,90 @@
+{
+  "info": {
+    "name": "API66 | TV4 | isolated",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Use run_tv4.py for a fresh in-memory FastAPI fixture. No production credentials."
+  },
+  "item": [
+    {
+      "name": "Setup turn",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/chat/turn",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"session_id\": 1, \"message\": \"Xin chào\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Setup turn HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"Setup turn response\",()=>pm.expect(Boolean(j.turn.session_id===1&&j.turn.reply==='Xin chào TV4!')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API66-01",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/chat/sessions/1/messages?limit=50"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API66-01 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API66-01 response\",()=>pm.expect(Boolean(j.items.length===2&&j.items.every(t=>t.session_id===1)&&j.items[0].sender==='user'&&j.items[1].sender==='assistant')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API66-02",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/chat/sessions/1/messages?limit=201"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API66-02 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API66-02 response\",()=>pm.expect(Boolean(j.detail.some(e=>e.loc.includes('limit')))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if(!/^http:\\/\\/127[.]0[.]0[.]1:[0-9]+$/.test(pm.environment.get('baseUrl'))) { pm.execution.skipRequest(); throw Error('Local fixture only'); }"
+        ]
+      }
+    }
+  ]
+}

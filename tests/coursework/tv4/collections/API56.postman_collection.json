@@ -1,0 +1,80 @@
+{
+  "info": {
+    "name": "API56 | TV4 | isolated",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Use run_tv4.py for a fresh in-memory FastAPI fixture. No production credentials."
+  },
+  "item": [
+    {
+      "name": "API56-01",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/community/posts?limit=50&offset=0"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API56-01 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API56-01 response\",()=>pm.expect(Boolean(Array.isArray(j.items)&&j.items.length===0&&j.total===0&&j.limit===50&&j.offset===0)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API56-02",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/community/posts?limit=51&offset=0"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API56-02 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API56-02 response\",()=>pm.expect(Boolean(j.detail.some(e=>e.loc.includes('limit')))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API56-03",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/community/posts?limit=20&offset=0"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API56-03 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API56-03 response\",()=>pm.expect(Boolean(Array.isArray(j.items)&&j.items.length===0&&j.total===0&&j.limit===20&&j.offset===0)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if(!/^http:\\/\\/127[.]0[.]0[.]1:[0-9]+$/.test(pm.environment.get('baseUrl'))) { pm.execution.skipRequest(); throw Error('Local fixture only'); }"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "info": {
+    "name": "API58 | TV4 | isolated",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Use run_tv4.py for a fresh in-memory FastAPI fixture. No production credentials."
+  },
+  "item": [
+    {
+      "name": "Setup post",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/community/posts",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"plan_id\": 10, \"caption\": \"TV4 test\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Setup post HTTP 201\",()=>pm.response.to.have.status(201));",
+              "const j=pm.response.json();",
+              "pm.test(\"Setup post response\",()=>pm.expect(Boolean(j.post.id>0&&j.post.plan_id===10&&j.post.is_own_post&&j.post.caption==='TV4 test')).to.eql(true));",
+              "pm.collectionVariables.set('post_id',j.post.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API58-01",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/api/v1/community/posts/{{post_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API58-01 HTTP 204\",()=>pm.response.to.have.status(204));",
+              "pm.test(\"API58-01 response\",()=>pm.expect(Boolean(pm.response.text()==='')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verify clean feed",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/community/posts"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Verify clean feed HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"Verify clean feed response\",()=>pm.expect(Boolean(j.total===0&&j.items.length===0)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if(!/^http:\\/\\/127[.]0[.]0[.]1:[0-9]+$/.test(pm.environment.get('baseUrl'))) { pm.execution.skipRequest(); throw Error('Local fixture only'); }"
+        ]
+      }
+    }
+  ]
+}

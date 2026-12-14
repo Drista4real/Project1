@@ -1,0 +1,100 @@
+{
+  "info": {
+    "name": "API64 | TV4 | isolated",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Use run_tv4.py for a fresh in-memory FastAPI fixture. No production credentials."
+  },
+  "item": [
+    {
+      "name": "API64-01",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/chat/sessions",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\": \"TV4 test\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API64-01 HTTP 201\",()=>pm.response.to.have.status(201));",
+              "const j=pm.response.json();",
+              "pm.test(\"API64-01 response\",()=>pm.expect(Boolean(j.session.title==='TV4 test'&&j.session.id===2)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API64-02",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/chat/sessions",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\": \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API64-02 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API64-02 response\",()=>pm.expect(Boolean(j.detail.some(e=>e.loc.includes('title')))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verify session count",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/chat/sessions"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Verify session count HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"Verify session count response\",()=>pm.expect(Boolean(j.total===2&&j.items.length===2)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if(!/^http:\\/\\/127[.]0[.]0[.]1:[0-9]+$/.test(pm.environment.get('baseUrl'))) { pm.execution.skipRequest(); throw Error('Local fixture only'); }"
+        ]
+      }
+    }
+  ]
+}

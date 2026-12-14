@@ -1,0 +1,167 @@
+"""Run only on a disposable local stack."""
+
+import json
+import os
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+from urllib.request import Request, urlopen
+
+import pytest
+from scenarios.test_smoke import click, element, fill, login_form, see
+from selenium.webdriver.remote.webdriver import WebDriver
+from selenium.webdriver.remote.webelement import WebElement
+from selenium.webdriver.support.ui import WebDriverWait
+
+
+def local(key: str) -> str:
+    """Require a local endpoint before using any test data."""
+    url = os.getenv(key, "").rstrip("/")
+    if not url:
+        pytest.skip("Chưa có stack cách ly: " + key)
+    u = urlparse(url)
+    if (
+        u.scheme != "http"
+        or u.hostname != "127.0.0.1"
+        or not u.port
+        or u.port == 1
+        or u.username
+    ):
+        raise ValueError("Local test endpoint required")
+    return url
+
+
+def read(url: str, headers: dict[str, str], body: dict[str, str] | None = None) -> Any:
+    """Read a JSON response from the isolated stack."""
+    req = Request(
+        url, headers=headers, data=json.dumps(body).encode() if body else None
+    )
+    with urlopen(req, timeout=10) as r:
+        return json.load(r)
+
+
+def state(
+    api: str, headers: dict[str, str], wallet: str, count: int, balance: int
+) -> int | None:
+    """Verify the complete fixture and return the unique transaction ID."""
+    accounts = read(api + "/api/v1/accounts", headers)
+    entries = read(api + "/api/v1/transactions", headers)
+    assert len(accounts) == 1 and accounts[0]["name"] == wallet
+    assert Decimal(str(accounts[0]["balance"])) == balance
+    assert entries["total"] == len(entries["items"]) == count
+    if count:
+        t = entries["items"][0]
+        assert t["transaction_type"] == "expense" and Decimal(str(t["amount"])) == 60000
+        assert (
+            t["account_id"] == accounts[0]["id"] and t["raw_description"] == "Ăn trưa"
+        )
+        return t["id"]
+    return None
+
+
+def find(driver: WebDriver, selector: str, token: str) -> WebElement:
+    """Locate the rendered Flutter control by its accessible label."""
+    # Read accessible Flutter elements, including open shadow roots.
+    js = """const [selector,label]=arguments;
+    function scan(root){
+    for (const e of root.querySelectorAll(selector)){
+      const t=['aria-label','placeholder','aria-description'].map(a=>e.getAttribute(a)||'');
+      if(e.childElementCount===0)t.push(e.innerText||'');
+      if(t.some(x=>x.split('\\n').some(line=>line.trim()===label)))return e;
+    }
+    for (const e of root.querySelectorAll('*')) if(e.shadowRoot){const m=scan(e.shadowRoot);if(m)return m;}
+    return null;}return scan(document);"""
+    return WebDriverWait(driver, 25).until(
+        lambda d: d.execute_script(js, selector, token)
+    )
+
+
+def tap(driver: WebDriver, text: str) -> None:
+    """Activate a visible control through WebDriver."""
+    el = find(driver, "[role=button],flt-semantics,button", text)
+    driver.execute_script("arguments[0].scrollIntoView({block:'center'})", el)
+    el.click()
+
+
+@pytest.mark.parametrize("attempt", [1, 2])
+def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
+    """Add one expense, verify persistence after reload and restore the wallet."""
+    api = local("TV4_API")
+    auth = local("TV4_AUTH")
+    base = local("BROWSER_TEST_BASE_URL")
+    assert (
+        base == "http://127.0.0.1:5173" and os.getenv("BROWSER_TEST_NAME") == "chrome"
+    )
+    marker = read(base + "/tv4-config.json", {})
+    assert marker == {"api": api, "auth": auth, "scope": "tc15"}
+    # Use an independent normal test login to read the wallet and ledger.
+    email = os.environ["TV4_EMAIL"]
+    password = os.environ["TV4_PASSWORD"]
+    if not email.endswith("@example.test"):
+        raise ValueError("Local test account required")
+    creds = read(
+        auth + "/auth/v1/token?grant_type=password",
+        {"apikey": os.environ["TV4_ANON"], "Content-Type": "application/json"},
+        {"email": email, "password": password},
+    )
+    headers = {"Authorization": "Bearer " + creds["access_token"]}
+    wallet = "TV4"
+    state(api, headers, wallet, 0, 100000)
+    driver = request.getfixturevalue("browser")
+    out = Path(os.environ["BROWSER_TEST_ARTIFACTS"]) / f"run-{attempt}"
+    out.mkdir(exist_ok=True, parents=True)
+
+    def photo(n: str) -> None:
+        """Store a screenshot in the current run directory."""
+        assert driver.save_screenshot(str(out / f"{n}.png"))
+
+    login_form(driver)
+    fill(driver, "auth-email", email)
+    fill(driver, "auth-password", password)
+    click(driver, "auth-submit")
+    element(driver, "nav-ledger")
+    photo("01-home")
+    driver.get(base + "/#/add-transaction")
+    see(driver, "Thêm giao dịch")
+    see(driver, wallet)
+    find(driver, "input,textarea", "Số tiền *").send_keys("60000")
+    find(driver, "textarea,input", "Nội dung (không bắt buộc)").send_keys(
+        "Ăn trưa"
+    )
+    tap(driver, "Lưu giao dịch")
+
+    def verify(count: int, amount: int) -> int | None:
+        """Wait until the account and ledger agree."""
+
+        def check(_: WebDriver) -> tuple[bool, int | None] | bool:
+            """Retry while the ledger or balance is being updated."""
+            try:
+                return (True, state(api, headers, wallet, count, amount))
+            except AssertionError:
+                return False
+
+        result = WebDriverWait(driver, 20).until(check)[1]
+        with (out / "state.log").open("a", encoding="utf8") as log:
+            print(count, amount, file=log)
+        return result
+
+    created = verify(1, 40000)
+    driver.get(base + "/#/ledger")
+    see(driver, "Ăn trưa")
+    photo("02-saved")
+    driver.refresh()
+    see(driver, "Sổ thu chi")
+    see(driver, "Ăn trưa")
+    assert verify(1, 40000) == created
+    photo("03-reload")
+    tap(driver, "Ăn trưa")
+    see(driver, "Chi tiết giao dịch")
+    tap(driver, "Xóa giao dịch")
+    see(driver, "Xóa giao dịch?")
+    tap(driver, "Xóa")
+    verify(0, 100000)
+    driver.refresh()
+    see(driver, "Sổ thu chi")
+    verify(0, 100000)
+    photo("04-restored")
