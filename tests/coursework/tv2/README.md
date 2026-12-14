@@ -11,7 +11,7 @@ Unit test Python, độ phủ nhánh, thiết kế hộp trắng cho `select_cur
 | `collections/`, `TV2.postman_environment.json`, `fixtures/` | Collection Postman v2.1, environment chỉ có token thử cục bộ, ảnh hóa đơn mẫu |
 | `api_cases.csv` | 81 ca để chép vào Testcase API |
 | `AI.md`, `ai-pipeline.mmd` | Huấn luyện Model 1, luồng API và đối chiếu SR_005 (B4, B6) |
-| `evidence/` | JUnit và coverage.json của pytest, JUnit Newman và bảng kết quả |
+| `evidence/` | JUnit, coverage.json của pytest (đo ngày 14/12/2026 tại SHA `7a810af`), JUnit Newman và bảng kết quả. Báo cáo HTML sinh bằng `python -m coverage html -d coverage-html` (thư mục tự ignore, dung lượng 5 MB, nộp kèm bản nén) |
 
 ## Unit test và độ phủ
 
@@ -35,6 +35,8 @@ Lệnh cuối chỉ đạt khi độ phủ nhánh lớn hơn hẳn 90%. Chạy r
 | B2 | `89f9fce` + 45 test | 3.576 đạt | 4.980/5.243 = 94,98% | 1.216/1.344 = 90,48% |
 | B5 | B2 + 18 test Auth | **3.594 đạt**, 0 lỗi, 0 bỏ qua | 4.992/5.243 = **95,21%** | 1.227/1.344 = **91,29%** |
 | B7 | B5 + 12 test cho `domain/management.py` và `repositories/transactions.py` | **3.606 đạt**, 0 lỗi, 0 bỏ qua | 5.006/5.243 = **95,48%** | 1.238/1.344 = **92,11%** |
+
+Bản đo chốt: SHA `7a810af` (nhánh `dev-Huy`), 3.606 test đạt, 1.238/1.344 nhánh = 92,11%, ruff sạch. Chạy lại ngày 14/12/2026 trên venv sạch ra đúng số B7 và `check_branch_coverage.py` báo đạt. XML và JSON nằm ở `evidence/`.
 
 Môi trường: Python 3.12.10, pytest 9.1.1, coverage.py 7.17.0. Ngưỡng lớn hơn 90% cần ít nhất 1.210 nhánh, hiện dư 28 nhánh (B7). Nếu đổi `backend/app`, phải đo lại.
 
