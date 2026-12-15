@@ -94,11 +94,21 @@ GitHub Actions kiểm tra backend/E2E, dataset, Flutter và trình duyệt.
 Merge vào `develop` không tự cập nhật VPS. Sau khi kiểm tra kết quả CI,
 thực hiện [quy trình triển khai và khôi phục trên VPS](../deploy/vps/README.md).
 
-Trước khi bật CD: chốt nhánh release, staging và credential, cấu hình các check
-bắt buộc trong branch protection, rồi triển khai sau khi tất cả gate đã đạt;
-smoke staging và rollback là bước tiếp theo. Path filter giảm chạy thừa nhưng
-check bị skip có thể chặn merge nếu đặt trực tiếp làm required check; cần thiết kế
-gate tổng hợp chạy mọi PR khi bật branch protection.
+Các workflow chỉ chạy khi đường dẫn liên quan thay đổi, nên không đặt từng
+check làm bắt buộc: check bị bỏ qua sẽ treo PR. Workflow `CI gate` chạy trên
+mọi PR, chờ các check khác của cùng commit kết thúc và trượt nếu có check lỗi,
+bị hủy hoặc quá thời gian. Chủ repo nhập
+[ruleset mẫu](../.github/rulesets/develop-main.json) ở Settings → Rules →
+Rulesets → Import ruleset để bắt buộc PR, một người duyệt và check `ci-gate`
+trên `develop` và `main`.
+
+Workflow `Performance baseline` chạy k6 trên stack Compose tạm khi bấm chạy
+thủ công hoặc khi PR đổi `tests/performance/`. Tiêu chí là 100% check và lỗi
+HTTP dưới 1%. Nhóm chưa chốt SLA nên p95 chỉ được ghi lại. Kết quả nằm trong
+artifact `performance-*`.
+
+Chưa có CD tự động hay staging riêng. Trước khi tự động hóa, chốt staging và
+credential rồi làm theo [quy trình phát hành](../deploy/vps/README.md#quy-trình-phát-hành).
 
 ## Kết quả kiểm tra tại máy ngày 06/11/2026 (đóng Ticket A)
 
