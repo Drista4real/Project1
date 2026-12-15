@@ -30,6 +30,7 @@ class FakeInput implements AiInputRepository {
   TransactionDraft? textDraft;
   bool single = false;
   int textCalls = 0;
+  Completer<void>? pendingText;
   ReceiptImage? receipt;
   Object? receiptError;
   Completer<List<TransactionDraft>>? pendingReceipt;
@@ -60,6 +61,7 @@ class FakeInput implements AiInputRepository {
     this.allowCloud = allowCloud;
     textCalls++;
     received = text;
+    if (pendingText != null) await pendingText!.future;
     if (textDraft != null) return [textDraft!];
     final drafts = [
       const TransactionDraft(
@@ -263,6 +265,47 @@ Future<void> save(WidgetTester tester) async {
 }
 
 void main() {
+  for (final editText in [false, true]) {
+    testWidgets(
+      editText
+          ? 'pending analysis ignores a result after the input text changes'
+          : 'pending analysis survives keyboard selection and composing changes',
+      (tester) async {
+        final pending = Completer<void>();
+        final api = FakeInput()..pendingText = pending;
+        final finance = SavingRepository();
+        await open(tester, finance, api: api);
+        final input = find.byKey(const ValueKey('aiInputText'));
+        await tester.enterText(input, 'bún bò 65k, trà sữa 35k');
+        final controller = tester.widget<TextField>(input).controller!;
+        await tester.pump();
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('aiAnalyzeButton')),
+        );
+        await tester.tap(find.text('Xem giao dịch'));
+        await tester.pump();
+        expect(api.textCalls, 1);
+        if (editText) {
+          controller.text = 'cà phê 20k';
+        } else {
+          controller.selection = const TextSelection.collapsed(offset: 0);
+          controller.value = controller.value.copyWith(
+            composing: const TextRange(start: 0, end: 3),
+          );
+          controller.clearComposing();
+        }
+        pending.complete();
+        await tester.pumpAndSettle();
+        expect(
+          find.text('2 giao dịch'),
+          editText ? findsNothing : findsOneWidget,
+        );
+        expect(api.textCalls, 1);
+        expect(finance.saved, isEmpty);
+      },
+    );
+  }
+
   testWidgets(
     'manual entry stays reachable after a failed recording over old drafts',
     (tester) async {
