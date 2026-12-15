@@ -6,6 +6,8 @@ import os
 import unittest
 from unittest.mock import patch
 
+import yaml
+
 import ci_gate as gate
 
 BACKEND = ("backend-e2e", gate.ACTIONS)
@@ -22,6 +24,13 @@ def run(check, result="success"):
 
 
 class GateTest(unittest.TestCase):
+    def test_gate_workflow_runs_on_every_pr(self):
+        config = (gate.WORKFLOWS / "ci-gate.yml").read_text(encoding="utf-8")
+        workflow = yaml.load(config, Loader=yaml.BaseLoader)
+        self.assertEqual(workflow["on"], {"pull_request": ""})
+        self.assertIn("ci-gate", workflow["jobs"])
+        self.assertEqual(workflow["permissions"]["pull-requests"], "read")
+
     def test_empty_or_self_only_never_passes(self):
         for runs in ([], [run(("ci-gate", gate.ACTIONS), None)]):
             self.assertEqual(gate.verdict(runs, {gate.SONAR})[0], "wait")
