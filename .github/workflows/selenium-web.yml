@@ -77,7 +77,7 @@ jobs:
         with:
           name: selenium-${{ matrix.browser }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: tests/browser/artifacts/${{ matrix.browser }}/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 7
 
   selenium-gate:
@@ -92,5 +92,6 @@ jobs:
           BUILD_RESULT: ${{ needs.build-web.result }}
           BROWSER_RESULT: ${{ needs.browser-smoke.result }}
         run: |
+          echo "Web build: $BUILD_RESULT, browser matrix: $BROWSER_RESULT" >> "$GITHUB_STEP_SUMMARY"
           test "$BUILD_RESULT" = success
           test "$BROWSER_RESULT" = success

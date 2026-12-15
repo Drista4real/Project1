@@ -47,6 +47,14 @@ class GateTest(unittest.TestCase):
              ("Selenium browser gate", gate.ACTIONS)},
         )
 
+    def test_failed_selenium_gate_rejects_the_pr(self):
+        terminal = ("Selenium browser gate", gate.ACTIONS)
+        required = gate.required_checks({"tests/browser/run.py"})
+        self.assertIn(terminal, required)
+        state, reasons = gate.verdict([run(gate.SONAR), run(terminal, "failure")], required)
+        self.assertEqual(state, "fail")
+        self.assertIn("Selenium browser gate: failure", reasons)
+
     def test_performance_only_if_workflow_is_installed(self):
         expected = {gate.SONAR}
         if (gate.WORKFLOWS / "performance.yml").exists():

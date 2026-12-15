@@ -156,7 +156,7 @@ class SpendingPostCard extends StatelessWidget {
                         children: [
                           Icon(Icons.delete_outline, size: 18),
                           SizedBox(width: 8),
-                          Text('Gỡ khỏi cộng đồng'),
+                          Flexible(child: Text('Gỡ khỏi cộng đồng')),
                         ],
                       ),
                     ),
