@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="API46 | TV2 | POST /api/v1/ingestion/receipt" tests="12" time="0.140">
+  <testsuite name="API46-01" id="cbf4d68c-a3f6-4a83-bffb-f75c7eadfdff" timestamp="2026-12-14T09:27:47.414Z" tests="4" failures="0" errors="0" time="0.037">
+    <testcase name="API46-01 HTTP 200" time="0.037" classname="Api4601"/>
+    <testcase name="API46-01 · j.drafts.length===1" time="0.037" classname="Api4601"/>
+    <testcase name="API46-01 · j.drafts[0].source==='QWEN'" time="0.037" classname="Api4601"/>
+    <testcase name="API46-01 · j.drafts[0].amount===50000" time="0.037" classname="Api4601"/>
+  </testsuite>
+  <testsuite name="Đếm lượt gọi nhà cung cấp 0/1/0" id="7791c669-577d-4324-8f4c-bcd801f69337" timestamp="2026-12-14T09:27:47.414Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="Đếm lượt gọi nhà cung cấp 0/1/0 HTTP 200" time="0.006" classname="DmLtGiNhaCungCp010"/>
+    <testcase name="Đếm lượt gọi nhà cung cấp 0/1/0 · j.audio===0&amp;&amp;j.receipt_primary===1&amp;&amp;j.receipt_backup===0" time="0.006" classname="DmLtGiNhaCungCp010"/>
+  </testsuite>
+  <testsuite name="API46-02" id="25c7bffa-3505-46db-a295-c393c8b108a4" timestamp="2026-12-14T09:27:47.414Z" tests="6" failures="0" errors="0" time="0.007">
+    <testcase name="API46-02 HTTP 200" time="0.007" classname="Api4602"/>
+    <testcase name="API46-02 · j.drafts.length===1" time="0.007" classname="Api4602"/>
+    <testcase name="API46-02 · j.drafts[0].source==='GEMINI_IMAGE'" time="0.007" classname="Api4602"/>
+    <testcase name="API46-02 · j.drafts[0].occurred_on==='2026-12-14'" time="0.007" classname="Api4602"/>
+    <testcase name="API46-02 · j.drafts[0].amount===50000" time="0.007" classname="Api4602"/>
+    <testcase name="API46-02 · j.drafts[0].warnings.length>0" time="0.007" classname="Api4602"/>
+  </testsuite>
+  <testsuite name="Đếm lượt gọi nhà cung cấp 0/2/1" id="19fe741f-6e15-4831-b5e8-9cce610edc74" timestamp="2026-12-14T09:27:47.414Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="Đếm lượt gọi nhà cung cấp 0/2/1 HTTP 200" time="0.004" classname="DmLtGiNhaCungCp021"/>
+    <testcase name="Đếm lượt gọi nhà cung cấp 0/2/1 · j.audio===0&amp;&amp;j.receipt_primary===2&amp;&amp;j.receipt_backup===1" time="0.004" classname="DmLtGiNhaCungCp021"/>
+  </testsuite>
+  <testsuite name="TC20" id="2da8598a-c096-4c40-b498-f051075097f6" timestamp="2026-12-14T09:27:47.414Z" tests="3" failures="0" errors="0" time="0.009">
+    <testcase name="TC20 HTTP 503" time="0.009" classname="Tc20"/>
+    <testcase name="TC20 · !('drafts' in j)" time="0.009" classname="Tc20"/>
+    <testcase name="TC20 · !pm.response.text().includes('private')" time="0.009" classname="Tc20"/>
+  </testsuite>
+  <testsuite name="Đếm lượt gọi nhà cung cấp 0/3/2" id="81207ecb-dc3f-4ad1-a94c-e21fed22bc3e" timestamp="2026-12-14T09:27:47.414Z" tests="2" failures="0" errors="0" time="0.005">
+    <testcase name="Đếm lượt gọi nhà cung cấp 0/3/2 HTTP 200" time="0.005" classname="DmLtGiNhaCungCp032"/>
+    <testcase name="Đếm lượt gọi nhà cung cấp 0/3/2 · j.audio===0&amp;&amp;j.receipt_primary===3&amp;&amp;j.receipt_backup===2" time="0.005" classname="DmLtGiNhaCungCp032"/>
+  </testsuite>
+  <testsuite name="API46-03" id="5f5535d5-3274-4b1f-ae27-29c757324477" timestamp="2026-12-14T09:27:47.414Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="API46-03 HTTP 415" time="0.006" classname="Api4603"/>
+    <testcase name="API46-03 · j.detail.includes('JPEG')" time="0.006" classname="Api4603"/>
+  </testsuite>
+  <testsuite name="API46-04" id="618ecebe-fbf2-4927-8426-a572b40b0d59" timestamp="2026-12-14T09:27:47.414Z" tests="2" failures="0" errors="0" time="0.007">
+    <testcase name="API46-04 HTTP 422" time="0.007" classname="Api4604"/>
+    <testcase name="API46-04 · j.detail.includes('trống')" time="0.007" classname="Api4604"/>
+  </testsuite>
+  <testsuite name="API46-05" id="9b163e3b-537a-44c8-89b2-acee8b4d83c1" timestamp="2026-12-14T09:27:47.414Z" tests="2" failures="0" errors="0" time="0.008">
+    <testcase name="API46-05 HTTP 422" time="0.008" classname="Api4605"/>
+    <testcase name="API46-05 · j.detail.includes('không khớp')" time="0.008" classname="Api4605"/>
+  </testsuite>
+  <testsuite name="API46-06" id="814e82d5-8add-4d55-a132-904601372815" timestamp="2026-12-14T09:27:47.414Z" tests="2" failures="0" errors="0" time="0.045">
+    <testcase name="API46-06 HTTP 422" time="0.045" classname="Api4606"/>
+    <testcase name="API46-06 · j.detail.includes('không hợp lệ')" time="0.045" classname="Api4606"/>
+  </testsuite>
+  <testsuite name="API46-07" id="4a7df22b-3770-46b8-8212-ff711fd21c30" timestamp="2026-12-14T09:27:47.414Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="API46-07 HTTP 401" time="0.003" classname="Api4607"/>
+    <testcase name="API46-07 · typeof j.detail==='string'" time="0.003" classname="Api4607"/>
+  </testsuite>
+  <testsuite name="Đếm lượt gọi nhà cung cấp 0/3/2" id="88ba7001-758b-4948-ab2f-fdeeb2e391fc" timestamp="2026-12-14T09:27:47.414Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="Đếm lượt gọi nhà cung cấp 0/3/2 HTTP 200" time="0.003" classname="DmLtGiNhaCungCp032"/>
+    <testcase name="Đếm lượt gọi nhà cung cấp 0/3/2 · j.audio===0&amp;&amp;j.receipt_primary===3&amp;&amp;j.receipt_backup===2" time="0.003" classname="DmLtGiNhaCungCp032"/>
+  </testsuite>
+</testsuites>

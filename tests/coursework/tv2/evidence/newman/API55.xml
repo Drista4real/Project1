@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="API55 | TV2 | POST /api/v1/budget-plans/{plan_id}/purchase-impact" tests="8" time="0.057">
+  <testsuite name="API55-01" id="fabeedbb-a771-4272-8434-394767561d13" timestamp="2026-12-14T09:28:05.013Z" tests="4" failures="0" errors="0" time="0.021">
+    <testcase name="API55-01 HTTP 200" time="0.021" classname="Api5501"/>
+    <testcase name="API55-01 · j.level==='SAFE'" time="0.021" classname="Api5501"/>
+    <testcase name="API55-01 · j.remaining_days===5" time="0.021" classname="Api5501"/>
+    <testcase name="API55-01 · Number(j.remaining_balance)===4200000" time="0.021" classname="Api5501"/>
+  </testsuite>
+  <testsuite name="API55-02" id="eb556090-843a-4209-90f6-5c177a4bd022" timestamp="2026-12-14T09:28:05.013Z" tests="2" failures="0" errors="0" time="0.007">
+    <testcase name="API55-02 HTTP 200" time="0.007" classname="Api5502"/>
+    <testcase name="API55-02 · j.level==='WARNING_REBALANCE_NEEDED'" time="0.007" classname="Api5502"/>
+  </testsuite>
+  <testsuite name="API55-03" id="ad9172a6-9dec-477a-9965-c5fd62aeffe9" timestamp="2026-12-14T09:28:05.013Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="API55-03 HTTP 200" time="0.006" classname="Api5503"/>
+    <testcase name="API55-03 · j.level==='CRITICAL_DANGER'" time="0.006" classname="Api5503"/>
+  </testsuite>
+  <testsuite name="API55-04" id="03765b4a-d16b-4fe2-8a94-4b85d388cfff" timestamp="2026-12-14T09:28:05.013Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="API55-04 HTTP 409" time="0.003" classname="Api5504"/>
+    <testcase name="API55-04 · j.detail==='Kế hoạch này không phải kế hoạch hiện hành.'" time="0.003" classname="Api5504"/>
+  </testsuite>
+  <testsuite name="API55-05" id="ca56c154-de19-4e72-820e-de80fb865b74" timestamp="2026-12-14T09:28:05.013Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="API55-05 HTTP 422" time="0.006" classname="Api5505"/>
+    <testcase name="API55-05 · j.detail.some(e=>e.loc.includes('amount'))" time="0.006" classname="Api5505"/>
+  </testsuite>
+  <testsuite name="API55-06" id="49f6bd84-4fcb-482c-bb17-ca7f96c660a4" timestamp="2026-12-14T09:28:05.013Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="API55-06 HTTP 200" time="0.006" classname="Api5506"/>
+    <testcase name="API55-06 · j.level==='WARNING_REBALANCE_NEEDED'" time="0.006" classname="Api5506"/>
+  </testsuite>
+  <testsuite name="API55-07" id="fb826500-fbe8-427c-a0f1-841d629e5247" timestamp="2026-12-14T09:28:05.013Z" tests="2" failures="0" errors="0" time="0.005">
+    <testcase name="API55-07 HTTP 409" time="0.005" classname="Api5507"/>
+    <testcase name="API55-07 · j.detail==='Chưa có kế hoạch hiện hành.'" time="0.005" classname="Api5507"/>
+  </testsuite>
+  <testsuite name="API55-08" id="649b574c-d996-4428-9b38-b4e50b8acede" timestamp="2026-12-14T09:28:05.013Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="API55-08 HTTP 401" time="0.003" classname="Api5508"/>
+    <testcase name="API55-08 · typeof j.detail==='string'" time="0.003" classname="Api5508"/>
+  </testsuite>
+</testsuites>

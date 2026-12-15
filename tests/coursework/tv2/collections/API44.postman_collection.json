@@ -1,0 +1,297 @@
+{
+  "info": {
+    "name": "API44 | TV2 | POST /api/v1/ingestion/text",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run with run_tv2.py on a fresh in-memory stack. Local test tokens only."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "TC12-API",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/text",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"text\": \"ăn trưa 65k\", \"allow_cloud\": false}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"TC12-API HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"TC12-API · j.drafts.length===1\",()=>pm.expect(Boolean(j.drafts.length===1)).to.eql(true));",
+              "pm.test(\"TC12-API · j.drafts[0].amount===65000\",()=>pm.expect(Boolean(j.drafts[0].amount===65000)).to.eql(true));",
+              "pm.test(\"TC12-API · j.drafts[0].transaction_type==='expense'\",()=>pm.expect(Boolean(j.drafts[0].transaction_type==='expense')).to.eql(true));",
+              "pm.test(\"TC12-API · !('id' in j.drafts[0])\",()=>pm.expect(Boolean(!('id' in j.drafts[0]))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API44-02",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/text",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"text\": \"cà phê 40k giảm còn 20k\", \"allow_cloud\": false}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API44-02 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API44-02 · j.drafts.length===1\",()=>pm.expect(Boolean(j.drafts.length===1)).to.eql(true));",
+              "pm.test(\"API44-02 · j.drafts[0].amount===null\",()=>pm.expect(Boolean(j.drafts[0].amount===null)).to.eql(true));",
+              "pm.test(\"API44-02 · j.drafts[0].warnings.length>0\",()=>pm.expect(Boolean(j.drafts[0].warnings.length>0)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API44-03",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/text",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"text\": \"\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API44-03 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API44-03 · j.detail.some(e=>e.loc.includes('text'))\",()=>pm.expect(Boolean(j.detail.some(e=>e.loc.includes('text')))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API44-04",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/text",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"text\": \"ăn trưa 65k\"}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API44-04 HTTP 401\",()=>pm.response.to.have.status(401));",
+              "const j=pm.response.json();",
+              "pm.test(\"API44-04 · typeof j.detail==='string'\",()=>pm.expect(Boolean(typeof j.detail==='string')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API44-05",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/text",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"text\":\"{{longText}}\",\"allow_cloud\":false}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('longText','a'.repeat(2001));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API44-05 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API44-05 · j.detail.some(e=>e.loc.includes('text'))\",()=>pm.expect(Boolean(j.detail.some(e=>e.loc.includes('text')))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API44-06",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/text",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"text\":\"{{maxText}}\",\"allow_cloud\":false}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('maxText','a'.repeat(2000));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API44-06 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API44-06 · j.drafts.length===1\",()=>pm.expect(Boolean(j.drafts.length===1)).to.eql(true));",
+              "pm.test(\"API44-06 · j.drafts[0].amount===null\",()=>pm.expect(Boolean(j.drafts[0].amount===null)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API44-07",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/text",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"text\": \"Ăn trưa bún bò 65k, uống trà sữa 35k\", \"allow_cloud\": false}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API44-07 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API44-07 · j.drafts.map(d=>d.amount).join(',')==='65000,35000'\",()=>pm.expect(Boolean(j.drafts.map(d=>d.amount).join(',')==='65000,35000')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API44-08",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/text",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"text\": \"   \", \"allow_cloud\": false}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API44-08 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API44-08 · j.detail==='Nội dung giao dịch không hợp lệ.'\",()=>pm.expect(Boolean(j.detail==='Nội dung giao dịch không hợp lệ.')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if(!/^http:\\/\\/127[.]0[.]0[.]1:[0-9]+$/.test(pm.environment.get('baseUrl'))) { pm.execution.skipRequest(); throw Error('Local fixture only'); }"
+        ]
+      }
+    }
+  ]
+}

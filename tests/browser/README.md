@@ -30,9 +30,12 @@ push / pull_request / workflow_dispatch
   nếu có thay đổi trong `frontend/**`, `tests/browser/**` hoặc chính workflow.
   Muốn chạy thủ công: **Actions → Selenium web browsers → Run workflow** sau
   khi workflow có trên default branch.
-- Đây là CI, không publish website hoặc deploy backend. Gate cũng chịu path
-  filter của workflow; nếu muốn bắt buộc với mọi PR, cần bỏ filter hoặc thêm
-  workflow điều phối luôn chạy trước khi cấu hình branch protection.
+- Với PR thuộc phạm vi trên, `ci-gate` đợi kết quả **Selenium browser gate**.
+  Mỗi trình duyệt lưu JUnit riêng. TC15 có đăng nhập là bộ chạy độc lập.
+- [Đối chứng CI06 trên nhánh thử](https://github.com/Drista4real/Project1/actions/runs/49461703712)
+  thêm một phép kiểm tra cố ý trượt trên Firefox sau 7 ca smoke. Chrome và
+  Edge đạt 8/8, Firefox đạt 7/8, gate báo lỗi. Không gộp ca gây lỗi vào bộ
+  smoke. Lượt chạy bình thường vẫn có 7 ca trên mỗi trình duyệt.
 
 ## Kịch bản smoke hiện tại
 

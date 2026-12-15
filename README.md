@@ -299,8 +299,16 @@ python -m ruff check .
 
 # Từ thư mục frontend/
 flutter analyze
-flutter test
+flutter test --coverage
+python scripts/check_line_coverage.py
 ```
+
+Flutter CI yêu cầu độ phủ **dòng** trong LCOV lớn hơn 90% trước khi build.
+Tỷ lệ được so bằng số dòng thực thi trên số dòng ghi nhận, chưa làm tròn.
+Đây là chỉ số riêng với độ phủ nhánh của backend. Tải báo cáo và log build
+trong `flutter-checks-<run_id>-<attempt>`. APK debug chỉ được lưu trong
+`flutter-debug-apk-<run_id>-<attempt>` sau khi xác minh PhoWhisper.
+Cả hai artifact được giữ 7 ngày.
 
 Kiểm thử sinh trắc học, thông báo và chia sẻ/lưu file còn cần kiểm tra trên thiết
 bị thật. Hướng dẫn các bộ kiểm thử khác nằm tại

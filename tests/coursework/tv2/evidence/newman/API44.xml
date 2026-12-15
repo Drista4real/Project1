@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="API44 | TV2 | POST /api/v1/ingestion/text" tests="8" time="0.089">
+  <testsuite name="TC12-API" id="071cfb94-7be1-42b4-9dc6-7841e26386ca" timestamp="2026-12-14T09:27:42.894Z" tests="5" failures="0" errors="0" time="0.055">
+    <testcase name="TC12-API HTTP 200" time="0.055" classname="Tc12Api"/>
+    <testcase name="TC12-API · j.drafts.length===1" time="0.055" classname="Tc12Api"/>
+    <testcase name="TC12-API · j.drafts[0].amount===65000" time="0.055" classname="Tc12Api"/>
+    <testcase name="TC12-API · j.drafts[0].transaction_type==='expense'" time="0.055" classname="Tc12Api"/>
+    <testcase name="TC12-API · !('id' in j.drafts[0])" time="0.055" classname="Tc12Api"/>
+  </testsuite>
+  <testsuite name="API44-02" id="961f0ac4-9644-44d1-8a71-c57e36940c85" timestamp="2026-12-14T09:27:42.894Z" tests="4" failures="0" errors="0" time="0.005">
+    <testcase name="API44-02 HTTP 200" time="0.005" classname="Api4402"/>
+    <testcase name="API44-02 · j.drafts.length===1" time="0.005" classname="Api4402"/>
+    <testcase name="API44-02 · j.drafts[0].amount===null" time="0.005" classname="Api4402"/>
+    <testcase name="API44-02 · j.drafts[0].warnings.length>0" time="0.005" classname="Api4402"/>
+  </testsuite>
+  <testsuite name="API44-03" id="7d024fe0-d289-453a-b291-826c0b462547" timestamp="2026-12-14T09:27:42.894Z" tests="2" failures="0" errors="0" time="0.007">
+    <testcase name="API44-03 HTTP 422" time="0.007" classname="Api4403"/>
+    <testcase name="API44-03 · j.detail.some(e=>e.loc.includes('text'))" time="0.007" classname="Api4403"/>
+  </testsuite>
+  <testsuite name="API44-04" id="30eed6ba-0ea0-410c-b581-f11094194326" timestamp="2026-12-14T09:27:42.894Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="API44-04 HTTP 401" time="0.003" classname="Api4404"/>
+    <testcase name="API44-04 · typeof j.detail==='string'" time="0.003" classname="Api4404"/>
+  </testsuite>
+  <testsuite name="API44-05" id="b4a4ecb4-6536-4fa5-9b15-4cde76b7bea4" timestamp="2026-12-14T09:27:42.894Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="API44-05 HTTP 422" time="0.004" classname="Api4405"/>
+    <testcase name="API44-05 · j.detail.some(e=>e.loc.includes('text'))" time="0.004" classname="Api4405"/>
+  </testsuite>
+  <testsuite name="API44-06" id="a6a2e322-457d-4677-ac2b-3b4b0cd40227" timestamp="2026-12-14T09:27:42.894Z" tests="3" failures="0" errors="0" time="0.004">
+    <testcase name="API44-06 HTTP 200" time="0.004" classname="Api4406"/>
+    <testcase name="API44-06 · j.drafts.length===1" time="0.004" classname="Api4406"/>
+    <testcase name="API44-06 · j.drafts[0].amount===null" time="0.004" classname="Api4406"/>
+  </testsuite>
+  <testsuite name="API44-07" id="9a175d9f-f1af-4b9b-83f1-3ad05974cc76" timestamp="2026-12-14T09:27:42.894Z" tests="2" failures="0" errors="0" time="0.005">
+    <testcase name="API44-07 HTTP 200" time="0.005" classname="Api4407"/>
+    <testcase name="API44-07 · j.drafts.map(d=>d.amount).join(',')==='65000,35000'" time="0.005" classname="Api4407"/>
+  </testsuite>
+  <testsuite name="API44-08" id="07812ba3-22b9-4478-8422-bcd749d7865e" timestamp="2026-12-14T09:27:42.894Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="API44-08 HTTP 422" time="0.006" classname="Api4408"/>
+    <testcase name="API44-08 · j.detail==='Nội dung giao dịch không hợp lệ.'" time="0.006" classname="Api4408"/>
+  </testsuite>
+</testsuites>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="API54 | TV2 | GET /api/v1/budget-plans/{plan_id}/events" tests="5" time="0.043">
+  <testsuite name="API54-01" id="b1d481e5-8eb2-4452-945b-6f6da6ec7f1f" timestamp="2026-12-14T09:28:03.354Z" tests="4" failures="0" errors="0" time="0.020">
+    <testcase name="API54-01 HTTP 200" time="0.020" classname="Api5401"/>
+    <testcase name="API54-01 · j.items.length===1" time="0.020" classname="Api5401"/>
+    <testcase name="API54-01 · j.items[0].event_type==='CREATED'" time="0.020" classname="Api5401"/>
+    <testcase name="API54-01 · j.items[0].plan_id===1" time="0.020" classname="Api5401"/>
+  </testsuite>
+  <testsuite name="API54-02" id="c894254f-f344-4161-8f6d-6116c22ded64" timestamp="2026-12-14T09:28:03.354Z" tests="2" failures="0" errors="0" time="0.009">
+    <testcase name="API54-02 HTTP 404" time="0.009" classname="Api5402"/>
+    <testcase name="API54-02 · typeof j.detail==='string'" time="0.009" classname="Api5402"/>
+  </testsuite>
+  <testsuite name="API54-03" id="307533b7-58eb-4547-80ac-ec9843faee88" timestamp="2026-12-14T09:28:03.354Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="API54-03 HTTP 422" time="0.004" classname="Api5403"/>
+    <testcase name="API54-03 · j.detail.some(e=>e.loc.includes('plan_id'))" time="0.004" classname="Api5403"/>
+  </testsuite>
+  <testsuite name="API54-04" id="b1915aff-7fdc-41ce-840d-792c0f57859b" timestamp="2026-12-14T09:28:03.354Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="API54-04 HTTP 404" time="0.004" classname="Api5404"/>
+    <testcase name="API54-04 · typeof j.detail==='string'" time="0.004" classname="Api5404"/>
+  </testsuite>
+  <testsuite name="API54-05" id="41c40284-a2f8-45a0-bbae-d245ace003a4" timestamp="2026-12-14T09:28:03.354Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="API54-05 HTTP 401" time="0.006" classname="Api5405"/>
+    <testcase name="API54-05 · typeof j.detail==='string'" time="0.006" classname="Api5405"/>
+  </testsuite>
+</testsuites>

@@ -1,0 +1,382 @@
+{
+  "info": {
+    "name": "API46 | TV2 | POST /api/v1/ingestion/receipt",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run with run_tv2.py on a fresh in-memory stack. Local test tokens only."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "API46-01",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/receipt",
+        "body": {
+          "mode": "file",
+          "file": {
+            "src": "fixtures/receipt-qwen.png"
+          }
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "image/png"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API46-01 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API46-01 · j.drafts.length===1\",()=>pm.expect(Boolean(j.drafts.length===1)).to.eql(true));",
+              "pm.test(\"API46-01 · j.drafts[0].source==='QWEN'\",()=>pm.expect(Boolean(j.drafts[0].source==='QWEN')).to.eql(true));",
+              "pm.test(\"API46-01 · j.drafts[0].amount===50000\",()=>pm.expect(Boolean(j.drafts[0].amount===50000)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Đếm lượt gọi nhà cung cấp 0/1/0",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/__tv2/provider-calls",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 0/1/0 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 0/1/0 · j.audio===0&&j.receipt_primary===1&&j.receipt_backup===0\",()=>pm.expect(Boolean(j.audio===0&&j.receipt_primary===1&&j.receipt_backup===0)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API46-02",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/receipt",
+        "body": {
+          "mode": "file",
+          "file": {
+            "src": "fixtures/receipt-fallback.png"
+          }
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "image/png"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API46-02 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API46-02 · j.drafts.length===1\",()=>pm.expect(Boolean(j.drafts.length===1)).to.eql(true));",
+              "pm.test(\"API46-02 · j.drafts[0].source==='GEMINI_IMAGE'\",()=>pm.expect(Boolean(j.drafts[0].source==='GEMINI_IMAGE')).to.eql(true));",
+              "pm.test(\"API46-02 · j.drafts[0].occurred_on==='2026-12-14'\",()=>pm.expect(Boolean(j.drafts[0].occurred_on==='2026-12-14')).to.eql(true));",
+              "pm.test(\"API46-02 · j.drafts[0].amount===50000\",()=>pm.expect(Boolean(j.drafts[0].amount===50000)).to.eql(true));",
+              "pm.test(\"API46-02 · j.drafts[0].warnings.length>0\",()=>pm.expect(Boolean(j.drafts[0].warnings.length>0)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Đếm lượt gọi nhà cung cấp 0/2/1",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/__tv2/provider-calls",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 0/2/1 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 0/2/1 · j.audio===0&&j.receipt_primary===2&&j.receipt_backup===1\",()=>pm.expect(Boolean(j.audio===0&&j.receipt_primary===2&&j.receipt_backup===1)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "TC20",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/receipt",
+        "body": {
+          "mode": "file",
+          "file": {
+            "src": "fixtures/receipt-unreadable.png"
+          }
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "image/png"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"TC20 HTTP 503\",()=>pm.response.to.have.status(503));",
+              "const j=pm.response.json();",
+              "pm.test(\"TC20 · !('drafts' in j)\",()=>pm.expect(Boolean(!('drafts' in j))).to.eql(true));",
+              "pm.test(\"TC20 · !pm.response.text().includes('private')\",()=>pm.expect(Boolean(!pm.response.text().includes('private'))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Đếm lượt gọi nhà cung cấp 0/3/2",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/__tv2/provider-calls",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 0/3/2 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 0/3/2 · j.audio===0&&j.receipt_primary===3&&j.receipt_backup===2\",()=>pm.expect(Boolean(j.audio===0&&j.receipt_primary===3&&j.receipt_backup===2)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API46-03",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/receipt",
+        "body": {
+          "mode": "raw",
+          "raw": "abc"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "text/plain"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API46-03 HTTP 415\",()=>pm.response.to.have.status(415));",
+              "const j=pm.response.json();",
+              "pm.test(\"API46-03 · j.detail.includes('JPEG')\",()=>pm.expect(Boolean(j.detail.includes('JPEG'))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API46-04",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/receipt",
+        "body": {
+          "mode": "raw",
+          "raw": ""
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "image/png"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API46-04 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API46-04 · j.detail.includes('trống')\",()=>pm.expect(Boolean(j.detail.includes('trống'))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API46-05",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/receipt",
+        "body": {
+          "mode": "file",
+          "file": {
+            "src": "fixtures/receipt-qwen.png"
+          }
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "image/jpeg"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API46-05 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API46-05 · j.detail.includes('không khớp')\",()=>pm.expect(Boolean(j.detail.includes('không khớp'))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API46-06",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/receipt",
+        "body": {
+          "mode": "raw",
+          "raw": "not an image"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "image/png"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API46-06 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API46-06 · j.detail.includes('không hợp lệ')\",()=>pm.expect(Boolean(j.detail.includes('không hợp lệ'))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API46-07",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/receipt",
+        "body": {
+          "mode": "file",
+          "file": {
+            "src": "fixtures/receipt-qwen.png"
+          }
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "image/png"
+          }
+        ],
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API46-07 HTTP 401\",()=>pm.response.to.have.status(401));",
+              "const j=pm.response.json();",
+              "pm.test(\"API46-07 · typeof j.detail==='string'\",()=>pm.expect(Boolean(typeof j.detail==='string')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Đếm lượt gọi nhà cung cấp 0/3/2",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/__tv2/provider-calls",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 0/3/2 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 0/3/2 · j.audio===0&&j.receipt_primary===3&&j.receipt_backup===2\",()=>pm.expect(Boolean(j.audio===0&&j.receipt_primary===3&&j.receipt_backup===2)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if(!/^http:\\/\\/127[.]0[.]0[.]1:[0-9]+$/.test(pm.environment.get('baseUrl'))) { pm.execution.skipRequest(); throw Error('Local fixture only'); }"
+        ]
+      }
+    }
+  ]
+}

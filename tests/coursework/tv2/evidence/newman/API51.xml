@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="API51 | TV2 | GET /api/v1/budget-plans/current" tests="3" time="0.030">
+  <testsuite name="API51-01" id="8c2f5425-fd5b-4acf-b187-a00e2f412d23" timestamp="2026-12-14T09:27:58.324Z" tests="3" failures="0" errors="0" time="0.019">
+    <testcase name="API51-01 HTTP 200" time="0.019" classname="Api5101"/>
+    <testcase name="API51-01 · j.plan.id===1" time="0.019" classname="Api5101"/>
+    <testcase name="API51-01 · j.plan.status==='ACTIVE'" time="0.019" classname="Api5101"/>
+  </testsuite>
+  <testsuite name="API51-02" id="4f28b278-3e8d-4c3a-bd8e-24675d9810e6" timestamp="2026-12-14T09:27:58.324Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="API51-02 HTTP 200" time="0.004" classname="Api5102"/>
+    <testcase name="API51-02 · j.plan===null" time="0.004" classname="Api5102"/>
+  </testsuite>
+  <testsuite name="API51-03" id="2add8ba2-c829-4ded-a253-a9b605087f86" timestamp="2026-12-14T09:27:58.324Z" tests="2" failures="0" errors="0" time="0.007">
+    <testcase name="API51-03 HTTP 401" time="0.007" classname="Api5103"/>
+    <testcase name="API51-03 · typeof j.detail==='string'" time="0.007" classname="Api5103"/>
+  </testsuite>
+</testsuites>

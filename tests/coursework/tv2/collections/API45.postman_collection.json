@@ -1,0 +1,415 @@
+{
+  "info": {
+    "name": "API45 | TV2 | POST /api/v1/ingestion/audio",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run with run_tv2.py on a fresh in-memory stack. Local test tokens only."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "TC19",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/audio",
+        "body": {
+          "mode": "raw",
+          "raw": "{{silence}}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "audio/pcm"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('silence','\\u0000'.repeat(32000));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"TC19 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"TC19 · j.detail.includes('nhập')\",()=>pm.expect(Boolean(j.detail.includes('nhập'))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Đếm lượt gọi nhà cung cấp 0/0/0",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/__tv2/provider-calls",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 0/0/0 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 0/0/0 · j.audio===0&&j.receipt_primary===0&&j.receipt_backup===0\",()=>pm.expect(Boolean(j.audio===0&&j.receipt_primary===0&&j.receipt_backup===0)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API45-01",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/audio",
+        "body": {
+          "mode": "raw",
+          "raw": "{{voice}}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "audio/pcm"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('voice','A'.repeat(32000));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API45-01 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API45-01 · j.text==='cà phê 30k'\",()=>pm.expect(Boolean(j.text==='cà phê 30k')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Đếm lượt gọi nhà cung cấp 1/0/0",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/__tv2/provider-calls",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 1/0/0 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 1/0/0 · j.audio===1&&j.receipt_primary===0&&j.receipt_backup===0\",()=>pm.expect(Boolean(j.audio===1&&j.receipt_primary===0&&j.receipt_backup===0)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API45-02",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/audio",
+        "body": {
+          "mode": "raw",
+          "raw": "{{voice}}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "text/plain"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('voice','A'.repeat(32000));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API45-02 HTTP 415\",()=>pm.response.to.have.status(415));",
+              "const j=pm.response.json();",
+              "pm.test(\"API45-02 · j.detail.length>0\",()=>pm.expect(Boolean(j.detail.length>0)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API45-03",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/audio",
+        "body": {
+          "mode": "raw",
+          "raw": "{{voice}}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "audio/pcm"
+          }
+        ],
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('voice','A'.repeat(32000));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API45-03 HTTP 401\",()=>pm.response.to.have.status(401));",
+              "const j=pm.response.json();",
+              "pm.test(\"API45-03 · typeof j.detail==='string'\",()=>pm.expect(Boolean(typeof j.detail==='string')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API45-04",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/audio",
+        "body": {
+          "mode": "raw",
+          "raw": "{{short}}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "audio/pcm"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('short','A'.repeat(7998));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API45-04 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API45-04 · j.detail.includes('nhập')\",()=>pm.expect(Boolean(j.detail.includes('nhập'))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API45-05",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/audio",
+        "body": {
+          "mode": "raw",
+          "raw": "{{edge}}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "audio/pcm"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('edge','A'.repeat(8000));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API45-05 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API45-05 · j.text==='cà phê 30k'\",()=>pm.expect(Boolean(j.text==='cà phê 30k')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API45-06",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/audio",
+        "body": {
+          "mode": "raw",
+          "raw": "{{long}}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "audio/pcm"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('long','A'.repeat(640002));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API45-06 HTTP 413\",()=>pm.response.to.have.status(413));",
+              "const j=pm.response.json();",
+              "pm.test(\"API45-06 · j.detail.includes('20 giây')\",()=>pm.expect(Boolean(j.detail.includes('20 giây'))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API45-07",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/v1/ingestion/audio",
+        "body": {
+          "mode": "raw",
+          "raw": "{{slow}}"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "audio/pcm"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.variables.set('slow','B'.repeat(32000));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API45-07 HTTP 503\",()=>pm.response.to.have.status(503));",
+              "const j=pm.response.json();",
+              "pm.test(\"API45-07 · j.detail.includes('nhập thủ công')\",()=>pm.expect(Boolean(j.detail.includes('nhập thủ công'))).to.eql(true));",
+              "pm.test(\"API45-07 · !pm.response.text().includes('private')\",()=>pm.expect(Boolean(!pm.response.text().includes('private'))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Đếm lượt gọi nhà cung cấp 3/0/0",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/__tv2/provider-calls",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 3/0/0 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"Đếm lượt gọi nhà cung cấp 3/0/0 · j.audio===3&&j.receipt_primary===0&&j.receipt_backup===0\",()=>pm.expect(Boolean(j.audio===3&&j.receipt_primary===0&&j.receipt_backup===0)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if(!/^http:\\/\\/127[.]0[.]0[.]1:[0-9]+$/.test(pm.environment.get('baseUrl'))) { pm.execution.skipRequest(); throw Error('Local fixture only'); }"
+        ]
+      }
+    }
+  ]
+}

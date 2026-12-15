@@ -4,6 +4,7 @@
 !tests/backend-e2e/
 !tests/backend-e2e/docker/
 !tests/backend-e2e/docker/requirements.lock
+!tests/backend-e2e/docker/check_branch_coverage.py
 !backend/pyproject.toml
 !backend/.env.example
 !backend/app/

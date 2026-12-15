@@ -84,10 +84,45 @@ flutter run -d emulator-5554
 Nếu đổi tên miền, truyền `--dart-define=API_BASE_URL=https://<tên-miền-mới>`
 khi chạy hoặc build lại APK. URL gốc không chứa `/api/v1`.
 
+## Quy trình phát hành
+
+Merge vào `develop` không tự cập nhật VPS. Mỗi lần phát hành đi theo sơ đồ
+dưới đây và để lại một dòng trong `releases/deploy.log`.
+
+```mermaid
+flowchart LR
+  PR[PR vào develop] --> Gate{ci-gate đạt?}
+  Gate -- Không --> Fix[Sửa trên nhánh rồi chạy lại CI]
+  Gate -- Có --> Review[Người khác duyệt PR] --> Merge[Merge vào develop]
+  Merge --> Pick[Chủ repo chốt SHA phát hành]
+  Pick --> Deploy[Sao lưu và cập nhật API]
+  Deploy --> Check{/health và /ready/ai đạt?}
+  Check -- Có --> Log[Ghi deploy.log]
+  Check -- Không --> Back[Khôi phục bản cũ] --> Log
+```
+
+| Bước | Người làm | Điều kiện |
+| --- | --- | --- |
+| Duyệt PR | Một thành viên khác người viết | Check `ci-gate` đạt. Ruleset mẫu ở [.github/rulesets/develop-main.json](../../.github/rulesets/develop-main.json) |
+| Chốt SHA | Chủ repo | Commit đã nằm trên `develop`, mọi check của commit đều xanh |
+| Triển khai | Người có quyền SSH | Làm theo mục cập nhật bên dưới, ghi SHA trước và sau |
+| Kiểm tra sau phát hành | Người triển khai, chủ repo xác nhận | `/health` trả 200 với `status=ok`. `/ready/ai` trả 200 với `status=ready`. `docker compose ps` không có dịch vụ lỗi. Log API 5 phút đầu không có lỗi 5xx mới. Đăng nhập app và mở Sổ thu chi |
+| Quay lui | Người triển khai | Một kiểm tra ở trên trượt sau thời gian chờ 150 giây |
+
+Không phát hành khi commit chưa xanh, khi đang trong đợt kiểm thử đã đóng
+băng phiên bản, khi migration Supabase chưa được kiểm tương thích hoặc khi
+chưa có bản sao lưu. Sau khi kiểm tra hoặc quay lui, ghi kết quả:
+
+```bash
+echo "$(date -u +%FT%TZ) after=$after result=<ok|rollback> by=<người làm> approved=<chủ repo>" >> releases/deploy.log
+```
+
 ## Cập nhật riêng API và khôi phục
 
 Trước khi cập nhật, giữ image đang chạy, bộ trọng số cũ và bản sao riêng
-của hai tệp Compose cùng `.env`. Ghi lại tên thư mục sao lưu.
+của hai tệp Compose cùng `.env`. Ghi lại tên thư mục sao lưu. Đặt `after`
+bằng SHA đầy đủ đã được duyệt ở [quy trình phát hành](#quy-trình-phát-hành),
+không lấy đầu nhánh lúc chạy lệnh.
 
 ```bash
 cd ~/kakeibo
@@ -95,8 +130,16 @@ backup="releases/backup-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -m 700 "$backup"
 cp -p compose.yaml compose.override.yaml .env "$backup/"
 echo "$backup"
-git -C repo pull --ff-only origin develop
+before=$(git -C repo rev-parse HEAD)
+read -r -p "SHA đã duyệt: " after
+git -C repo fetch origin develop
+git -C repo merge-base --is-ancestor "$after" origin/develop
+git -C repo merge --ff-only "$after"
+echo "before=$before after=$after backup=$backup" | tee -a releases/deploy.log
 ```
+
+Dừng nếu `merge-base` hoặc `merge --ff-only` báo lỗi: SHA chưa nằm trên
+`develop` hoặc máy đang có thay đổi riêng.
 
 So sánh bản mẫu mới với cấu hình hiện tại, áp dụng các thay đổi cần thiết
 và đặt `API_TAG` mới trong `.env`. Giữ `WEIGHTS_RELEASE` nếu chỉ đổi mã API.

@@ -12,10 +12,12 @@ class CashflowForecastChartCard extends StatelessWidget {
     this.records = const [],
     this.currentBalance = 0,
     this.days = 14,
+    this.today,
   });
   final List<FinanceRecord> records;
   final double currentBalance;
   final int days;
+  final DateTime? today;
 
   @override
   Widget build(BuildContext context) => KakeiboCard(
@@ -46,7 +48,7 @@ class CashflowForecastChartCard extends StatelessWidget {
                 records,
                 currentBalance,
                 days,
-                DateTime.now(),
+                today ?? DateTime.now(),
                 Theme.of(context).colorScheme,
               ),
             ),

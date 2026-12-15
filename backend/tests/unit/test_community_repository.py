@@ -1,5 +1,7 @@
 """Repository contract checks for community visibility and ownership."""
 
+from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -7,6 +9,7 @@ import pytest
 from postgrest.exceptions import APIError
 
 from app.domain.transactions import TransactionError
+from app.infrastructure.repositories import community as community_module
 from app.infrastructure.repositories.community import SupabaseCommunityRepository
 
 
@@ -18,7 +21,15 @@ def repository_with_results(*responses):
     client = MagicMock()
     query = client.table.return_value
     for method in (
-        "select", "order", "range", "in_", "eq", "limit", "delete", "insert"
+        "select",
+        "order",
+        "range",
+        "in_",
+        "eq",
+        "limit",
+        "delete",
+        "insert",
+        "update",
     ):
         getattr(query, method).return_value = query
     query.execute.side_effect = responses
@@ -113,3 +124,110 @@ def test_simultaneous_like_conflict_is_treated_as_already_liked():
 
     assert outcome.liked_by_me is True
     assert outcome.likes_count == 1
+
+
+def _plan():
+    return SimpleNamespace(
+        id=7,
+        title="Plan",
+        total_income=Decimal("1000"),
+        fixed_expenses=Decimal("100"),
+        savings_target=Decimal("200"),
+        spendable_budget=Decimal("700"),
+        daily_allowance=Decimal("23.33"),
+        duration_days=30,
+        start_date=date(2026, 11, 1),
+        groups=(),
+    )
+
+
+def _stub_plan_repository(monkeypatch):
+    class PlanRepository:
+        def __init__(self, client, user_id):
+            self.client = client
+            self.user_id = user_id
+
+        def get(self, plan_id):
+            assert plan_id == 7
+            return _plan()
+
+    monkeypatch.setattr(
+        community_module, "SupabaseBudgetPlanRepository", PlanRepository
+    )
+
+
+def test_publishing_updates_the_existing_post_and_uses_updated_row(monkeypatch):
+    _stub_plan_repository(monkeypatch)
+    repo, _, query = repository_with_results(
+        result([{"full_name": " Alice ", "avatar_url": " avatar "}]),
+        result([{"id": 11}]),
+        result([{"id": 11, "title": "updated"}]),
+    )
+    repo._load_single_post = lambda row: row
+
+    post = repo.publish_plan(7, "caption")
+
+    assert post["title"] == "updated"
+    query.update.assert_called_once()
+    payload = query.update.call_args.args[0]
+    assert payload["user_id"] == "alice"
+    assert payload["author_name"] == "Alice"
+    assert payload["author_avatar_url"] == "avatar"
+    assert payload["caption"] == "caption"
+    assert payload["groups_snapshot"] == []
+
+
+def test_duplicate_publish_reloads_the_concurrently_created_post(monkeypatch):
+    _stub_plan_repository(monkeypatch)
+    repo, _, _ = repository_with_results(
+        result([]),
+        result([]),
+        APIError({"message": "duplicate", "code": "23505"}),
+        result([{"id": 11, "title": "concurrent"}]),
+    )
+    repo._load_single_post = lambda row: row
+
+    post = repo.publish_plan(7, None)
+
+    assert post["title"] == "concurrent"
+
+
+def test_publish_rejects_an_empty_insert_response(monkeypatch):
+    _stub_plan_repository(monkeypatch)
+    repo, _, _ = repository_with_results(
+        result([]),
+        result([]),
+        result([]),
+    )
+
+    with pytest.raises(TransactionError) as caught:
+        repo.publish_plan(7, None)
+
+    assert caught.value.status == 409
+
+
+def test_comment_insert_without_a_row_is_reported_as_conflict():
+    repo, _, _ = repository_with_results(
+        result([{"id": 7}]),
+        result([]),
+        result([]),
+    )
+
+    with pytest.raises(TransactionError) as caught:
+        repo.add_comment(7, "hello")
+
+    assert caught.value.status == 409
+
+
+def test_non_duplicate_like_insert_errors_are_not_swallowed():
+    error = APIError({"message": "invalid like", "code": "23514"})
+    repo, _, _ = repository_with_results(
+        result([{"id": 7}]),
+        result([]),
+        error,
+    )
+
+    with pytest.raises(APIError) as caught:
+        repo.toggle_like(7)
+
+    assert caught.value is error

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="API53 | TV2 | GET /api/v1/budget-plans/{plan_id}/allocations" tests="5" time="0.046">
+  <testsuite name="API53-01" id="47931b4d-f252-4474-a7ce-69da74021281" timestamp="2026-12-14T09:28:01.513Z" tests="3" failures="0" errors="0" time="0.018">
+    <testcase name="API53-01 HTTP 200" time="0.018" classname="Api5301"/>
+    <testcase name="API53-01 · j.items.length===21" time="0.018" classname="Api5301"/>
+    <testcase name="API53-01 · j.items.filter(a=>a.day_index===1).reduce((s,a)=>s+Number(a.amount),0)===800000" time="0.018" classname="Api5301"/>
+  </testsuite>
+  <testsuite name="API53-02" id="01dc58ed-1896-4b30-a0d0-e0054186bfdc" timestamp="2026-12-14T09:28:01.513Z" tests="2" failures="0" errors="0" time="0.009">
+    <testcase name="API53-02 HTTP 404" time="0.009" classname="Api5302"/>
+    <testcase name="API53-02 · typeof j.detail==='string'" time="0.009" classname="Api5302"/>
+  </testsuite>
+  <testsuite name="API53-03" id="e8839486-ef1f-43bc-a1a0-9afa49b59b14" timestamp="2026-12-14T09:28:01.513Z" tests="2" failures="0" errors="0" time="0.007">
+    <testcase name="API53-03 HTTP 422" time="0.007" classname="Api5303"/>
+    <testcase name="API53-03 · j.detail.some(e=>e.loc.includes('plan_id'))" time="0.007" classname="Api5303"/>
+  </testsuite>
+  <testsuite name="API53-04" id="87f274ee-4231-44f2-a811-733e0b2032bd" timestamp="2026-12-14T09:28:01.513Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="API53-04 HTTP 404" time="0.006" classname="Api5304"/>
+    <testcase name="API53-04 · typeof j.detail==='string'" time="0.006" classname="Api5304"/>
+  </testsuite>
+  <testsuite name="API53-05" id="041681fa-ac78-443d-a47e-7445b9aad03c" timestamp="2026-12-14T09:28:01.513Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="API53-05 HTTP 401" time="0.006" classname="Api5305"/>
+    <testcase name="API53-05 · typeof j.detail==='string'" time="0.006" classname="Api5305"/>
+  </testsuite>
+</testsuites>

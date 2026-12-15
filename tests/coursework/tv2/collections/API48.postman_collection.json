@@ -1,0 +1,249 @@
+{
+  "info": {
+    "name": "API48 | TV2 | GET /api/v1/budget-plans",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run with run_tv2.py on a fresh in-memory stack. Local test tokens only."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "API48-01",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API48-01 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API48-01 · j.total===3\",()=>pm.expect(Boolean(j.total===3)).to.eql(true));",
+              "pm.test(\"API48-01 · j.items.map(p=>p.id).join(',')==='3,2,1'\",()=>pm.expect(Boolean(j.items.map(p=>p.id).join(',')==='3,2,1')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API48-02",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans?active=true"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API48-02 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API48-02 · j.total===2\",()=>pm.expect(Boolean(j.total===2)).to.eql(true));",
+              "pm.test(\"API48-02 · j.items.every(p=>['ACTIVE','REBALANCED'].includes(p.status))\",()=>pm.expect(Boolean(j.items.every(p=>['ACTIVE','REBALANCED'].includes(p.status)))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API48-03",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans?limit=1&offset=1"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API48-03 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API48-03 · j.total===3\",()=>pm.expect(Boolean(j.total===3)).to.eql(true));",
+              "pm.test(\"API48-03 · j.items.length===1\",()=>pm.expect(Boolean(j.items.length===1)).to.eql(true));",
+              "pm.test(\"API48-03 · j.items[0].id===2\",()=>pm.expect(Boolean(j.items[0].id===2)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API48-04",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans?limit=0"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API48-04 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API48-04 · j.detail.some(e=>e.loc.includes('limit'))\",()=>pm.expect(Boolean(j.detail.some(e=>e.loc.includes('limit')))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API48-05",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans?limit=1"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API48-05 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API48-05 · j.items.length===1\",()=>pm.expect(Boolean(j.items.length===1)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API48-06",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans?limit=100"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API48-06 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API48-06 · j.items.length===3\",()=>pm.expect(Boolean(j.items.length===3)).to.eql(true));",
+              "pm.test(\"API48-06 · j.limit===100\",()=>pm.expect(Boolean(j.limit===100)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API48-07",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans?limit=101"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API48-07 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API48-07 · j.detail.some(e=>e.loc.includes('limit'))\",()=>pm.expect(Boolean(j.detail.some(e=>e.loc.includes('limit')))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API48-08",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans?offset=-1"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API48-08 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API48-08 · j.detail.some(e=>e.loc.includes('offset'))\",()=>pm.expect(Boolean(j.detail.some(e=>e.loc.includes('offset')))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API48-09",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{otherToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API48-09 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API48-09 · j.total===1\",()=>pm.expect(Boolean(j.total===1)).to.eql(true));",
+              "pm.test(\"API48-09 · j.items[0].id===11\",()=>pm.expect(Boolean(j.items[0].id===11)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API48-10",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API48-10 HTTP 401\",()=>pm.response.to.have.status(401));",
+              "const j=pm.response.json();",
+              "pm.test(\"API48-10 · typeof j.detail==='string'\",()=>pm.expect(Boolean(typeof j.detail==='string')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if(!/^http:\\/\\/127[.]0[.]0[.]1:[0-9]+$/.test(pm.environment.get('baseUrl'))) { pm.execution.skipRequest(); throw Error('Local fixture only'); }"
+        ]
+      }
+    }
+  ]
+}

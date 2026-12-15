@@ -43,6 +43,7 @@ __pycache__/
 .coverage
 .coverage.*
 htmlcov/
+tests/coursework/tv2/evidence/coverage-html/
 coverage.xml
 lcov.info
 # Local inference benchmark reports and Python profiler dumps
