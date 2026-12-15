@@ -1,0 +1,65 @@
+name: Performance baseline
+
+# Manual k6 baseline on a disposable Compose stack, never the VPS or shared
+# Supabase. Pull requests run it only when the scenario or this file changes.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'tests/performance/**'
+      - '.github/workflows/performance.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: performance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  k6-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: tests/backend-e2e
+    env:
+      COMPOSE_PROJECT_NAME: perf-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_FILE: compose.yaml:../performance/compose.yaml
+      COMPOSE_ENV_FILES: .env.ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable test credentials
+        run: python3 docker/generate_env.py
+      - name: Start isolated backend and database
+        run: |
+          docker compose config --quiet
+          docker compose build --pull api
+          docker compose up --detach --wait --wait-timeout 240 api
+      - name: Run k6 baseline
+        run: |
+          # k6 runs as a non-root user and writes summary.json here.
+          mkdir -p ../performance/results
+          chmod 777 ../performance/results
+          docker compose run --rm --no-deps performance
+      - name: Record run conditions
+        if: always()
+        run: |
+          {
+            echo "commit=${GITHUB_SHA}"
+            echo "runner=${RUNNER_OS} $(nproc) vCPU, $(free -m | awk '/Mem:/ {print $2}') MiB RAM"
+            echo "scenario=5 constant VUs for 30s: /health and GET /api/v1/transactions?limit=20 on an empty disposable account"
+            echo "criteria=checks 100%, http_req_failed < 1%; p95 recorded only, no agreed SLA"
+            docker compose ps --all
+          } > ../performance/results/run-info.txt 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tests/performance/results/
+          retention-days: 14
+      - name: Remove disposable containers and data
+        if: always()
+        run: |
+          docker compose down --volumes --remove-orphans
+          rm -f .env.ci
