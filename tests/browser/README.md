@@ -11,7 +11,7 @@ chưa xác nhận đăng nhập thành công, CRUD hoặc số dư với backend
 
 ```text
 push / pull_request / workflow_dispatch
-  └─ build-web (Ubuntu 24.04, Flutter 3.41.3)
+  └─ build-web (Ubuntu 24.04, Flutter 3.47.7)
        └─ artifact web build duy nhất
             ├─ browser-smoke: chrome  (Windows Server 2022)
             ├─ browser-smoke: edge    (Windows Server 2022)
@@ -67,7 +67,8 @@ trùng nhau. Nếu test trượt, chỉ lưu trạng thái ví và thông tin tr
 3. Gửi form đăng nhập rỗng hiển thị validation email/password.
 4. Nhập email sai và password rỗng bị chặn ở UI.
 5. Chuyển đăng nhập ↔ đăng ký và validation form đăng ký.
-6. Chuyển đăng nhập bằng OTP và khôi phục mật khẩu; email rỗng bị chặn trước khi gửi.
+6. Chọn đăng nhập bằng OTP. Email rỗng bị chặn trước khi gửi mã.
+7. Chọn khôi phục mật khẩu. Email rỗng bị chặn trước khi gửi mã.
 
 Mỗi test tạo browser/profile mới. Selenium dùng explicit wait thay cho sleep
 cố định, thao tác click/gõ qua WebDriver; không truy cập Dart state hoặc gọi
@@ -102,19 +103,30 @@ không phải cơ chế sandbox cho code không tin cậy.
 
 ## Chạy local trên PowerShell
 
-Cần Flutter 3.41.3, Python >=3.12 và browser tương ứng. Không cần Docker.
-Chạy từ root repo:
+Để khớp [workflow Selenium](../../.github/workflows/selenium-web.yml), dùng
+Flutter **3.47.7**, Python **3.12** và trình duyệt cần thử. Nếu script A8
+báo thiếu Flutter, kiểm tra PATH và đối chiếu `flutter --version` với workflow.
+Bộ smoke không cần Docker. TC15 dùng dịch vụ riêng như mô tả ở trên.
+
+Để giữ log cũ, dùng [bản sao thử A8](../../README.md#kiểm-thử-a8-trên-windows).
+Khi chạy trực tiếp từ gốc một bản sao sạch, chỉ tạo môi trường lần đầu.
+Nếu đã có Python Launcher và Python 3.12, có thể dùng
+`py -3.12 -m venv .venv-browser-a8` thay cho lệnh `uv`.
 
 ```powershell
-python -m venv tests/browser/.venv
-& tests/browser/.venv/Scripts/python.exe -m pip install -r tests/browser/requirements.txt
+flutter --version
+uv venv --python 3.12 --seed .venv-browser-a8
+$webPy = (Resolve-Path .\.venv-browser-a8\Scripts\python.exe).Path
+& $webPy --version
+& $webPy -m pip install -r tests/browser/requirements.txt
 Push-Location frontend
 flutter pub get --enforce-lockfile
 Pop-Location
-python tests/browser/build_web.py
-& tests/browser/.venv/Scripts/python.exe tests/browser/run.py --browser chrome
-& tests/browser/.venv/Scripts/python.exe tests/browser/run.py --browser edge
-& tests/browser/.venv/Scripts/python.exe tests/browser/run.py --browser firefox
+& $webPy tests/browser/build_web.py
+if ($LASTEXITCODE) { throw 'Build web chưa đạt' }
+& $webPy tests/browser/run.py --browser chrome
+& $webPy tests/browser/run.py --browser edge
+& $webPy tests/browser/run.py --browser firefox
 ```
 
 Thêm `--headed` để quan sát browser. Runner tự mở static server ở cổng trống,

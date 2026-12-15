@@ -178,12 +178,17 @@ thực hiện trên Supabase; sửa `.env` không tự cập nhật dịch vụ 
 
 ### 3. Backend FastAPI
 
+Khối này dùng `uv` để tạo môi trường mới. Nếu đã cài Python 3.12 kèm
+Python Launcher, có thể thay dòng `uv venv` bằng `py -3.12 -m venv .venv`.
+Nếu chỉ cần chạy kiểm thử, chuyển đến [hướng dẫn A8](#kiểm-thử-a8-trên-windows)
+để bỏ qua cấu hình Supabase riêng.
+
 ```powershell
 cd backend
-python -m venv .venv
+uv venv --python 3.12 --seed .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install -r requirements-dev.txt
+python -m pip install -r requirements-dev.txt -r requirements-classifier.txt
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
@@ -290,7 +295,141 @@ coi tên model trong cấu hình mẫu là bảo đảm dịch vụ đang khả 
 
 ## Kiểm tra và tài liệu liên quan
 
-Các lệnh kiểm tra mã chính, sau khi cài dependencies tương ứng:
+### Kiểm thử A8 trên Windows
+
+Dùng PowerShell từ gốc repository. Để mở ứng dụng Android trên VPS, chỉ cần
+[làm theo hướng dẫn Android](#chạy-ứng-dụng-android-với-vps-và-supabase-cloud).
+Các bước dưới đây dành cho kiểm thử tự động với dữ liệu riêng.
+
+**1. Cài một lần.** Dùng [uv](https://docs.astral.sh/uv/) để chọn Python 3.12
+ngay cả khi `python` trên máy là 3.11. Bỏ qua hai lệnh tạo môi trường nếu
+đã tạo đúng phiên bản. Không cần kích hoạt môi trường hay đổi PATH.
+
+```powershell
+uv venv --python 3.12 --seed .venv-a8
+.\.venv-a8\Scripts\python.exe -m pip install -r backend/requirements-dev.txt -r backend/requirements-classifier.txt
+.\.venv-a8\Scripts\python.exe -m pip check
+uv venv --python 3.12 --seed .venv-browser-a8
+.\.venv-browser-a8\Scripts\python.exe -m pip install -r tests/browser/requirements.txt
+```
+
+Nếu đã có Python 3.12 và Python Launcher, có thể thay mỗi lệnh
+`uv venv --python 3.12 --seed <thư-mục>` bằng `py -3.12 -m venv <thư-mục>`.
+Nếu chỉ chạy pytest, bỏ các lệnh Selenium và hai dòng dùng `$webPy` ở bước 2.
+Bộ pytest đầy đủ cần cả `requirements-dev.txt` và `requirements-classifier.txt`.
+
+**2. Chuẩn bị mỗi lượt.** Trong cùng cửa sổ PowerShell, chạy khối sau từ
+gốc repo. Cả hai dòng phiên bản phải hiện `Python 3.12.x`. Git cần có commit
+A8. Mỗi lượt có thư mục `$demo` mới, không sao chép `backend/.env` hay báo cáo
+của lượt trước. Giữ cửa sổ này để dùng các biến trong tab **Lệnh chạy**.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$py = (Resolve-Path .\.venv-a8\Scripts\python.exe).Path
+$webPy = (Resolve-Path .\.venv-browser-a8\Scripts\python.exe).Path
+& $py --version
+& $webPy --version
+$sha = 'ca1352d25d4b78b5e7406381492289f3ba0851e8'
+$p = 'a8-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+$demo = Join-Path $env:TEMP $p
+New-Item -ItemType Directory -Path $demo | Out-Null
+git archive --format=zip --output="$demo/source.zip" $sha
+if ($LASTEXITCODE) { throw 'Kiểm tra lại SHA A8 trong Git.' }
+& $py -m zipfile -e "$demo/source.zip" $demo
+if ($LASTEXITCODE) { throw 'Không giải nén được A8.' }
+Set-Location -LiteralPath $demo
+```
+
+**3. Chạy Python.** Từ bước này, chỉ chạy tiếp khi lệnh trước thành công.
+Hai lệnh ngắn chọn một phần của bộ pytest đầy đủ.
+
+```powershell
+Set-Location "$demo/backend"
+& $py -m pytest tests/unit/test_current_plan.py -q
+& $py -m pytest tests/api/test_transactions.py::test_pagination_limits tests/api/test_ai_lifecycle.py -q
+```
+
+Để lưu JUnit, JSON, HTML và kiểm tra **độ phủ nhánh lớn hơn 90%** như CI,
+chạy khối sau. Đúng 90% vẫn trượt. Xem báo cáo trong `$demo/backend`.
+
+```powershell
+Set-Location "$demo/backend"
+& $py -m coverage run --branch --source=app -m pytest tests -q --junitxml=backend.xml
+if ($LASTEXITCODE) { throw 'pytest không đạt' }
+& $py -m coverage json -o coverage.json
+& $py -m coverage html
+& $py ../tests/backend-e2e/docker/check_branch_coverage.py coverage.json
+```
+
+**4. Chạy Integration Test và k6.** Bật Docker Desktop ở chế độ Linux.
+Dựng một bộ dịch vụ riêng cho cả hai lệnh. Tên project `$p` và tham số
+`@dc` phải giữ nguyên trong cùng phiên. Các dịch vụ thử chạy trong Docker.
+
+```powershell
+Set-Location "$demo/tests/backend-e2e"
+if (Test-Path .env.ci) { throw 'Đã có .env.ci. Dùng bản thử mới.' }
+$env:E2E_LOCAL = 'true'
+& $py docker/generate_env.py
+if ($LASTEXITCODE) { throw 'Không tạo được cấu hình thử.' }
+$dc = @('compose','--project-name',$p,'--env-file','.env.ci')
+docker @dc build api tests
+if ($LASTEXITCODE) { throw 'Kiểm tra Docker và log build.' }
+docker @dc up --detach --wait --wait-timeout 240 api
+if ($LASTEXITCODE) { throw 'API thử chưa sẵn sàng.' }
+New-Item -ItemType Directory -Force ../performance/results | Out-Null
+```
+
+Để minh họa nhanh, chọn riêng `IngestionIT` bằng Maven Failsafe ở pha `verify`.
+
+```powershell
+Set-Location "$demo/tests/backend-e2e"
+docker @dc run --rm --no-deps tests mvn -B "-Dit.test=IngestionIT" verify
+```
+
+Để chạy tất cả các ca tích hợp và lưu XML, dùng khối sau trong cùng thư mục.
+
+```powershell
+docker @dc run --name "$p-tests" --no-deps tests
+docker cp "${p}-tests:/tests/target/failsafe-reports" "$demo/failsafe-reports"
+```
+
+Chỉ chạy [k6](tests/performance/README.md) khi API thử đã sẵn sàng. Xem
+`$demo/tests/performance/results/summary.json`. Không hướng tải tới VPS.
+
+```powershell
+Set-Location "$demo/tests/backend-e2e"
+docker @dc -f compose.yaml -f ../performance/compose.yaml run --rm --no-deps performance
+```
+
+Sau khi lưu kết quả, dọn duy nhất project vừa tạo trong cùng cửa sổ.
+Không đưa `.env.ci` hoặc thư mục tạm chứa khóa thử vào hồ sơ chia sẻ.
+
+```powershell
+Set-Location "$demo/tests/backend-e2e"
+docker @dc -f compose.yaml -f ../performance/compose.yaml down --volumes
+if ($LASTEXITCODE -eq 0) { Remove-Item -LiteralPath .env.ci }
+```
+
+**5. Chạy Flutter và Selenium.** Dùng Flutter **3.47.7** theo CI và
+Chrome. Chạy `flutter pub get` theo lockfile trước khi build web, kể cả
+khi chỉ chạy Selenium. Lệnh cuối chạy 7 ca smoke. [TC15](tests/coursework/tv4/README.md#tc15-với-chrome)
+dùng tài khoản và ví thử riêng.
+
+```powershell
+Set-Location "$demo/frontend"
+flutter pub get --enforce-lockfile
+flutter test --no-pub --coverage --reporter expanded
+& $py scripts/check_line_coverage.py
+Set-Location $demo
+& $webPy tests/browser/build_web.py
+if ($LASTEXITCODE) { throw 'Build web chưa đạt' }
+& $webPy tests/browser/run.py --browser chrome
+```
+
+### Kiểm tra thường ngày
+
+Với môi trường Python từ 3.12 đã kích hoạt và cài đủ hai nhóm phụ thuộc,
+chạy các lệnh sau trong từng thư mục tương ứng.
 
 ```powershell
 # Từ thư mục backend/
