@@ -1,0 +1,80 @@
+name: TV4 D8 - transaction UI on A8
+on:
+  push:
+    branches: [codex/tv4-d8]
+    paths: ['tests/browser/d8/**', '.github/workflows/tv4-d8.yml']
+permissions:
+  contents: read
+jobs:
+  d8:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: d8-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_FILE: tests/backend-e2e/compose.yaml:tests/browser/tc15/compose.ci.yaml
+      COMPOSE_ENV_FILES: ${{ github.workspace }}/tests/backend-e2e/.env.ci
+      TV4_API: http://127.0.0.1:18150
+      TV4_AUTH: http://127.0.0.1:18151
+      A8: ca1352d25d4b78b5e7406381492289f3ba0851e8
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.A8 }}
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: harness
+          sparse-checkout: tests/browser/d8
+      - name: Verify pinned application and copy only D8 tests
+        run: |
+          test "$(git rev-parse HEAD)" = "$A8"
+          test "$(git -C harness rev-parse HEAD)" = "$GITHUB_SHA"
+          cp -r harness/tests/browser/d8 tests/browser/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate account isolation and evidence checks
+        run: python -m unittest discover -s tests/browser/tc15 -p test_ci.py
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: "3.47.7"
+          channel: stable
+          cache: true
+      - name: Install locked dependencies
+        run: |
+          python -m pip install --require-hashes --only-binary :all: -r tests/browser/tc15/requirements.lock
+          python -m pip check
+          google-chrome --version
+          cd frontend
+          flutter pub get --enforce-lockfile
+      - name: Start disposable Auth, PostgreSQL and FastAPI
+        run: |
+          python tests/backend-e2e/docker/generate_env.py
+          docker compose config --quiet
+          docker compose up --build --detach --wait --wait-timeout 300 api browser-auth
+      - name: Run D8 on isolated Chrome and collect SQL observations
+        run: python tests/browser/d8/run.py
+      - name: Save only sanitized test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: d8-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            tests/browser/artifacts/d8/UI*/*.png
+            tests/browser/artifacts/d8/UI*/*.json
+            tests/browser/artifacts/d8/junit.xml
+            tests/browser/artifacts/d8/browser.json
+            tests/browser/artifacts/d8/results.log
+      - name: Remove this run's disposable stack
+        if: always() && hashFiles('tests/backend-e2e/.env.ci') != ''
+        run: |
+          trap 'rm -f tests/backend-e2e/.env.ci' EXIT
+          docker compose down --volumes --remove-orphans
+          label="label=com.docker.compose.project=$COMPOSE_PROJECT_NAME"
+          containers=$(docker ps -aq --filter "$label")
+          volumes=$(docker volume ls -q --filter "$label")
+          test -z "$containers" && test -z "$volumes" || exit 1
