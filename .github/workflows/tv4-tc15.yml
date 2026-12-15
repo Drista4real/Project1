@@ -1,11 +1,25 @@
 name: TV4 TC15 Chrome
 on:
   push:
-    branches: [codex/tv4-tc15-actions]
+    branches: [develop, main, codex/tv4-tc15-actions, 'codex/tc15-*']
+    paths: &tc15_paths
+      - 'tests/browser/tc15/**'
+      - 'tests/browser/conftest.py'
+      - 'tests/browser/scenarios/test_smoke.py'
+      - 'tests/browser/requirements.txt'
+      - 'tests/backend-e2e/compose.yaml'
+      - 'tests/backend-e2e/docker/generate_env.py'
+      - '.github/workflows/tv4-tc15.yml'
+  pull_request:
+    paths: *tc15_paths
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: tc15-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   tc15:
@@ -25,6 +39,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Validate account isolation and evidence checks
+        run: python -m unittest discover -s tests/browser/tc15 -p test_ci.py
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           flutter-version: "3.47.7"
@@ -42,25 +58,43 @@ jobs:
           docker compose config --quiet
           docker compose up --build --detach --wait --wait-timeout 300 api browser-auth
       - name: Run two Chrome journeys and verify saved evidence
+        id: journeys
+        env:
+          TC15_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python tests/browser/tc15/ci.py
       - name: Show test request outcomes without headers or query strings
         if: failure()
         run: |
           docker compose logs --no-color gateway api | grep -oE '(GET|POST|DELETE|OPTIONS|PATCH) /[a-zA-Z0-9/_.-]+(\?[^ ]+)? HTTP/[0-9.]+" [0-9]{3}' | sed -E 's/\?[^ ]+ / /g' | grep -v '/health' | tail -45 || true
+      - name: Save partial wallet history on failure
+        if: failure() && steps.journeys.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tc15-partial-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            tests/browser/artifacts/tc15/**/run-*/state.log
+            tests/browser/artifacts/tc15/**/browser.json
       - name: Save only test evidence
-        if: always()
+        if: always() && steps.journeys.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: tc15-chrome-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error
           path: |
             tests/browser/artifacts/tc15/**/run-*/*.png
             tests/browser/artifacts/tc15/**/run-*/state.log
             tests/browser/artifacts/tc15/**/browser.json
             tests/browser/artifacts/tc15/**/junit.xml
-            tests/browser/artifacts/tc15/**/tc15.log
             tests/browser/artifacts/tc15/**/summary.json
       - name: Remove this run's disposable stack
         if: always() && hashFiles('tests/backend-e2e/.env.ci') != ''
-        run: docker compose down --volumes
+        run: |
+          trap 'rm -f tests/backend-e2e/.env.ci' EXIT
+          docker compose down --volumes --remove-orphans
+          label="label=com.docker.compose.project=$COMPOSE_PROJECT_NAME"
+          containers=$(docker ps -aq --filter "$label")
+          volumes=$(docker volume ls -q --filter "$label")
+          test -z "$containers" && test -z "$volumes" || exit 1

@@ -55,6 +55,18 @@ class GateTest(unittest.TestCase):
         self.assertEqual(state, "fail")
         self.assertIn("Selenium browser gate: failure", reasons)
 
+    def test_tc15_is_required_in_addition_to_browser_smoke(self):
+        terminal = ("tc15", gate.ACTIONS)
+        required = gate.required_checks({"tests/browser/tc15/test_tc15.py"})
+        others = {gate.SONAR, ("Selenium browser gate", gate.ACTIONS)}
+        self.assertEqual(required, others | {terminal})
+        self.assertEqual(gate.required_checks({".github/workflows/tv4-tc15.yml"}),
+                         {gate.SONAR, terminal})
+        results = [run(check) for check in others]
+        self.assertEqual(gate.verdict(results, required)[0], "wait")
+        self.assertEqual(gate.verdict(results + [run(terminal, "failure")], required)[0], "fail")
+        self.assertEqual(gate.verdict(results + [run(terminal)], required)[0], "pass")
+
     def test_performance_only_if_workflow_is_installed(self):
         expected = {gate.SONAR}
         if (gate.WORKFLOWS / "performance.yml").exists():

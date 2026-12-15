@@ -101,6 +101,65 @@ def tap(driver: WebDriver, text: str) -> None:
     el.click()
 
 
+def report_ui(driver: WebDriver, out: Path) -> None:
+    # Record only known UI messages and field labels from the local test page.
+    if (out / "04-restored.png").exists():
+        return
+    visible = driver.execute_script(READ_TEXT)
+    markers = [
+        "Bỏ qua", "Đăng nhập", "Chào mừng", "Nhập email", "Nhập mật khẩu",
+        "Không thể kết nối", "không đúng", "không hợp lệ", "Thử lại",
+        "Đang xử lý", "Không thể xác thực", "Kiểm tra URL", "Không tìm thấy",
+        "đang giới hạn", "xác nhận tài khoản", "chưa thể tạo", "thử lại",
+        "Đăng ký", "Sổ thu chi", "Chi tiêu", "Nội dung", "Số tiền",
+        "Thêm giao dịch", "Lưu giao dịch", "Ăn trưa", "Xóa giao dịch",
+        "Không thể lưu", "Chưa tải được", "Tháng này chưa có giao dịch",
+    ]
+    print("UI markers:", [m for m in markers if m in visible])
+    print("Local resources:", driver.execute_script("""
+        return performance.getEntriesByType('resource').filter(r => {
+          const u = new URL(r.name);
+          return u.hostname === '127.0.0.1' && /^\\/(api|auth)\\//.test(u.pathname);
+        }).map(r=>[new URL(r.name).pathname, r.responseStatus]);
+    """))
+    print("Ledger tab:", bool(driver.execute_script(FIND_SEMANTIC, "nav-ledger")))
+    for entry in driver.get_log("browser"):
+        msg = entry["message"]
+        codes = re.findall(r"ERR_[A-Z_]+|CORS|[45]\d\d \(", msg)
+        if codes:
+            print("Chrome:", codes)
+
+
+def enter_auth(driver: WebDriver, identifier: str, value: str) -> None:
+    """Focus the real input and wait for the complete value before submitting."""
+    node = element(driver, identifier)
+    field = node if node.tag_name == "input" else node.find_element(By.CSS_SELECTOR, "input")
+    field.click()
+    field.send_keys(value)
+    WebDriverWait(driver, 5).until(lambda _: field.get_property("value") == value)
+
+
+def enter_expense_field(driver: WebDriver, label: str, expected: str) -> None:
+    """Flutter may replace the editing node as the form finishes loading."""
+    def type_and_check(d: WebDriver) -> bool:
+        field = find(d, "input,textarea", label)
+        if not field.is_enabled() or not field.is_displayed():
+            return False
+        if field.get_property("value") != expected:
+            field.click()
+            ActionChains(d).pause(0.3).perform()
+            field.send_keys(Keys.CONTROL, "a", Keys.NULL, expected)
+        # Read the value again after Flutter has rendered its next frame.
+        d.execute_async_script(
+            "const done=arguments[0]; requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));"
+        )
+        return field.get_property("value") == expected
+
+    WebDriverWait(driver, 10, ignored_exceptions=(StaleElementReferenceException,)).until(
+        type_and_check, message=f"Input not committed: {label}"
+    )
+
+
 @pytest.mark.parametrize("attempt", [1, 2])
 def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
     """Add one expense, verify persistence after reload and restore the wallet."""
@@ -113,8 +172,9 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
     marker = read(base + "/tv4-config.json", {})
     assert marker == {"api": api, "auth": auth, "scope": "tc15"}
     # Use an independent normal test login to read the wallet and ledger.
-    email = os.environ["TV4_EMAIL"]
-    password = os.environ["TV4_PASSWORD"]
+    second = attempt == 2 and (os.getenv("GITHUB_ACTIONS") == "true" or "TV4_EMAIL_2" in os.environ)
+    email = os.environ["TV4_EMAIL_2" if second else "TV4_EMAIL"]
+    password = os.environ["TV4_PASSWORD_2" if second else "TV4_PASSWORD"]
     if not email.endswith("@example.test"):
         raise ValueError("Local test account required")
     creds = read(
@@ -133,49 +193,13 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
         """Store a screenshot in the current run directory."""
         assert driver.save_screenshot(str(out / f"{n}.png"))
 
-    def report_ui() -> None:
-        # Record only known UI messages and field labels from the local test page.
-        if (out / "04-restored.png").exists():
-            return
-        visible = driver.execute_script(READ_TEXT)
-        markers = [
-            "Bỏ qua", "Đăng nhập", "Chào mừng", "Nhập email", "Nhập mật khẩu",
-            "Không thể kết nối", "không đúng", "không hợp lệ", "Thử lại",
-            "Đang xử lý", "Không thể xác thực", "Kiểm tra URL", "Không tìm thấy",
-            "đang giới hạn", "xác nhận tài khoản", "chưa thể tạo", "thử lại",
-            "Đăng ký", "Sổ thu chi", "Chi tiêu", "Nội dung", "Số tiền",
-            "Thêm giao dịch", "Lưu giao dịch", "Ăn trưa", "Xóa giao dịch",
-            "Không thể lưu", "Chưa tải được", "Tháng này chưa có giao dịch",
-        ]
-        print("UI markers:", [m for m in markers if m in visible])
-        print("Local resources:", driver.execute_script("""
-            return performance.getEntriesByType('resource').filter(r => {
-              const u = new URL(r.name);
-              return u.hostname === '127.0.0.1' && /^\\/(api|auth)\\//.test(u.pathname);
-            }).map(r=>[new URL(r.name).pathname, r.responseStatus]);
-        """))
-        print("Ledger tab:", bool(driver.execute_script(FIND_SEMANTIC, "nav-ledger")))
-        for entry in driver.get_log("browser"):
-            msg = entry["message"]
-            codes = re.findall(r"ERR_[A-Z_]+|CORS|[45]\d\d \(", msg)
-            if codes:
-                print("Chrome:", codes)
-
-    request.addfinalizer(report_ui)
+    request.addfinalizer(lambda: report_ui(driver, out))
     driver.set_window_size(1440, 2200)
     (out / "state.log").write_text("0 100000\n", encoding="utf8")
     login_form(driver)
 
-    def enter_auth(identifier: str, value: str) -> None:
-        """Focus the real input and wait for the complete value before submitting."""
-        node = element(driver, identifier)
-        field = node if node.tag_name == "input" else node.find_element(By.CSS_SELECTOR, "input")
-        field.click()
-        field.send_keys(value)
-        WebDriverWait(driver, 5).until(lambda _: field.get_property("value") == value)
-
-    enter_auth("auth-email", email)
-    enter_auth("auth-password", password)
+    enter_auth(driver, "auth-email", email)
+    enter_auth(driver, "auth-password", password)
     # The password field's done action calls the same form validation as the button.
     ActionChains(driver).send_keys(Keys.ENTER).perform()
     # The monthly setup prompt is optional and loads asynchronously.
@@ -193,28 +217,8 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
     see(driver, "Thêm giao dịch")
     # Ordinary expenses use the primary account. state() checks its id and name.
     see(driver, "Chi tiêu")
-    def enter_expense_field(label: str, expected: str) -> None:
-        """Flutter may replace the editing node as the form finishes loading."""
-        def type_and_check(d: WebDriver) -> bool:
-            field = find(d, "input,textarea", label)
-            if not field.is_enabled() or not field.is_displayed():
-                return False
-            if field.get_property("value") != expected:
-                field.click()
-                ActionChains(d).pause(0.3).perform()
-                field.send_keys(Keys.CONTROL, "a", Keys.NULL, expected)
-            # Read the value again after Flutter has rendered its next frame.
-            d.execute_async_script(
-                "const done=arguments[0]; requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));"
-            )
-            return field.get_property("value") == expected
-
-        WebDriverWait(driver, 10, ignored_exceptions=(StaleElementReferenceException,)).until(
-            type_and_check, message=f"Input not committed: {label}"
-        )
-
-    enter_expense_field("Số tiền", "60000")
-    enter_expense_field("Nội dung", "Ăn trưa")
+    enter_expense_field(driver, "Số tiền", "60000")
+    enter_expense_field(driver, "Nội dung", "Ăn trưa")
     assert find(driver, "input,textarea", "Số tiền").get_property("value") == "60000"
     tap(driver, "Lưu giao dịch")
 
