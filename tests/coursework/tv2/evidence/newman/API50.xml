@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="API50 | TV2 | GET /api/v1/budget-plans/setup-defaults" tests="6" time="0.048">
+  <testsuite name="API50-01" id="8e3cfd47-21df-4e86-a4a8-0b92ccafef9b" timestamp="2026-12-14T09:27:56.450Z" tests="5" failures="0" errors="0" time="0.023">
+    <testcase name="API50-01 HTTP 200" time="0.023" classname="Api5001"/>
+    <testcase name="API50-01 · Number(j.available_balance)===8000000" time="0.023" classname="Api5001"/>
+    <testcase name="API50-01 · j.has_plans===true" time="0.023" classname="Api5001"/>
+    <testcase name="API50-01 · Array.isArray(j.fixed_expenses)" time="0.023" classname="Api5001"/>
+    <testcase name="API50-01 · Number(j.monthly_savings_target)===0" time="0.023" classname="Api5001"/>
+  </testsuite>
+  <testsuite name="API50-02" id="f0d48f2a-8cce-4ab6-b955-103915e6e8bc" timestamp="2026-12-14T09:27:56.450Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="API50-02 HTTP 200" time="0.004" classname="Api5002"/>
+    <testcase name="API50-02 · Number(j.available_balance)===8000000" time="0.004" classname="Api5002"/>
+  </testsuite>
+  <testsuite name="API50-03" id="94dc67d5-bc9d-4496-abcc-49e707515ad5" timestamp="2026-12-14T09:27:56.450Z" tests="2" failures="0" errors="0" time="0.004">
+    <testcase name="API50-03 HTTP 422" time="0.004" classname="Api5003"/>
+    <testcase name="API50-03 · j.detail==='Ngày hiện tại không hợp lệ.'" time="0.004" classname="Api5003"/>
+  </testsuite>
+  <testsuite name="API50-04" id="7a8309fa-61b9-47d8-b3ab-6766170ac8c4" timestamp="2026-12-14T09:27:56.450Z" tests="2" failures="0" errors="0" time="0.003">
+    <testcase name="API50-04 HTTP 422" time="0.003" classname="Api5004"/>
+    <testcase name="API50-04 · j.detail==='Ngày hiện tại không hợp lệ.'" time="0.003" classname="Api5004"/>
+  </testsuite>
+  <testsuite name="API50-05" id="facdeff0-48fa-4304-a2f4-b7a2994c79df" timestamp="2026-12-14T09:27:56.450Z" tests="2" failures="0" errors="0" time="0.008">
+    <testcase name="API50-05 HTTP 422" time="0.008" classname="Api5005"/>
+    <testcase name="API50-05 · j.detail.some(e=>e.loc.includes('today'))" time="0.008" classname="Api5005"/>
+  </testsuite>
+  <testsuite name="API50-06" id="cfcbf3b1-95c5-4f14-a35b-36699913b324" timestamp="2026-12-14T09:27:56.450Z" tests="2" failures="0" errors="0" time="0.006">
+    <testcase name="API50-06 HTTP 401" time="0.006" classname="Api5006"/>
+    <testcase name="API50-06 · typeof j.detail==='string'" time="0.006" classname="Api5006"/>
+  </testsuite>
+</testsuites>

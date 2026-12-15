@@ -77,6 +77,10 @@ class TestSpendingByDay:
         )
         assert spending == {(date(2026, 11, 14), "lifestyle"): Decimal("10000")}
 
+    def test_timezone_naive_timestamps_are_treated_as_utc(self):
+        spending = spending_by_day_and_group([_expense("10000", "2026-11-13T23:30:00")])
+        assert spending == {(date(2026, 11, 14), "lifestyle"): Decimal("10000")}
+
 
 class TestWithRecordedSpending:
     def test_the_ledger_spending_fills_the_matching_rows(self):
@@ -105,6 +109,13 @@ class TestWithRecordedSpending:
         rows = [r for r in _rows(START) if r.group_key != "transport"]
         result = with_recorded_spending(rows, {(START, "transport"): Decimal("15000")})
         assert sum(r.actual_spent for r in result) == Decimal("15000")
+
+    def test_spending_on_a_day_without_allocations_is_not_assigned_elsewhere(self):
+        result = with_recorded_spending(
+            _rows(START),
+            {(date(2026, 11, 14), "food"): Decimal("15000")},
+        )
+        assert sum(row.actual_spent for row in result) == Decimal("0")
 
 
 class _Repository:

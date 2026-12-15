@@ -1,0 +1,186 @@
+{
+  "info": {
+    "name": "API50 | TV2 | GET /api/v1/budget-plans/setup-defaults",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run with run_tv2.py on a fresh in-memory stack. Local test tokens only."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "API50-01",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans/setup-defaults"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API50-01 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API50-01 · Number(j.available_balance)===8000000\",()=>pm.expect(Boolean(Number(j.available_balance)===8000000)).to.eql(true));",
+              "pm.test(\"API50-01 · j.has_plans===true\",()=>pm.expect(Boolean(j.has_plans===true)).to.eql(true));",
+              "pm.test(\"API50-01 · Array.isArray(j.fixed_expenses)\",()=>pm.expect(Boolean(Array.isArray(j.fixed_expenses))).to.eql(true));",
+              "pm.test(\"API50-01 · Number(j.monthly_savings_target)===0\",()=>pm.expect(Boolean(Number(j.monthly_savings_target)===0)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API50-02",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans/setup-defaults?today={{plus1}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const day=(n)=>{const d=new Date();d.setDate(d.getDate()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};",
+              "pm.variables.set('plus1',day(1));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API50-02 HTTP 200\",()=>pm.response.to.have.status(200));",
+              "const j=pm.response.json();",
+              "pm.test(\"API50-02 · Number(j.available_balance)===8000000\",()=>pm.expect(Boolean(Number(j.available_balance)===8000000)).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API50-03",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans/setup-defaults?today={{plus2}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const day=(n)=>{const d=new Date();d.setDate(d.getDate()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};",
+              "pm.variables.set('plus2',day(2));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API50-03 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API50-03 · j.detail==='Ngày hiện tại không hợp lệ.'\",()=>pm.expect(Boolean(j.detail==='Ngày hiện tại không hợp lệ.')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API50-04",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans/setup-defaults?today={{minus2}}"
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const day=(n)=>{const d=new Date();d.setDate(d.getDate()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};",
+              "pm.variables.set('minus2',day(-2));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API50-04 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API50-04 · j.detail==='Ngày hiện tại không hợp lệ.'\",()=>pm.expect(Boolean(j.detail==='Ngày hiện tại không hợp lệ.')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API50-05",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans/setup-defaults?today=abc"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API50-05 HTTP 422\",()=>pm.response.to.have.status(422));",
+              "const j=pm.response.json();",
+              "pm.test(\"API50-05 · j.detail.some(e=>e.loc.includes('today'))\",()=>pm.expect(Boolean(j.detail.some(e=>e.loc.includes('today')))).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "API50-06",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/v1/budget-plans/setup-defaults",
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"API50-06 HTTP 401\",()=>pm.response.to.have.status(401));",
+              "const j=pm.response.json();",
+              "pm.test(\"API50-06 · typeof j.detail==='string'\",()=>pm.expect(Boolean(typeof j.detail==='string')).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if(!/^http:\\/\\/127[.]0[.]0[.]1:[0-9]+$/.test(pm.environment.get('baseUrl'))) { pm.execution.skipRequest(); throw Error('Local fixture only'); }"
+        ]
+      }
+    }
+  ]
+}

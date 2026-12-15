@@ -319,6 +319,16 @@ class TestPlanCreation:
             }
         ]
 
+    def test_create_without_a_stored_plan_is_a_conflict(self):
+        repository = SupabaseBudgetPlanRepository(
+            _Client(rpc=_RpcQuery(result=_result([]))), USER
+        )
+
+        with pytest.raises(TransactionError) as caught:
+            repository.create(_input())
+
+        assert caught.value.status == 409
+
     def test_the_groups_are_the_stored_rows_not_the_request_s(self):
         # Two requests raced on one key with different answers: the function
         # returns the plan the other request stored, so its rows, not these
@@ -683,6 +693,43 @@ class TestEnvelopeCapacityIsMonthly:
 
         assert not any(entry.funded for entry in capacity.values())
 
+    def test_capacity_combines_global_and_pillar_limits_and_ignores_unmapped_categories(
+        self,
+    ):
+        budgets = [
+            {
+                "user_id": USER,
+                "month_year": "2026-11-01",
+                "category_id": None,
+                "pillar": None,
+                "limit_amount": "1000",
+            },
+            {
+                "user_id": USER,
+                "month_year": "2026-11-01",
+                "category_id": None,
+                "pillar": "needs",
+                "limit_amount": "300",
+            },
+            {
+                "user_id": USER,
+                "month_year": "2026-11-01",
+                "category_id": 7,
+                "pillar": None,
+                "limit_amount": "50",
+            },
+        ]
+        categories = [{"id": 7, "pillar": None}]
+        client = _Client([_FilteredTable(budgets), _FilteredTable(categories)])
+
+        capacity = SupabaseBudgetPlanRepository(client, USER).envelope_capacity(
+            date(2026, 11, 15)
+        )
+
+        assert capacity["needs"].pillar_envelope == Decimal("300")
+        assert capacity["needs"].category_limit_total == 0
+        assert all(entry.total_budget == Decimal("1000") for entry in capacity.values())
+
 
 class TestGroupsOfOneDay:
     """The engine reads one day's allocation, complete or not at all."""
@@ -737,6 +784,25 @@ class TestGroupsOfOneDay:
         groups = repository.groups_on(42, date(2026, 11, 3))
 
         assert "other" not in {group.group_key for group in groups}
+
+
+def test_missing_plan_is_an_explicit_not_found():
+    repository = SupabaseBudgetPlanRepository(
+        _Client([_Query(result=_result([]))]), USER
+    )
+
+    with pytest.raises(TransactionError) as caught:
+        repository.get(99)
+
+    assert caught.value.status == 404
+
+
+def test_empty_page_of_plans_does_not_read_daily_allocations():
+    client = _Client()
+    repository = SupabaseBudgetPlanRepository(client, USER)
+
+    assert repository._shown_groups([]) == {}
+    assert client.requested == []
 
 
 class TestListedPlansShowTheirGroups:
@@ -940,6 +1006,26 @@ class TestProposals:
 
         with pytest.raises(TransactionError) as caught:
             repository.create_proposal(self._draft())
+
+        assert caught.value.status == 409
+
+    def test_a_proposal_rpc_without_a_row_is_a_conflict(self):
+        repository = SupabaseBudgetPlanRepository(
+            _Client(rpc=_RpcQuery(result=_result([]))), USER
+        )
+
+        with pytest.raises(TransactionError) as caught:
+            repository.create_proposal(self._draft())
+
+        assert caught.value.status == 409
+
+    def test_a_confirmation_rpc_without_a_receipt_is_a_conflict(self):
+        repository = SupabaseBudgetPlanRepository(
+            _Client(rpc=_RpcQuery(result=_result([]))), USER
+        )
+
+        with pytest.raises(TransactionError) as caught:
+            repository.confirm_proposal(uuid4(), "CANCEL", 19, uuid4())
 
         assert caught.value.status == 409
 
