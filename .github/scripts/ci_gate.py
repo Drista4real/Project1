@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import time
 import urllib.request
 from pathlib import Path
@@ -99,9 +100,9 @@ def pages(path: str, key: str | None = None):
         page += 1
 
 
-def changed_paths(pr: dict) -> set[str]:
-    files = list(pages(f"pulls/{pr['number']}/files"))
-    if not files or len(files) != pr["changed_files"]:
+def changed_paths(number: int, count: int) -> set[str]:
+    files = list(pages(f"pulls/{number}/files"))
+    if not files or len(files) != count:
         raise ValueError("PR file list is empty, truncated or changed during this run")
     return {f[k] for f in files for k in ("filename", "previous_filename") if k in f}
 
@@ -124,11 +125,14 @@ def wait_for_checks(sha: str, required: set[tuple[str, int]], timeout: int = 240
 
 
 def main() -> None:
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-    pr = event["pull_request"]
-    required = required_checks(changed_paths(pr))
+    number = int(os.environ["PR_NUMBER"])
+    count = int(os.environ["CHANGED_FILES"])
+    sha = os.environ["HEAD_SHA"]
+    if number < 1 or count < 1 or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("Invalid PR metadata")
+    required = required_checks(changed_paths(number, count))
     print("Required:", ", ".join(sorted(name for name, _ in required)), flush=True)
-    wait_for_checks(pr["head"]["sha"], required)
+    wait_for_checks(sha, required)
 
 
 if __name__ == "__main__":

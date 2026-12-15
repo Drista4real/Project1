@@ -48,10 +48,17 @@ class GateTest(unittest.TestCase):
         with patch.object(gate, "pages", return_value=[
             {"filename": "demo.py", "previous_filename": "backend/demo.py"}
         ]):
-            self.assertEqual(gate.changed_paths({"number": 1, "changed_files": 1}),
-                             {"demo.py", "backend/demo.py"})
+            self.assertEqual(gate.changed_paths(1, 1), {"demo.py", "backend/demo.py"})
             with self.assertRaises(ValueError):
-                gate.changed_paths({"number": 1, "changed_files": 2})
+                gate.changed_paths(1, 2)
+
+    def test_invalid_event_data_stops_before_request(self):
+        with patch.object(gate, "pages") as fetch:
+            for number, sha in (("abc", "a" * 40), ("1", "invalid"), ("0", "a" * 40)):
+                with patch.dict(os.environ, PR_NUMBER=number, CHANGED_FILES="1", HEAD_SHA=sha):
+                    with self.assertRaises(ValueError):
+                        gate.main()
+            fetch.assert_not_called()
 
     def test_missing_busy_or_wrong_app_cannot_pass(self):
         for extra in ([], [run(BACKEND, None)], [run(("backend-e2e", 1))]):
