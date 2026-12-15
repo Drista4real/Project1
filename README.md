@@ -300,7 +300,7 @@ python -m ruff check .
 # Từ thư mục frontend/
 flutter analyze
 flutter test --coverage
-python scripts/check_line_coverage.py coverage/lcov.info
+python scripts/check_line_coverage.py
 ```
 
 Flutter CI yêu cầu độ phủ **dòng** trong LCOV lớn hơn 90% trước khi build.

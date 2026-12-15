@@ -1,12 +1,20 @@
 """Require strictly more than 90% of recorded Flutter lines to be hit."""
 
-import sys
 from pathlib import Path
 
 
+REPORT = Path(__file__).resolve().parents[1] / "coverage" / "lcov.info"
+
+
+def parse_line(row: str) -> tuple[int, int]:
+    number, count, *_ = row[3:].split(",")
+    if int(number) <= 0 or int(count) < 0:
+        raise ValueError("Invalid LCOV line")
+    return int(number), int(count)
+
+
 def count_lines(report: str) -> tuple[int, int]:
-    hits = set()
-    lines = set()
+    hits = {}
     source = None
     for row in report.splitlines():
         if row.startswith("SF:"):
@@ -14,18 +22,16 @@ def count_lines(report: str) -> tuple[int, int]:
                 raise ValueError("Invalid or incomplete LCOV record")
             source = row[3:].replace("\\", "/")
         elif row.startswith("DA:"):
-            number, count, *_ = row[3:].split(",")
-            if not source or int(number) <= 0 or int(count) < 0:
-                raise ValueError("Invalid LCOV line")
-            key = (source, int(number))
-            lines.add(key)
-            if int(count):
-                hits.add(key)
+            if not source:
+                raise ValueError("Missing LCOV source")
+            number, count = parse_line(row)
+            key = (source, number)
+            hits[key] = hits.get(key, 0) + count
         elif row == "end_of_record":
             source = None
-    if source or not lines:
+    if source or not hits:
         raise ValueError("Empty or truncated LCOV report")
-    return len(hits), len(lines)
+    return sum(bool(n) for n in hits.values()), len(hits)
 
 
 def check(report: str) -> bool:
@@ -35,5 +41,5 @@ def check(report: str) -> bool:
 
 
 if __name__ == "__main__":
-    if not check(Path(sys.argv[1]).read_text(encoding="utf-8")):
+    if not check(REPORT.read_text(encoding="utf-8")):
         raise SystemExit(1)
