@@ -10,8 +10,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
-import '../models/review_description.dart';
 import 'pcm_audio.dart';
+import 'voice_description.dart';
 import 'voice_input.dart';
 import 'voice_activity.dart';
 import 'voice_input_stub.dart' show UnsupportedVoiceInput;
@@ -295,13 +295,14 @@ Future<void> _recognizerWorker(List<Object> arguments) async {
       final reply = request[0] as SendPort;
       final stream = recognizer.createStream();
       try {
-        stream.acceptWaveform(
-          samples: speechSamples(request[1] as Float32List),
-          sampleRate: 16000,
-        );
+        final samples = speechSamples(request[1] as Float32List);
+        stream.acceptWaveform(samples: samples, sampleRate: 16000);
         recognizer.decode(stream);
         reply.send(
-          restoreVoiceAccents(recognizer.getResult(stream).text.trim()),
+          resolveVoiceDescription(
+            recognizer.getResult(stream).text.trim(),
+            samples,
+          ),
         );
       } catch (_) {
         reply.send(null);

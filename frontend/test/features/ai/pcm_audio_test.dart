@@ -1,9 +1,42 @@
+import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:project_one/features/ai/models/review_description.dart';
 import 'package:project_one/features/ai/services/pcm_audio.dart';
+import 'package:project_one/features/ai/services/voice_description.dart';
 
 void main() {
+  test(
+    'ambiguous speech needs both the opening vowel and a complete amount',
+    () {
+      Float32List vowel(int frequency) => Float32List.fromList([
+        for (var i = 0; i < 3200; i++)
+          0.2 * sin(2 * pi * 350 * i / 16000) +
+              0.2 * sin(2 * pi * frequency * i / 16000),
+      ]);
+
+      final open = vowel(1550);
+      const ambiguous = 'em chưa bốn mươi nghìn.';
+      expect(
+        resolveVoiceDescription(ambiguous, open),
+        'ăn trưa bốn mươi nghìn.',
+      );
+      for (final samples in [vowel(2000), Float32List(0), Float32List(4000)]) {
+        expect(resolveVoiceDescription(ambiguous, samples), ambiguous);
+      }
+      for (final text in [
+        'em chưa trả bốn mươi nghìn.',
+        'em chưa hai ngày',
+        'em chưa 30 nghìn tiền nhà',
+        'gửi em chưa năm mươi nghìn',
+        'em chưa nhận lương',
+        'cơm trưa bốn mươi nghìn',
+      ]) {
+        expect(resolveVoiceDescription(text, open), text);
+      }
+    },
+  );
+
   test('leading microphone silence leaves a 100 ms guard before speech', () {
     final samples = Float32List(64000)
       ..[32000] = -0.007
