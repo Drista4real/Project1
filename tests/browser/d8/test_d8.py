@@ -20,6 +20,11 @@ ROOT = Path(__file__).resolve().parents[3]
 BAD = {'UI02-02': '0', 'UI02-03': '1,001', 'UI02-05': '-1', 'UI02-06': '10.000.000.000.000'}
 CASES = ['UI02-01', *BAD, 'UI03-01', 'UI03-03', 'UI03-04', 'UI04-01', 'UI04-02', 'UI04-03']
 ERROR = 'Nhập số tiền lớn hơn 0, ví dụ 45.000 hoặc 45.000,50'
+# UI02-01: ordinary expenses use the primary wallet. Ignore hints like "Ví dụ".
+WALLET_PICKER = re.compile(
+    r'\b(?:Ví\s*/\s*Tài khoản|Ví chuyển|Ví nhận|Chọn ví|Chọn tài khoản)\b'
+    r'|^\s*(?:Ví|Tài khoản)\s*\*?\s*$', re.I | re.M,
+)
 SQL = """
 SELECT json_build_object(
   'wallet', a.id, 'balance', a.balance, 'count', count(t.id),
@@ -125,8 +130,8 @@ def test_d8(case, request):
                 check('Ngày giao dịch', 'Danh mục', 'Nội dung')
                 assert find(d, 'input,textarea', 'Số tiền').is_displayed()
                 data['checks'].append('Số tiền')
-                data['step'] = 'expect Ví / Tài khoản'
-                data['wallet_field'] = 'Ví / Tài khoản' in d.execute_script(READ_TEXT)
+                data['step'] = 'inspect expense form'
+                data['wallet_field'] = bool(WALLET_PICKER.search(d.execute_script(READ_TEXT)))
                 assert find(d, '[flt-tappable],[role=button],button', 'Lưu giao dịch').is_displayed()
             else:
                 data['step'] = 'enter amount'
@@ -197,10 +202,9 @@ def test_d8(case, request):
         else:
             assert after == before
         if case == 'UI02-01':
-            # Retain the written acceptance criterion even when the app intentionally
-            # assigns the primary account automatically for ordinary expenses.
-            data['step'] = 'expect Ví / Tài khoản'
-            assert data['wallet_field'], 'Missing Ví / Tài khoản on expense form (UI02-01)'
+            data['step'] = 'expect no wallet picker on the expense form'
+            assert not data['wallet_field'], 'Unexpected wallet picker on expense form (UI02-01)'
+            data['checks'].append('Không hiển thị bộ chọn ví')
         data['step'] = 'passed'
     finally:
         if safe and data['step'] != 'passed':

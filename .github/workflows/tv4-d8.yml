@@ -1,7 +1,7 @@
 name: TV4 D8 - transaction UI on A8
 on:
   push:
-    branches: [codex/tv4-d8]
+    branches: [codex/tv4-d8, codex/d8-ui02-01]
     paths: ['tests/browser/d8/**', '.github/workflows/tv4-d8.yml']
 permissions:
   contents: read
