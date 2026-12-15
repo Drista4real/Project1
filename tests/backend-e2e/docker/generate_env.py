@@ -29,6 +29,8 @@ claims = encode(json.dumps({
 }).encode())
 message = f"{header}.{claims}"
 signature = encode(hmac.new(jwt_secret.encode(), message.encode(), hashlib.sha256).digest())
+# Put every new secret in this TEST_* block so Actions masks it. The publisher
+# scans all generated values except the two boolean switches added below.
 values = {
     "TEST_DB_PASSWORD": secrets.token_hex(24),
     "TEST_JWT_SECRET": jwt_secret,

@@ -10,6 +10,8 @@ import 'package:project_one/features/reports/widgets/spending_donut_chart_card.d
 import '../../helpers/memory_management_repository.dart';
 
 class _ForecastStore extends MemoryManagementRepository {
+  final today = DateTime(2026, 12, 31, 23, 59);
+  bool failSave = false;
   final alert = <String, dynamic>{
     'id': 9,
     'title': 'Tiền thuê',
@@ -21,7 +23,7 @@ class _ForecastStore extends MemoryManagementRepository {
 
   @override
   Future<List<FinanceRecord>> references(String resource) async {
-    final now = DateTime.now();
+    final now = today;
     String day(int offset) => DateTime(
       now.year,
       now.month,
@@ -54,11 +56,69 @@ class _ForecastStore extends MemoryManagementRepository {
   }) async {
     expect(resource, 'cashflow_alerts');
     expect(key, '9');
+    if (failSave) throw StateError('offline');
     alert.addAll(values);
   }
 }
 
 void main() {
+  testWidgets(
+    'forecast route shares the reference day and retries a failed alert write',
+    (tester) async {
+      final store = _ForecastStore()..failSave = true;
+      await tester.binding.setSurfaceSize(const Size(700, 1700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ForecastPage(
+            insights: FinanceInsights(store),
+            today: store.today,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final chart = tester.widget<CashflowForecastChartCard>(
+        find.byType(CashflowForecastChartCard),
+      );
+      expect(chart.today, store.today);
+      expect(chart.records.map((r) => r['forecast_date']), [
+        '2027-01-10',
+        '2027-01-12',
+      ]);
+      await tester.tap(find.text('Đã xử lý'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('offline'), findsOneWidget);
+      expect(store.alert['is_resolved'], isNull);
+      store.failSave = false;
+      await tester.tap(find.text('Đã xử lý'));
+      await tester.pumpAndSettle();
+      expect(store.alert['is_resolved'], isTrue);
+      expect(find.text('Không có cảnh báo chưa xử lý.'), findsOneWidget);
+    },
+  );
+
+  test(
+    'horizon includes today and its last day and keeps the newest prediction',
+    () {
+      final today = DateTime(2028, 2, 28, 23, 59);
+      final data = ForecastData(
+        {},
+        [
+          {'id': 1, 'forecast_date': '2028-02-27'},
+          {'id': 2, 'forecast_date': '2028-03-01'},
+          {'id': 3, 'forecast_date': '2028-02-29'},
+          {'id': 4, 'forecast_date': '2028-02-28'},
+          {'id': 5, 'forecast_date': '2028-03-02'},
+          {'id': 6, 'forecast_date': '2028-02-29'},
+          {'id': 7, 'forecast_date': null},
+        ],
+        [],
+        [],
+      );
+      expect(data.upcoming(today, 2).map((e) => e['id']), [4, 6, 2]);
+    },
+  );
+
   testWidgets(
     'saved forecasts filter by horizon and read/resolve update one alert',
     (tester) async {
@@ -71,6 +131,7 @@ void main() {
           home: Scaffold(
             body: CashflowForecastScreen(
               insights: FinanceInsights(store),
+              today: store.today,
               onSwitchToHistory: () => history = true,
             ),
           ),

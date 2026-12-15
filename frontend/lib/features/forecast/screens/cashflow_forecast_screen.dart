@@ -24,7 +24,10 @@ class CashflowForecastScreen extends StatefulWidget {
     this.onSwitchToHistory,
     this.insights,
     this.controller,
+    this.today,
   });
+
+  final DateTime? today;
   final VoidCallback? onSwitchToHistory;
   final FinanceInsights? insights;
   final FinanceDataController? controller;
@@ -33,7 +36,11 @@ class CashflowForecastScreen extends StatefulWidget {
 }
 
 class ForecastPage extends StatefulWidget {
-  const ForecastPage({super.key});
+  const ForecastPage({super.key, this.insights, this.today});
+
+  final FinanceInsights? insights;
+  final DateTime? today;
+
   @override
   State<ForecastPage> createState() => _ForecastPageState();
 }
@@ -48,7 +55,11 @@ class _ForecastPageState extends State<ForecastPage> {
         subtitle: 'Dự Báo',
         leading: AppExitButton(fallbackRoute: AppRoutes.reports),
       ),
-      body: CashflowForecastScreen(controller: _controller),
+      body: CashflowForecastScreen(
+        controller: _controller,
+        insights: widget.insights,
+        today: widget.today,
+      ),
       bottomNavigationBar: AppScreenNavigation(
         selectedIndex: 2,
         onSelectedTab: () => context.go(AppRoutes.reports),
@@ -111,7 +122,9 @@ class _CashflowForecastScreenState extends State<CashflowForecastScreen> {
     controller: widget.controller,
     load: _insights.forecasts,
     builder: (context, data, refresh) {
-      final records = data.upcoming(DateTime.now(), _selectedDays);
+      // Use the same calendar day for the query and the chart, even at midnight.
+      final today = widget.today ?? DateTime.now();
+      final records = data.upcoming(today, _selectedDays);
       final alerts = data.alerts
           .where((item) => item['is_resolved'] != true)
           .toList();
@@ -166,6 +179,7 @@ class _CashflowForecastScreenState extends State<CashflowForecastScreen> {
           const SizedBox(height: 16),
           CashflowForecastChartCard(
             records: records,
+            today: today,
             currentBalance: financeAmount(data.profile['current_balance']),
             days: _selectedDays,
           ),

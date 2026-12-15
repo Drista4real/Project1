@@ -90,12 +90,6 @@ jobs:
           docker cp "${COMPOSE_PROJECT_NAME}-checks:/reports" "$raw/backend-reports" || true
           docker cp "${COMPOSE_PROJECT_NAME}-postman:/reports" "$raw/postman-reports" || true
           python3 docker/public_reports.py "$raw" artifacts
-          if [[ "${{ job.status }}" == success ]]; then
-            test -s artifacts/backend-reports/backend.xml
-            test -s artifacts/backend-reports/coverage.json
-            test -s artifacts/postman-reports/postman.xml
-            compgen -G 'artifacts/failsafe-reports/TEST-*.xml' > /dev/null
-          fi
       - name: Remove disposable containers and verify isolation
         id: cleanup
         if: always()
@@ -115,7 +109,7 @@ jobs:
           test ! -e .env.ci && test ! -e .certs.ci && test ! -e "$RUNNER_TEMP/raw-reports" || exit 1
           printf '%s\n' "sha=$REVISION" "project=$COMPOSE_PROJECT_NAME" \
             "python=${{ steps.checks.outcome }}" "java=${{ steps.java.outcome }}" \
-            "postman=${{ steps.postman.outcome }}" "cleanup=${{ steps.cleanup.outcome }}" > artifacts/run.txt
+            "postman=${{ steps.postman.outcome }}" "cleanup=${{ steps.cleanup.outcome }}" >> artifacts/run.txt
       - uses: actions/upload-artifact@v4
         if: always() && steps.reports.outcome == 'success'
         with:
@@ -123,3 +117,14 @@ jobs:
           path: tests/backend-e2e/artifacts/
           if-no-files-found: error
           retention-days: 7
+      - name: Require complete JUnit and coverage evidence after upload
+        run: |
+          test -s artifacts/run.txt
+          if grep -q '^skipped_junit=' artifacts/run.txt; then
+            echo "::error::Incomplete JUnit reports. See skipped_junit in the uploaded run.txt."
+            exit 1
+          fi
+          test -s artifacts/backend-reports/backend.xml
+          test -s artifacts/backend-reports/coverage.json
+          test -s artifacts/postman-reports/postman.xml
+          compgen -G 'artifacts/failsafe-reports/TEST-*.xml' > /dev/null

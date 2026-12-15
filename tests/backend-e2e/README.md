@@ -104,7 +104,10 @@ Workflow: [Backend Java E2E](../../.github/workflows/backend-java-e2e.yml).
    `failsafe-reports/TEST-*.xml`, `backend-reports/backend.xml`, báo cáo coverage
    và trạng thái dịch vụ. `run.txt` ghi SHA, tên project, kết quả từng bộ và
    bước dọn container, volume. Kể cả khi một bộ lỗi, các bước dọn và lưu báo cáo
-   vẫn chạy, job vẫn thất bại. JUnit công khai bỏ nội dung lỗi, thuộc tính môi
+   vẫn chạy, job vẫn thất bại. Nếu XML bị cắt hoặc không đọc được, dòng
+   `skipped_junit=` trong `run.txt` ghi đường dẫn đã lọc. CI tải phần hợp lệ
+   lên trước khi đánh trượt job thiếu bằng chứng. Nếu phát hiện dữ liệu bí mật
+   thì CI chặn cả gói. JUnit công khai bỏ nội dung lỗi, thuộc tính môi
    trường và stdout/stderr. Không tải log thô, lệnh SQL hay dữ liệu phiên lên
    artifact. Khi cần điều tra sâu, tái hiện trên môi trường thử độc lập.
 

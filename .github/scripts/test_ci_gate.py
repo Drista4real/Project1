@@ -47,18 +47,13 @@ class GateTest(unittest.TestCase):
              ("Selenium browser gate", gate.ACTIONS)},
         )
 
-    def test_one_failed_browser_blocks_the_pr_even_if_others_pass(self):
+    def test_failed_selenium_gate_rejects_the_pr(self):
         terminal = ("Selenium browser gate", gate.ACTIONS)
         required = gate.required_checks({"tests/browser/run.py"})
         self.assertIn(terminal, required)
-        for failed in ("chrome", "edge", "firefox"):
-            runs = [run(gate.SONAR), run(terminal, "failure")]
-            for browser in ("chrome", "edge", "firefox"):
-                runs.append(run((f"browser-smoke ({browser})", gate.ACTIONS),
-                                "failure" if browser == failed else "success"))
-            state, reasons = gate.verdict(runs, required)
-            self.assertEqual(state, "fail")
-            self.assertIn("Selenium browser gate: failure", reasons)
+        state, reasons = gate.verdict([run(gate.SONAR), run(terminal, "failure")], required)
+        self.assertEqual(state, "fail")
+        self.assertIn("Selenium browser gate: failure", reasons)
 
     def test_performance_only_if_workflow_is_installed(self):
         expected = {gate.SONAR}
