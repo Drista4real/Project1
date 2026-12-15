@@ -120,10 +120,13 @@ def test_d8(case, request):
         d.get(base + ('/#/add-transaction' if case.startswith('UI02') else '/#/ledger'))
         d.refresh()
         if case.startswith('UI02'):
-            check('Thêm giao dịch', 'Chi tiêu', 'TV4')
+            check('Thêm giao dịch', 'Chi tiêu', 'Lưu giao dịch')
             if case == 'UI02-01':
-                check('Số tiền', 'Ví / Tài khoản', 'Ngày giao dịch', 'Danh mục', 'Lưu giao dịch')
+                check('Ngày giao dịch', 'Danh mục', 'Nội dung')
                 assert find(d, 'input,textarea', 'Số tiền').is_displayed()
+                data['checks'].append('Số tiền')
+                data['step'] = 'expect Ví / Tài khoản'
+                data['wallet_field'] = 'Ví / Tài khoản' in d.execute_script(READ_TEXT)
                 assert find(d, '[flt-tappable],[role=button],button', 'Lưu giao dịch').is_displayed()
             else:
                 data['step'] = 'enter amount'
@@ -168,7 +171,7 @@ def test_d8(case, request):
                 elif case == 'UI04-02':
                     data['step'] = 'edit'
                     tap(d, 'Sửa giao dịch')
-                    check('Lưu giao dịch', 'TV4')
+                    check('Lưu giao dịch', 'Sửa giao dịch')
                     enter_expense_field(d, 'Số tiền', '65000')
                     photo('edit')
                     data['step'] = 'save edit'
@@ -193,10 +196,16 @@ def test_d8(case, request):
             assert after['transactions'] == [dict(before['transactions'][0], amount=65000)]
         else:
             assert after == before
+        if case == 'UI02-01':
+            # Retain the written acceptance criterion even when the app intentionally
+            # assigns the primary account automatically for ordinary expenses.
+            data['step'] = 'expect Ví / Tài khoản'
+            assert data['wallet_field'], 'Missing Ví / Tài khoản on expense form (UI02-01)'
         data['step'] = 'passed'
     finally:
         if safe and data['step'] != 'passed':
-            photo('observed')
+            if not (out/'result.png').exists():
+                photo('observed')
         try:
             if 'before' in data and 'after' not in data:
                 data['after'] = capture()
