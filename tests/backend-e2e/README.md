@@ -101,8 +101,12 @@ Workflow: [Backend Java E2E](../../.github/workflows/backend-java-e2e.yml).
 2. Vào repository trên GitHub → **Actions → Backend Java E2E**.
 3. Mở job `backend-e2e` để xem build, khởi tạo database và kết quả Maven.
 4. Tải artifact `backend-java-e2e-<run_id>-<attempt>` để xem
-   `failsafe-reports/TEST-*.xml`, báo cáo `.txt`, `backend-reports/backend.xml`
-   và `containers.log`.
+   `failsafe-reports/TEST-*.xml`, `backend-reports/backend.xml`, báo cáo coverage
+   và trạng thái dịch vụ. `run.txt` ghi SHA, tên project, kết quả từng bộ và
+   bước dọn container, volume. Kể cả khi một bộ lỗi, các bước dọn và lưu báo cáo
+   vẫn chạy, job vẫn thất bại. JUnit công khai bỏ nội dung lỗi, thuộc tính môi
+   trường và stdout/stderr. Không tải log thô, lệnh SQL hay dữ liệu phiên lên
+   artifact. Khi cần điều tra sâu, tái hiện trên môi trường thử độc lập.
 
 CI chạy Ruff và bộ pytest hiện có của backend trong container riêng trước E2E,
 để kiểm tra hồi quy khi sửa code Python. Bộ Java có thêm `IngestionIT` cho luồng
