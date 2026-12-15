@@ -9,6 +9,18 @@ from unittest.mock import patch
 import ci
 
 
+class BrowserDependenciesTest(unittest.TestCase):
+    def test_locked_versions_match_browser_suite(self):
+        folder = Path(__file__).resolve().parent
+        direct = (folder.parent / "requirements.txt").read_text().splitlines()
+        locked = (folder / "requirements.lock").read_text().splitlines()
+        pins = {line.split()[0] for line in locked if "==" in line and not line.startswith("#")}
+        for line in direct:
+            pin = line.split("#")[0].strip()
+            if pin:
+                self.assertIn(pin, pins, "Regenerate the TC15 lock with uv pip compile")
+
+
 class SetupTest(unittest.TestCase):
     @patch.dict(os.environ, {}, clear=True)
     def test_independent_fixtures(self):

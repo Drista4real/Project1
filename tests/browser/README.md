@@ -44,6 +44,11 @@ Workflow [TV4 TC15 Chrome](../../.github/workflows/tv4-tc15.yml) chạy độc l
 PR phải qua cả job `tc15` theo bộ lọc đường dẫn. Trên `develop` và `main`,
 GitHub cũng chạy lại khi gộp các thay đổi đó.
 
+Khi đổi `tests/browser/requirements.txt`, chạy lại lệnh ở đầu
+[`tc15/requirements.lock`](tc15/requirements.lock) từ thư mục gốc.
+CI đối chiếu phiên bản với bộ smoke và chỉ cài wheel đã khớp SHA-256
+cho Python 3.12 trên Linux.
+
 Mỗi lượt dùng một tài khoản mới, một ví mới và một phiên Chrome mới.
 Auth, PostgreSQL và FastAPI chạy trong project Compose riêng của job.
 Kiểm tra số dư ban đầu 100.000 đ, chi 60.000 đ, tải lại vẫn còn 40.000 đ,
