@@ -65,3 +65,27 @@ String reviewDescription(String text) {
   });
   return restored.replaceAllMapped(_thousands, (match) => '${match[1]}K');
 }
+
+// A local recognizer may return only one accented word in a known phrase.
+// Only complete that accent before an amount. Never replace sound-alikes.
+final _voicePhrases = <String, String>{
+  for (final phrase in _phrases.entries)
+    if (phrase.key.split(' ') case [final first, final second])
+      if (phrase.value.split(' ') case [final left, final right]) ...{
+        '$first $right': phrase.value,
+        '$left $second': phrase.value,
+      },
+};
+
+final _voicePrefix = RegExp(
+  r'^(\p{L}+ \p{L}+) (?=\d|(?:một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|trăm|nghìn|ngàn|triệu)(?:\s|$))',
+  unicode: true,
+);
+
+String restoreVoiceAccents(String transcript) {
+  final match = _voicePrefix.firstMatch(transcript);
+  if (match == null) return transcript;
+  final phrase = _voicePhrases[match[1]];
+  if (phrase == null) return transcript;
+  return phrase + transcript.substring(match[1]!.length);
+}
