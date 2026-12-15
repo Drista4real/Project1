@@ -1,0 +1,101 @@
+"""Regression tests for early success, path selection and late registration."""
+
+import io
+import json
+import os
+import unittest
+from unittest.mock import patch
+
+import ci_gate as gate
+
+BACKEND = ("backend-e2e", gate.ACTIONS)
+
+
+def run(check, result="success"):
+    name, app = check
+    return {
+        "name": name,
+        "app": {"id": app},
+        "status": "completed" if result else "in_progress",
+        "conclusion": result,
+    }
+
+
+class GateTest(unittest.TestCase):
+    def test_empty_or_self_only_never_passes(self):
+        for runs in ([], [run(("ci-gate", gate.ACTIONS), None)]):
+            self.assertEqual(gate.verdict(runs, {gate.SONAR})[0], "wait")
+
+    def test_docs_only_still_requires_sonar(self):
+        self.assertEqual(gate.required_checks({"docs/TESTING.md"}), {gate.SONAR})
+
+    def test_paths_cover_overlapping_workflows_and_matrix_gate(self):
+        expected = {gate.SONAR, BACKEND, ("dataset-tests", gate.ACTIONS)}
+        self.assertEqual(gate.required_checks({"data/taxonomy/x/y"}), expected)
+        self.assertEqual(
+            gate.required_checks({"frontend/supabase/a.sql"}),
+            {gate.SONAR, BACKEND, ("flutter-checks", gate.ACTIONS),
+             ("Selenium browser gate", gate.ACTIONS)},
+        )
+
+    def test_performance_only_if_workflow_is_installed(self):
+        expected = {gate.SONAR}
+        if (gate.WORKFLOWS / "performance.yml").exists():
+            expected.add(("k6-baseline", gate.ACTIONS))
+        self.assertEqual(gate.required_checks({"tests/performance/scenario.js"}), expected)
+
+    def test_renames_and_incomplete_api_responses(self):
+        with patch.object(gate, "pages", return_value=[
+            {"filename": "demo.py", "previous_filename": "backend/demo.py"}
+        ]):
+            self.assertEqual(gate.changed_paths({"number": 1, "changed_files": 1}),
+                             {"demo.py", "backend/demo.py"})
+            with self.assertRaises(ValueError):
+                gate.changed_paths({"number": 1, "changed_files": 2})
+
+    def test_missing_busy_or_wrong_app_cannot_pass(self):
+        for extra in ([], [run(BACKEND, None)], [run(("backend-e2e", 1))]):
+            self.assertEqual(gate.verdict([run(gate.SONAR), *extra], {gate.SONAR, BACKEND})[0],
+                             "wait")
+
+    def test_failure_cancel_timeout_and_skipped_required_jobs(self):
+        for result in ("failure", "cancelled", "timed_out", "action_required", "stale",
+                       "skipped", "neutral"):
+            with self.subTest(result=result):
+                self.assertEqual(gate.verdict([run(BACKEND, result)], {BACKEND})[0], "fail")
+        self.assertEqual(gate.verdict([run(gate.SONAR), run(BACKEND, "failure")],
+                                      {gate.SONAR})[0], "fail")
+
+    def test_late_job_must_succeed_and_stabilise(self):
+        sonar = run(gate.SONAR)
+        done = [sonar, run(BACKEND)]
+        with patch.object(gate.time, "sleep"), patch.object(gate, "pages", side_effect=[
+            [], [sonar], [sonar, run(BACKEND, None)], done, done,
+        ]) as fetch:
+            gate.wait_for_checks("sha", {gate.SONAR, BACKEND})
+            self.assertEqual(fetch.call_count, 5)
+
+    def test_extra_failure_on_confirmation_poll(self):
+        with patch.object(gate.time, "sleep"), patch.object(gate, "pages", side_effect=[
+            [run(gate.SONAR)], [run(gate.SONAR), run(BACKEND, "failure")],
+        ]), self.assertRaises(SystemExit):
+            gate.wait_for_checks("sha", {gate.SONAR})
+
+    def test_no_checks_timeout(self):
+        with patch.object(gate.time, "sleep"), patch.object(gate.time, "monotonic",
+                side_effect=[0, 0, 31]), patch.object(gate, "pages", return_value=[]):
+            with self.assertRaisesRegex(SystemExit, "Timed out"):
+                gate.wait_for_checks("sha", {gate.SONAR}, timeout=30)
+
+    def test_second_page_is_checked(self):
+        pages = [{"check_runs": [run(gate.SONAR)] * 100},
+                 {"check_runs": [run(BACKEND, "cancelled")]}]
+        replies = [io.BytesIO(json.dumps(data).encode()) for data in pages]
+        with patch.dict(os.environ, GITHUB_REPOSITORY="test/project", GH_TOKEN="fake"), \
+                patch.object(gate.urllib.request, "urlopen", side_effect=replies):
+            runs = list(gate.pages("commits/abc/check-runs?filter=latest", "check_runs"))
+            self.assertEqual(gate.verdict(runs, {gate.SONAR})[0], "fail")
+
+
+if __name__ == "__main__":
+    unittest.main()
