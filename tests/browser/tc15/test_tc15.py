@@ -202,14 +202,20 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
     enter_auth(driver, "auth-password", password)
     # The password field's done action calls the same form validation as the button.
     ActionChains(driver).send_keys(Keys.ENTER).perform()
-    # The monthly setup prompt is optional and loads asynchronously.
+    # A new CI account has no plan and a clean Chrome profile. The ledger
+    # tab appears briefly *before* the asynchronous first-login redirect.
+    # Only a returning local fixture may already have dismissed the prompt.
+    fresh_account = os.getenv("GITHUB_ACTIONS") == "true"
     WebDriverWait(driver, 40).until(
-        lambda d: d.execute_script(FIND_SEMANTIC, "nav-ledger")
-        or "Bỏ qua" in d.execute_script(READ_TEXT)
+        lambda d: "Bỏ qua" in d.execute_script(READ_TEXT)
+        or (not fresh_account and d.execute_script(FIND_SEMANTIC, "nav-ledger"))
     )
-    if "Bỏ qua" in driver.execute_script(READ_TEXT):
+    if fresh_account or "Bỏ qua" in driver.execute_script(READ_TEXT):
         tap(driver, "Bỏ qua")
-    element(driver, "nav-ledger")
+    WebDriverWait(driver, 40).until(
+        lambda d: "Bỏ qua" not in d.execute_script(READ_TEXT)
+        and d.execute_script(FIND_SEMANTIC, "nav-ledger")
+    )
     photo("01-home")
     # Use a fresh route load so an asynchronous setup redirect cannot race the form.
     driver.get(base + "/#/add-transaction")
