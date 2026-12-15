@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -9,7 +10,11 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 import pytest
-from scenarios.test_smoke import click, element, fill, login_form, see
+from scenarios.test_smoke import FIND_SEMANTIC, READ_TEXT, element, login_form, see
+from selenium.common.exceptions import StaleElementReferenceException
+from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.remote.webdriver import WebDriver
 from selenium.webdriver.remote.webelement import WebElement
 from selenium.webdriver.support.ui import WebDriverWait
@@ -67,7 +72,18 @@ def find(driver: WebDriver, selector: str, token: str) -> WebElement:
     function scan(root){
     for (const e of root.querySelectorAll(selector)){
       const t=['aria-label','placeholder','aria-description'].map(a=>e.getAttribute(a)||'');
-      if(e.childElementCount===0)t.push(e.innerText||'');
+      // Flutter may render a tappable row as a span with several merged lines.
+      if(e.hasAttribute('flt-tappable') || e.getAttribute('role')==='button'
+          || !e.querySelector('flt-semantics')) {
+        t.push(e.textContent||'');
+        for (const c of e.querySelectorAll('[aria-label]'))t.push(c.getAttribute('aria-label'));
+      }
+      if(label==='Ăn trưa' && e.hasAttribute('flt-tappable')
+          && t.some(x=>x.includes(label)))return e;
+      if (e.matches('input,textarea')) {
+        t.push(e.closest('flt-semantics')?.getAttribute('aria-label')||'');
+        if(t.some(x=>x.includes(label)))return e;
+      }
       if(t.some(x=>x.split('\\n').some(line=>line.trim()===label)))return e;
     }
     for (const e of root.querySelectorAll('*')) if(e.shadowRoot){const m=scan(e.shadowRoot);if(m)return m;}
@@ -79,9 +95,69 @@ def find(driver: WebDriver, selector: str, token: str) -> WebElement:
 
 def tap(driver: WebDriver, text: str) -> None:
     """Activate a visible control through WebDriver."""
-    el = find(driver, "[role=button],flt-semantics,button", text)
+    el = find(driver, "[flt-tappable],[role=button],button", text)
     driver.execute_script("arguments[0].scrollIntoView({block:'center'})", el)
+    WebDriverWait(driver, 10).until(lambda _: el.is_displayed() and el.is_enabled())
     el.click()
+
+
+def report_ui(driver: WebDriver, out: Path) -> None:
+    # Record only known UI messages and field labels from the local test page.
+    if (out / "04-restored.png").exists():
+        return
+    visible = driver.execute_script(READ_TEXT)
+    markers = [
+        "Bỏ qua", "Đăng nhập", "Chào mừng", "Nhập email", "Nhập mật khẩu",
+        "Không thể kết nối", "không đúng", "không hợp lệ", "Thử lại",
+        "Đang xử lý", "Không thể xác thực", "Kiểm tra URL", "Không tìm thấy",
+        "đang giới hạn", "xác nhận tài khoản", "chưa thể tạo", "thử lại",
+        "Đăng ký", "Sổ thu chi", "Chi tiêu", "Nội dung", "Số tiền",
+        "Thêm giao dịch", "Lưu giao dịch", "Ăn trưa", "Xóa giao dịch",
+        "Không thể lưu", "Chưa tải được", "Tháng này chưa có giao dịch",
+    ]
+    print("UI markers:", [m for m in markers if m in visible])
+    print("Local resources:", driver.execute_script("""
+        return performance.getEntriesByType('resource').filter(r => {
+          const u = new URL(r.name);
+          return u.hostname === '127.0.0.1' && /^\\/(api|auth)\\//.test(u.pathname);
+        }).map(r=>[new URL(r.name).pathname, r.responseStatus]);
+    """))
+    print("Ledger tab:", bool(driver.execute_script(FIND_SEMANTIC, "nav-ledger")))
+    for entry in driver.get_log("browser"):
+        msg = entry["message"]
+        codes = re.findall(r"ERR_[A-Z_]+|CORS|[45]\d\d \(", msg)
+        if codes:
+            print("Chrome:", codes)
+
+
+def enter_auth(driver: WebDriver, identifier: str, value: str) -> None:
+    """Focus the real input and wait for the complete value before submitting."""
+    node = element(driver, identifier)
+    field = node if node.tag_name == "input" else node.find_element(By.CSS_SELECTOR, "input")
+    field.click()
+    field.send_keys(value)
+    WebDriverWait(driver, 5).until(lambda _: field.get_property("value") == value)
+
+
+def enter_expense_field(driver: WebDriver, label: str, expected: str) -> None:
+    """Flutter may replace the editing node as the form finishes loading."""
+    def type_and_check(d: WebDriver) -> bool:
+        field = find(d, "input,textarea", label)
+        if not field.is_enabled() or not field.is_displayed():
+            return False
+        if field.get_property("value") != expected:
+            field.click()
+            ActionChains(d).pause(0.3).perform()
+            field.send_keys(Keys.CONTROL, "a", Keys.NULL, expected)
+        # Read the value again after Flutter has rendered its next frame.
+        d.execute_async_script(
+            "const done=arguments[0]; requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));"
+        )
+        return field.get_property("value") == expected
+
+    WebDriverWait(driver, 10, ignored_exceptions=(StaleElementReferenceException,)).until(
+        type_and_check, message=f"Input not committed: {label}"
+    )
 
 
 @pytest.mark.parametrize("attempt", [1, 2])
@@ -96,8 +172,9 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
     marker = read(base + "/tv4-config.json", {})
     assert marker == {"api": api, "auth": auth, "scope": "tc15"}
     # Use an independent normal test login to read the wallet and ledger.
-    email = os.environ["TV4_EMAIL"]
-    password = os.environ["TV4_PASSWORD"]
+    second = attempt == 2 and (os.getenv("GITHUB_ACTIONS") == "true" or "TV4_EMAIL_2" in os.environ)
+    email = os.environ["TV4_EMAIL_2" if second else "TV4_EMAIL"]
+    password = os.environ["TV4_PASSWORD_2" if second else "TV4_PASSWORD"]
     if not email.endswith("@example.test"):
         raise ValueError("Local test account required")
     creds = read(
@@ -116,19 +193,39 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
         """Store a screenshot in the current run directory."""
         assert driver.save_screenshot(str(out / f"{n}.png"))
 
+    request.addfinalizer(lambda: report_ui(driver, out))
+    driver.set_window_size(1440, 2200)
+    (out / "state.log").write_text("0 100000\n", encoding="utf8")
     login_form(driver)
-    fill(driver, "auth-email", email)
-    fill(driver, "auth-password", password)
-    click(driver, "auth-submit")
-    element(driver, "nav-ledger")
-    photo("01-home")
-    driver.get(base + "/#/add-transaction")
-    see(driver, "Thêm giao dịch")
-    see(driver, wallet)
-    find(driver, "input,textarea", "Số tiền *").send_keys("60000")
-    find(driver, "textarea,input", "Nội dung (không bắt buộc)").send_keys(
-        "Ăn trưa"
+
+    enter_auth(driver, "auth-email", email)
+    enter_auth(driver, "auth-password", password)
+    # The password field's done action calls the same form validation as the button.
+    ActionChains(driver).send_keys(Keys.ENTER).perform()
+    # A new CI account has no plan and a clean Chrome profile. The ledger
+    # tab appears briefly *before* the asynchronous first-login redirect.
+    # Only a returning local fixture may already have dismissed the prompt.
+    fresh_account = os.getenv("GITHUB_ACTIONS") == "true"
+    WebDriverWait(driver, 40).until(
+        lambda d: "Bỏ qua" in d.execute_script(READ_TEXT)
+        or (not fresh_account and d.execute_script(FIND_SEMANTIC, "nav-ledger"))
     )
+    if fresh_account or "Bỏ qua" in driver.execute_script(READ_TEXT):
+        tap(driver, "Bỏ qua")
+    WebDriverWait(driver, 40).until(
+        lambda d: "Bỏ qua" not in d.execute_script(READ_TEXT)
+        and d.execute_script(FIND_SEMANTIC, "nav-ledger")
+    )
+    photo("01-home")
+    # Use a fresh route load so an asynchronous setup redirect cannot race the form.
+    driver.get(base + "/#/add-transaction")
+    driver.refresh()
+    see(driver, "Thêm giao dịch")
+    # Ordinary expenses use the primary account. state() checks its id and name.
+    see(driver, "Chi tiêu")
+    enter_expense_field(driver, "Số tiền", "60000")
+    enter_expense_field(driver, "Nội dung", "Ăn trưa")
+    assert find(driver, "input,textarea", "Số tiền").get_property("value") == "60000"
     tap(driver, "Lưu giao dịch")
 
     def verify(count: int, amount: int) -> int | None:
@@ -148,6 +245,7 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
 
     created = verify(1, 40000)
     driver.get(base + "/#/ledger")
+    see(driver, "Sổ thu chi")
     see(driver, "Ăn trưa")
     photo("02-saved")
     driver.refresh()
@@ -157,11 +255,15 @@ def test_tc15(attempt: int, request: pytest.FixtureRequest) -> None:
     photo("03-reload")
     tap(driver, "Ăn trưa")
     see(driver, "Chi tiết giao dịch")
+    see(driver, "Ăn trưa")
     tap(driver, "Xóa giao dịch")
     see(driver, "Xóa giao dịch?")
     tap(driver, "Xóa")
     verify(0, 100000)
+    see(driver, "Sổ thu chi")
     driver.refresh()
     see(driver, "Sổ thu chi")
+    see(driver, "Tháng này chưa có giao dịch nào.")
+    assert "Ăn trưa" not in driver.execute_script(READ_TEXT)
     verify(0, 100000)
     photo("04-restored")

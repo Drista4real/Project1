@@ -37,6 +37,29 @@ push / pull_request / workflow_dispatch
   Edge đạt 8/8, Firefox đạt 7/8, gate báo lỗi. Không gộp ca gây lỗi vào bộ
   smoke. Lượt chạy bình thường vẫn có 7 ca trên mỗi trình duyệt.
 
+## TC15 trên Chrome với tài khoản thử
+
+Workflow [TV4 TC15 Chrome](../../.github/workflows/tv4-tc15.yml) chạy độc lập với
+7 ca smoke. Khi thay đổi TC15, cấu hình dùng chung hoặc chính workflow,
+PR phải qua cả job `tc15` theo bộ lọc đường dẫn. Trên `develop` và `main`,
+GitHub cũng chạy lại khi gộp các thay đổi đó.
+
+Khi đổi `tests/browser/requirements.txt`, chạy lại lệnh ở đầu
+[`tc15/requirements.lock`](tc15/requirements.lock) từ thư mục gốc.
+CI đối chiếu phiên bản với bộ smoke và chỉ cài wheel đã khớp SHA-256
+cho Python 3.12 trên Linux.
+
+Mỗi lượt dùng một tài khoản mới, một ví mới và một phiên Chrome mới.
+Auth, PostgreSQL và FastAPI chạy trong project Compose riêng của job.
+Kiểm tra số dư ban đầu 100.000 đ, chi 60.000 đ, tải lại vẫn còn 40.000 đ,
+xóa giao dịch và tải lại để xác nhận ví trở về 100.000 đ. Không dùng VPS.
+
+Mở artifact `tc15-chrome` của lượt chạy để xem `junit.xml`, `browser.json`,
+hai tệp `state.log`, tám ảnh và `summary.json`. Trên PR, `head_sha` là commit
+nhánh nguồn và `sha` là bản GitHub ghép thử với nhánh đích. Trên push hai mã
+trùng nhau. Nếu test trượt, chỉ lưu trạng thái ví và thông tin trình duyệt
+đã có. CI dọn container, volume và cấu hình dùng một lần khi kết thúc.
+
 ## Kịch bản smoke hiện tại
 
 1. Flutter render màn hình đăng nhập và nút tiếp tục bằng khách khi chưa có phiên.

@@ -19,6 +19,7 @@ TERMINAL = {
     "classifier-data.yml": "dataset-tests",
     "frontend.yml": "flutter-checks",
     "selenium-web.yml": "Selenium browser gate",
+    "tv4-tc15.yml": "tc15",
     "performance.yml": "k6-baseline",
 }
 
