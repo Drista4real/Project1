@@ -34,4 +34,7 @@ jobs:
       - name: Check all expected results on this PR head
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python .github/scripts/ci_gate.py
