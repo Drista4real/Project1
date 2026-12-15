@@ -1,0 +1,33 @@
+name: CI gate
+
+# Always runs on pull requests, unlike the path-filtered workflows, so the
+# ruleset can require this one check: it passes only after every other check
+# on the same commit has finished without failing.
+on:
+  pull_request:
+
+permissions:
+  checks: read
+  contents: read
+
+concurrency:
+  group: ci-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ci-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Test the gate logic
+        working-directory: .github/scripts
+        run: python3 -m unittest -v test_ci_gate.py
+      - name: Wait for the other checks on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/scripts/ci_gate.py
