@@ -52,11 +52,17 @@ jobs:
           mkdir -p test-reports
           set -o pipefail
           flutter test --no-pub --coverage --reporter expanded 2>&1 | tee test-reports/flutter.txt
+      - name: Require Flutter line coverage above 90 percent
+        run: |
+          set -o pipefail
+          python3 -m unittest discover -s scripts -p test_check_line_coverage.py
+          python3 scripts/check_line_coverage.py coverage/lcov.info | tee test-reports/line-coverage.txt
+        shell: bash
       - name: Build Android debug APK with offline speech recognition
         shell: bash
         run: |
           set -o pipefail
-          log="$RUNNER_TEMP/flutter-apk.log"
+          log="test-reports/flutter-apk.log"
           # Overwrite the log so an earlier 429 cannot trigger a retry on a new error.
           for attempt in 1 2 3; do
             if flutter build apk --debug --no-pub 2>&1 | tee "$log"; then
@@ -73,6 +79,14 @@ jobs:
           done
       - name: Verify packaged PhoWhisper assets
         run: python3 scripts/check_voice_apk.py build/app/outputs/flutter-apk/app-debug.apk
+      - name: Publish verified debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-debug-apk-${{ github.run_id }}-${{ github.run_attempt }}
+          path: frontend/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -68,8 +68,10 @@ class _FakeCommunityRepository implements CommunityRepository {
   final Map<int, List<CommunityComment>> commentsByPost = {};
 
   @override
-  Future<List<CommunityPost>> listPosts({int limit = 20, int offset = 0}) async =>
-      List.of(posts);
+  Future<List<CommunityPost>> listPosts({
+    int limit = 20,
+    int offset = 0,
+  }) async => List.of(posts);
 
   @override
   Future<CommunityPost> publishPlan(int planId, {String? caption}) async {
@@ -181,7 +183,105 @@ BudgetPlan _samplePlan() => BudgetPlan(
   ],
 );
 
+class _UnstableFeed extends _FakeCommunityRepository {
+  _UnstableFeed() : super([]);
+
+  bool offline = true;
+  bool commentsOffline = true;
+  bool allowDelete = false;
+
+  @override
+  Future<List<CommunityPost>> listPosts({
+    int limit = 20,
+    int offset = 0,
+  }) async {
+    if (offline) throw StateError('feed offline');
+    return super.listPosts(limit: limit, offset: offset);
+  }
+
+  @override
+  Future<LikeToggleResult> toggleLike(int postId) async =>
+      throw StateError('like offline');
+
+  @override
+  Future<List<CommunityComment>> listComments(
+    int postId, {
+    int limit = 50,
+    int offset = 0,
+  }) async {
+    if (commentsOffline) throw StateError('comments offline');
+    return super.listComments(postId);
+  }
+
+  @override
+  Future<CommunityComment> addComment(int postId, String content) async =>
+      throw StateError('send offline');
+
+  @override
+  Future<void> deletePost(int postId) async {
+    if (!allowDelete) throw StateError('delete offline');
+    await super.deletePost(postId);
+  }
+}
+
 void main() {
+  testWidgets(
+    'retry a feed and comments, roll back likes and require successful deletion',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(650, 1400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final notifier = UserProfileNotifier(_FakeManagementRepository());
+      await notifier.syncForUser('u1');
+      final repo = _UnstableFeed();
+      await repo.publishPlan(42, caption: 'Travel plan');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CommunityFeedView(
+              communityRepository: repo,
+              planRepository: _FakeBudgetPlanRepository([_samplePlan()]),
+              profileNotifier: notifier,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder finder) async {
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      Finder key(String value) => find.byKey(ValueKey(value));
+      expect(find.textContaining('feed offline'), findsOneWidget);
+      repo.offline = false;
+      await tap(find.text('Thử lại'));
+      await tap(key('post-like-99'));
+      expect(find.textContaining('like offline'), findsOneWidget);
+      expect(find.text('Thích (1)'), findsNothing);
+      await tap(key('post-comment-99'));
+      expect(find.textContaining('comments offline'), findsOneWidget);
+      repo.commentsOffline = false;
+      await tap(find.text('Thử lại'));
+      await tester.enterText(key('community-comment-input'), 'Keep my draft');
+      await tap(key('community-comment-send'));
+      expect(find.textContaining('send offline'), findsOneWidget);
+      expect(find.text('Keep my draft'), findsOneWidget);
+      Navigator.of(tester.element(key('community-comment-input'))).pop();
+      await tester.pumpAndSettle();
+      for (final action in ['Hủy', 'Gỡ bài', 'Gỡ bài']) {
+        await tap(key('post-menu-99'));
+        await tap(find.text('Gỡ khỏi cộng đồng'));
+        await tap(find.text(action));
+        if (!repo.allowDelete) {
+          expect(find.text('Travel plan'), findsOneWidget);
+          if (action == 'Gỡ bài') repo.allowDelete = true;
+        }
+      }
+      expect(repo.posts, isEmpty);
+      expect(find.text('Travel plan'), findsNothing);
+    },
+  );
+
   testWidgets(
     'CommunityFeedView shows posts from other users and supports like, comment, share & publish',
     (tester) async {
