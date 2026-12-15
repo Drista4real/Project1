@@ -94,10 +94,17 @@ GitHub Actions kiểm tra backend/E2E, dataset, Flutter và trình duyệt.
 Merge vào `develop` không tự cập nhật VPS. Sau khi kiểm tra kết quả CI,
 thực hiện [quy trình triển khai và khôi phục trên VPS](../deploy/vps/README.md).
 
-Các workflow chỉ chạy khi đường dẫn liên quan thay đổi, nên không đặt từng
-check làm bắt buộc: check bị bỏ qua sẽ treo PR. Workflow `CI gate` chạy trên
-mọi PR, chờ các check khác của cùng commit kết thúc và trượt nếu có check lỗi,
-bị hủy hoặc quá thời gian. Chủ repo nhập
+Workflow `CI gate` chạy trên mọi PR. Dựa vào các file thay đổi và bộ lọc
+`pull_request.paths`, gate chờ SonarCloud và các job tương ứng trên đúng
+commit của PR. Ví dụ, sửa `frontend/supabase/` cần cả backend, Flutter và
+Selenium. PR chỉ sửa tài liệu vẫn phải chờ SonarCloud. Gate kiểm tra lại
+sau 15 giây trước khi báo đạt. Job bắt buộc bị bỏ qua, lỗi hoặc bị hủy
+sẽ chặn PR. Thiếu kết quả sau 40 phút cũng bị chặn.
+
+Khi thêm workflow PR, cập nhật tên job kết thúc trong
+[`ci_gate.py`](../.github/scripts/ci_gate.py) và chạy
+`python -m unittest discover -s .github/scripts` với PyYAML 6.0.3.
+Chủ repo có thể nhập
 [ruleset mẫu](../.github/rulesets/develop-main.json) ở Settings → Rules →
 Rulesets → Import ruleset để bắt buộc PR, một người duyệt và check `ci-gate`
 trên `develop` và `main`.

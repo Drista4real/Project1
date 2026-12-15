@@ -1,14 +1,12 @@
 name: CI gate
 
-# Always runs on pull requests, unlike the path-filtered workflows, so the
-# ruleset can require this one check: it passes only after every other check
-# on the same commit has finished without failing.
 on:
   pull_request:
 
 permissions:
   checks: read
   contents: read
+  pull-requests: read
 
 concurrency:
   group: ci-gate-${{ github.event.pull_request.number }}
@@ -21,13 +19,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: .github/scripts
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            .github/workflows
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install workflow parser
+        run: python -m pip install --only-binary=:all: PyYAML==6.0.3
       - name: Test the gate logic
         working-directory: .github/scripts
-        run: python3 -m unittest -v test_ci_gate.py
-      - name: Wait for the other checks on this commit
+        run: python -m unittest -v test_ci_gate.py
+      - name: Check all expected results on this PR head
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 .github/scripts/ci_gate.py
+        run: python .github/scripts/ci_gate.py
