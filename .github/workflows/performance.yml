@@ -38,10 +38,9 @@ jobs:
           docker compose up --detach --wait --wait-timeout 240 api
       - name: Run k6 baseline
         run: |
-          # k6 runs as a non-root user and writes summary.json here.
+          # Run k6 as the runner user so it can write summary.json here.
           mkdir -p ../performance/results
-          chmod 777 ../performance/results
-          docker compose run --rm --no-deps performance
+          docker compose run --rm --no-deps --user "$(id -u):$(id -g)" performance
       - name: Record run conditions
         if: always()
         run: |
