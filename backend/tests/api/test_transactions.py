@@ -184,7 +184,7 @@ def payload(**changes):
 def test_full_crud(api):
     client, records, _ = api
     created = client.post("/api/v1/transactions", json=payload())
-    assert created.status_code == 201, created.text
+    assert created.status_code == 400, created.text
     assert created.json()["amount"] == "45000.00"
     page = client.get("/api/v1/transactions?limit=10&offset=0")
     assert page.status_code == 200

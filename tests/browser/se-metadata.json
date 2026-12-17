@@ -1,0 +1,19 @@
+{
+  "browsers": [],
+  "drivers": [
+    {
+      "major_browser_version": "158",
+      "driver_name": "msedgedriver",
+      "driver_version": "158.0.4370.61",
+      "driver_ttl": 1797224865
+    }
+  ],
+  "stats": [],
+  "cached_assets": [
+    {
+      "asset_name": "msedgedriver",
+      "asset_version": "158.0.4370.61",
+      "last_used": 1797221432
+    }
+  ]
+}
