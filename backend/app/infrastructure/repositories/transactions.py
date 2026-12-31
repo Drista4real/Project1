@@ -11,11 +11,20 @@ class SupabaseTransactionRepository:
         self.client = client
         self.user_id = user_id
 
-    def list(self, limit: int, offset: int, kind: TransactionType | None) -> dict:
+    def list(
+        self,
+        limit: int,
+        offset: int,
+        kind: TransactionType | None,
+        *,
+        needs_review: bool | None = None,
+    ) -> dict:
         query = self.client.table("transactions").select(self.columns, count="exact")
         query = query.eq("user_id", self.user_id)
         if kind:
             query = query.eq("transaction_type", kind)
+        if needs_review is not None:
+            query = query.eq("is_verified", not needs_review)
         try:
             result = (
                 query.order("transaction_date", desc=True)
@@ -36,6 +45,8 @@ class SupabaseTransactionRepository:
             )
             if kind:
                 count_query = count_query.eq("transaction_type", kind)
+            if needs_review is not None:
+                count_query = count_query.eq("is_verified", not needs_review)
             result = count_query.execute()
             items = []
         return {

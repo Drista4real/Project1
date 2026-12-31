@@ -14,6 +14,8 @@ class Transaction {
   final DateTime createdAt;
   final String? categoryName;
   final int? fixedExpensePlanId;
+  final bool isVerified;
+  final String? externalRef;
 
   const Transaction({
     required this.id,
@@ -31,7 +33,10 @@ class Transaction {
     required this.createdAt,
     this.categoryName,
     this.fixedExpensePlanId,
+    this.isVerified = true,
+    this.externalRef,
   });
 
   bool get isIncome => transactionType == 'income';
+  bool get needsReview => !isVerified;
 }
