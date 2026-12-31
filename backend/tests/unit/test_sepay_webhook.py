@@ -32,13 +32,39 @@ class FakeSepayRepository:
         self.created: list[dict] = []
         self.external_refs: set[str] = set()
         self.categories = [
-            CategoryCandidate(id=10, name="Ăn uống & Đi chợ", is_income=False, pillar="needs"),
-            CategoryCandidate(id=11, name="Xăng xe & Giao thông", is_income=False, pillar="needs"),
-            CategoryCandidate(id=12, name="Mua sắm quần áo & Phụ kiện", is_income=False, pillar="wants"),
-            CategoryCandidate(id=13, name="Hóa đơn điện nước & Internet", is_income=False, pillar="needs"),
-            CategoryCandidate(id=14, name="Khám chữa bệnh & Thuốc men", is_income=False, pillar="needs"),
-            CategoryCandidate(id=15, name="Chi phí phát sinh khác", is_income=False, pillar="unexpected"),
-            CategoryCandidate(id=20, name="Lương & Thưởng", is_income=True, pillar="income"),
+            CategoryCandidate(
+                id=10, name="Ăn uống & Đi chợ", is_income=False, pillar="needs"
+            ),
+            CategoryCandidate(
+                id=11, name="Xăng xe & Giao thông", is_income=False, pillar="needs"
+            ),
+            CategoryCandidate(
+                id=12,
+                name="Mua sắm quần áo & Phụ kiện",
+                is_income=False,
+                pillar="wants",
+            ),
+            CategoryCandidate(
+                id=13,
+                name="Hóa đơn điện nước & Internet",
+                is_income=False,
+                pillar="needs",
+            ),
+            CategoryCandidate(
+                id=14,
+                name="Khám chữa bệnh & Thuốc men",
+                is_income=False,
+                pillar="needs",
+            ),
+            CategoryCandidate(
+                id=15,
+                name="Chi phí phát sinh khác",
+                is_income=False,
+                pillar="unexpected",
+            ),
+            CategoryCandidate(
+                id=20, name="Lương & Thưởng", is_income=True, pillar="income"
+            ),
         ]
 
     def find_linked_account(
@@ -214,7 +240,9 @@ def test_webhook_endpoint_rejects_missing_or_invalid_api_key(monkeypatch):
         sepay_endpoint,
         "get_settings",
         lambda: SimpleNamespace(
-            sepay_webhook_api_key=SimpleNamespace(get_secret_value=lambda: "secret-key"),
+            sepay_webhook_api_key=SimpleNamespace(
+                get_secret_value=lambda: "secret-key"
+            ),
             supabase_url="https://example.supabase.co",
             supabase_service_role_key=SimpleNamespace(get_secret_value=lambda: "svc"),
         ),

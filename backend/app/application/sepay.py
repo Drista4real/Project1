@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 from app.domain.interfaces.classifier_interface import ITransactionClassifier
 from app.domain.sepay import (
@@ -53,8 +53,8 @@ def parse_sepay_datetime(raw: str) -> datetime:
     except ValueError:
         parsed = datetime.strptime(text, "%Y-%m-%d %H:%M:%S")
     if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=VN_TZ).astimezone(timezone.utc)
-    return parsed.astimezone(timezone.utc)
+        return parsed.replace(tzinfo=VN_TZ).astimezone(UTC)
+    return parsed.astimezone(UTC)
 
 
 def extract_clean_description(payload: SepayWebhookPayload) -> str:
@@ -70,7 +70,7 @@ def find_matching_counterparty_account(
     user_accounts: list[LinkedBankAccount],
     text: str,
 ) -> LinkedBankAccount | None:
-    """Return another linked wallet of the same user whose account number appears in text."""
+    """Find another linked wallet of the same user whose account appears in text."""
     normalized_text = normalize_account_number(text)
     if not normalized_text:
         return None

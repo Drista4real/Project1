@@ -38,7 +38,6 @@ class _LinkedBankAccountsScreenState extends State<LinkedBankAccountsScreen> {
       widget.financeRepository ?? AppDependencies.financeRepository;
 
   bool _loading = true;
-  bool _saving = false;
   String? _error;
   List<LinkedBankAccountItem> _links = const [];
   List<Account> _accounts = const [];
@@ -92,141 +91,15 @@ class _LinkedBankAccountsScreenState extends State<LinkedBankAccountsScreen> {
       _showNotice('Bạn chưa có ví nào để liên kết.');
       return;
     }
-    final formKey = GlobalKey<FormState>();
-    final numberController = TextEditingController();
-    final nameController = TextEditingController();
-    var bankCode = _supportedBanks.first;
-    var selectedAccountId = _accounts.first.id;
-
     final created = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 24,
-          ),
-          child: Form(
-            key: formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Liên kết tài khoản ngân hàng',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Khi SePay gửi webhook, giao dịch sẽ tự động ghi vào ví đã chọn.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    initialValue: bankCode,
-                    decoration: const InputDecoration(
-                      labelText: 'Ngân hàng',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: _supportedBanks
-                        .map(
-                          (bank) =>
-                              DropdownMenuItem(value: bank, child: Text(bank)),
-                        )
-                        .toList(),
-                    onChanged: (value) {
-                      if (value != null) {
-                        setSheetState(() => bankCode = value);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: numberController,
-                    keyboardType: TextInputType.text,
-                    decoration: const InputDecoration(
-                      labelText: 'Số tài khoản',
-                      hintText: 'VD: 102870123456',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (value) {
-                      final trimmed = (value ?? '').trim();
-                      if (trimmed.length < 4) {
-                        return 'Nhập số tài khoản hợp lệ (tối thiểu 4 ký tự)';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: nameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Tên gợi nhớ (không bắt buộc)',
-                      hintText: 'VD: VietinBank chi tiêu',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
-                    initialValue: selectedAccountId,
-                    decoration: const InputDecoration(
-                      labelText: 'Ví nhận giao dịch',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: _accounts
-                        .map(
-                          (account) => DropdownMenuItem(
-                            value: account.id,
-                            child: Text(account.name),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (value) {
-                      if (value != null) {
-                        setSheetState(() => selectedAccountId = value);
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 20),
-                  FilledButton.icon(
-                    onPressed: _saving
-                        ? null
-                        : () async {
-                            if (!formKey.currentState!.validate()) return;
-                            setState(() => _saving = true);
-                            try {
-                              await _repository.create(
-                                accountId: selectedAccountId,
-                                bankCode: bankCode,
-                                accountNumber: numberController.text,
-                                accountName: nameController.text,
-                              );
-                              if (ctx.mounted) Navigator.pop(ctx, true);
-                            } catch (error) {
-                              if (mounted) _showNotice('$error');
-                            } finally {
-                              if (mounted) setState(() => _saving = false);
-                            }
-                          },
-                    icon: const Icon(Icons.link),
-                    label: const Text('Lưu liên kết'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+      builder: (_) => _AddBankLinkSheet(
+        accounts: _accounts,
+        repository: _repository,
+        onError: _showNotice,
       ),
     );
-    numberController.dispose();
-    nameController.dispose();
     if (created == true && mounted) {
       _showNotice('Đã liên kết tài khoản ngân hàng.');
       await _load();
@@ -438,6 +311,160 @@ class _LinkedBankAccountsScreenState extends State<LinkedBankAccountsScreen> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+class _AddBankLinkSheet extends StatefulWidget {
+  const _AddBankLinkSheet({
+    required this.accounts,
+    required this.repository,
+    required this.onError,
+  });
+
+  final List<Account> accounts;
+  final LinkedBankAccountsRepository repository;
+  final ValueChanged<String> onError;
+
+  @override
+  State<_AddBankLinkSheet> createState() => _AddBankLinkSheetState();
+}
+
+class _AddBankLinkSheetState extends State<_AddBankLinkSheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _numberController = TextEditingController();
+  final _nameController = TextEditingController();
+  late String _bankCode = _supportedBanks.first;
+  late int _selectedAccountId = widget.accounts.first.id;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _numberController.dispose();
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      await widget.repository.create(
+        accountId: _selectedAccountId,
+        bankCode: _bankCode,
+        accountNumber: _numberController.text,
+        accountName: _nameController.text,
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      widget.onError('$error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Liên kết tài khoản ngân hàng',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Khi SePay gửi webhook, giao dịch sẽ tự động ghi vào ví đã chọn.',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                initialValue: _bankCode,
+                decoration: const InputDecoration(
+                  labelText: 'Ngân hàng',
+                  border: OutlineInputBorder(),
+                ),
+                items: _supportedBanks
+                    .map(
+                      (bank) =>
+                          DropdownMenuItem(value: bank, child: Text(bank)),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  if (value != null) setState(() => _bankCode = value);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _numberController,
+                keyboardType: TextInputType.text,
+                decoration: const InputDecoration(
+                  labelText: 'Số tài khoản',
+                  hintText: 'VD: 102870123456',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) {
+                  final trimmed = (value ?? '').trim();
+                  if (trimmed.length < 4) {
+                    return 'Nhập số tài khoản hợp lệ (tối thiểu 4 ký tự)';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _nameController,
+                decoration: const InputDecoration(
+                  labelText: 'Tên gợi nhớ (không bắt buộc)',
+                  hintText: 'VD: VietinBank chi tiêu',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int>(
+                initialValue: _selectedAccountId,
+                decoration: const InputDecoration(
+                  labelText: 'Ví nhận giao dịch',
+                  border: OutlineInputBorder(),
+                ),
+                items: widget.accounts
+                    .map(
+                      (account) => DropdownMenuItem(
+                        value: account.id,
+                        child: Text(account.name),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _selectedAccountId = value);
+                  }
+                },
+              ),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: _saving ? null : _submit,
+                icon: const Icon(Icons.link),
+                label: const Text('Lưu liên kết'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
