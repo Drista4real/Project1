@@ -6,6 +6,7 @@ from app.api.v1.endpoints import (
     community,
     finance,
     health,
+    linked_bank_accounts,
     management,
     sepay,
     transactions,
@@ -22,3 +23,4 @@ api_router.include_router(budget_plans.router)
 api_router.include_router(community.router)
 api_router.include_router(chat.router)
 api_router.include_router(sepay.router)
+api_router.include_router(linked_bank_accounts.router)

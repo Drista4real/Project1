@@ -9,6 +9,7 @@ import 'package:project_one/features/finance/domain/repositories/management_repo
 import 'package:project_one/features/finance/domain/usecases/finance_insights.dart';
 import 'package:project_one/features/transactions/screens/transaction_detail_screen.dart';
 import 'package:project_one/features/auth/widgets/account_access_card.dart';
+import 'package:project_one/features/bank_links/screens/linked_bank_accounts_screen.dart';
 import 'package:project_one/features/management/screens/management_screen.dart';
 import 'package:project_one/features/management/open_finance_module.dart';
 import 'package:project_one/app/widgets/app_screen_header.dart';
@@ -265,6 +266,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   await Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => ManagementScreen(repository: _repository),
+                    ),
+                  );
+                  if (mounted) await _loadSettings();
+                },
+              ),
+            ),
+            Card(
+              child: ListTile(
+                leading: Icon(
+                  Icons.account_balance_outlined,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                title: const Text('Liên kết ngân hàng (SePay)'),
+                subtitle: const Text(
+                  'Tự động ghi giao dịch từ VietinBank và ngân hàng khác',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const LinkedBankAccountsScreen(),
                     ),
                   );
                   if (mounted) await _loadSettings();
