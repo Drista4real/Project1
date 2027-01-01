@@ -54,6 +54,7 @@ class AiQuickInputScreen extends StatefulWidget {
 class _AiQuickInputScreenState extends State<AiQuickInputScreen>
     with WidgetsBindingObserver {
   final _text = TextEditingController();
+  String _lastInputText = '';
   final _reviewAnchor = GlobalKey();
   final _errorAnchor = GlobalKey();
   late final _api =
@@ -108,6 +109,10 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
   }
 
   void _inputChanged() {
+    // Dismissing the keyboard can change selection or composing state alone.
+    // Only a content edit invalidates the pending analysis and its drafts.
+    if (_text.text == _lastInputText) return;
+    _lastInputText = _text.text;
     if (_saving) return;
     ++_generation;
     setState(() {
