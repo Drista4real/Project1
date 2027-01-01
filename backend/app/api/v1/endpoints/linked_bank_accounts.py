@@ -9,9 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.api.dependencies import UserDependency
 from app.application.sepay import normalize_account_number
 
-router = APIRouter(
-    prefix="/api/v1/linked-bank-accounts", tags=["Linked Bank Accounts"]
-)
+router = APIRouter(prefix="/api/v1/linked-bank-accounts", tags=["Linked Bank Accounts"])
 
 
 class LinkedBankAccountCreate(BaseModel):

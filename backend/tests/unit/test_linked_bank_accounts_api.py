@@ -46,9 +46,7 @@ class FakeQuery:
 
     def execute(self):
         matched = [
-            row
-            for row in self.rows
-            if all(row.get(k) == v for k, v in self._filters)
+            row for row in self.rows if all(row.get(k) == v for k, v in self._filters)
         ]
         if self._op == "select":
             return SimpleNamespace(data=list(matched))
@@ -139,5 +137,71 @@ def test_rejects_unowned_account_on_create():
             },
         )
         assert res.status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_validation_and_update_delete_edge_cases():
+    client, _ = _client_with_fake_db()
+    try:
+        assert (
+            client.post(
+                "/api/v1/linked-bank-accounts",
+                json={
+                    "account_id": 101,
+                    "bank_code": "   ",
+                    "account_number": "102870123456",
+                },
+            ).status_code
+            == 422
+        )
+        assert (
+            client.post(
+                "/api/v1/linked-bank-accounts",
+                json={
+                    "account_id": 101,
+                    "bank_code": "VietinBank",
+                    "account_number": "12-3",
+                },
+            ).status_code
+            == 422
+        )
+
+        created = client.post(
+            "/api/v1/linked-bank-accounts",
+            json={
+                "account_id": 101,
+                "bank_code": "VietinBank",
+                "account_number": "102870123456",
+            },
+        ).json()
+        link_id = created["id"]
+
+        assert (
+            client.patch(f"/api/v1/linked-bank-accounts/{link_id}", json={}).status_code
+            == 422
+        )
+        assert (
+            client.patch(
+                f"/api/v1/linked-bank-accounts/{link_id}",
+                json={"account_id": None},
+            ).status_code
+            == 422
+        )
+        patched = client.patch(
+            f"/api/v1/linked-bank-accounts/{link_id}",
+            json={"account_id": 101, "bank_code": " ICB ", "account_name": "  "},
+        )
+        assert patched.status_code == 200
+        assert patched.json()["bank_code"] == "ICB"
+        assert patched.json()["account_name"] is None
+
+        assert (
+            client.patch(
+                "/api/v1/linked-bank-accounts/999", json={"is_active": False}
+            ).status_code
+            == 404
+        )
+        assert client.delete("/api/v1/linked-bank-accounts/999").status_code == 404
     finally:
         app.dependency_overrides.clear()

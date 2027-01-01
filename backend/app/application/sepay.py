@@ -219,9 +219,7 @@ class SepayWebhookService:
             predicted_label is not None and confidence >= self.confidence_threshold
         )
         categories = self.repository.list_categories(source.user_id)
-        matched_category = match_category(
-            predicted_label, categories, is_income=False
-        )
+        matched_category = match_category(predicted_label, categories, is_income=False)
         pillar = (
             matched_category.pillar
             if matched_category and matched_category.pillar
