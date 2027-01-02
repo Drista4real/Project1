@@ -47,6 +47,10 @@ class LedgerEntry:
     marked_fixed: bool = False
 
 
+#: An income matched by its category alone must reach this share of the item,
+#: so a small bonus does not stand for the salary it shares a category with.
+MIN_CATEGORY_MATCH_SHARE = Decimal("0.5")
+
 #: Whether an entry may settle a due date of an item.
 MatchRule = Callable[[RecurringItem, LedgerEntry], bool]
 
@@ -120,6 +124,14 @@ def _same_category(item: RecurringItem, entry: LedgerEntry) -> bool:
     return item.category_id is not None and entry.category_id == item.category_id
 
 
+def _same_category_and_scale(item: RecurringItem, entry: LedgerEntry) -> bool:
+    """The same category and an amount of the item's order of size."""
+    return (
+        _same_category(item, entry)
+        and entry.amount >= item.amount * MIN_CATEGORY_MATCH_SHARE
+    )
+
+
 def _dates_since_start(item: RecurringItem, month: date) -> list[date]:
     """The month's due dates that exist for the user, from the start date on."""
     return [day for day in due_dates(item, month) if day >= item.start_date]
@@ -164,8 +176,9 @@ def settle_month(
     An entry settles at most one due date and an item takes at most as many
     entries as it has due dates in the month. The stricter rule goes first,
     so an entry with the exact amount is not taken by another item's name.
-    ``by_category`` lets the category alone match; it is for income, where a
-    missed match counts the same money twice.
+    ``by_category`` lets the category with a large enough amount match; it is
+    for income, where a missed match counts the same money twice. The larger
+    item chooses first, so a salary does not settle a small bonus.
 
     Entries before the item's start are still that item, so they stay out of
     flexible spending, but they settle none of the dates since the start.
@@ -175,10 +188,10 @@ def settle_month(
         (entry for entry in entries if first <= entry.day <= last),
         key=lambda entry: (entry.day, entry.id),
     )
-    ordered = sorted(items, key=lambda item: item.id)
+    ordered = sorted(items, key=lambda item: (-item.amount, item.id))
     rules = [_same_amount_and_kind, _same_name]
     if by_category:
-        rules.append(_same_category)
+        rules.append(_same_category_and_scale)
     taken: set[int] = set()
     since_start = {item.id: len(_dates_since_start(item, month)) for item in ordered}
     settled = _claim(ordered, free, rules, since_start, taken, since_start=True)

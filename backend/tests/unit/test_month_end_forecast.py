@@ -255,6 +255,24 @@ class TestSettlement:
         # An expense needs more than its category to hide a bill.
         assert settle_month([item], [salary], TODAY).settled == {1: 0}
 
+    @pytest.mark.parametrize(
+        ("amount", "still_expected"),
+        [("50000", True), ("4999999", True), ("5000000", False)],
+    )
+    def test_a_small_bonus_is_not_the_salary(self, amount, still_expected):
+        salary = _item(amount=Decimal("10000000"), next_date=date(2027, 1, 25))
+        bonus = _entry(day=date(2027, 1, 3), amount=Decimal(amount), category_id=7)
+        received = settle_month([salary], [bonus], TODAY, by_category=True)
+        expected = salary.amount if still_expected else 0
+        assert expected_income([salary], received, TODAY) == expected
+
+    def test_a_salary_settles_the_larger_of_two_items_in_its_category(self):
+        bonus = _item(id=1, amount=Decimal("2000000"), next_date=TODAY)
+        salary = _item(id=2, amount=Decimal("10000000"), next_date=TODAY)
+        entry = _entry(day=TODAY, amount=Decimal("10200000"), category_id=7)
+        received = settle_month([bonus, salary], [entry], TODAY, by_category=True)
+        assert received.settled == {1: 0, 2: 1}
+
 
 class _Source:
     """In-memory reads; ``entries`` applies the day range as the adapter does."""

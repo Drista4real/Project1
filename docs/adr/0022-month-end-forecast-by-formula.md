@@ -71,18 +71,22 @@ so it stays out of flexible spending.
 The same match keeps rent out of flexible spending for a user without a plan.
 Expenses the user marked as fixed are left out as well.
 
-Income is matched by the same rules, and then by its category alone: a salary
-rarely repeats to the đồng and the bank writes its own note. An overdue
-expense is still owed, but at most one overdue date per item counts, so an
-unrecorded daily item does not pile up. An overdue income is not expected any
-more: it may already be in the balance.
+Income is matched by the same rules, and then by its category when the amount
+is at least half of the expected one: a salary rarely repeats to the đồng and
+the bank writes its own note. The minimum keeps a small bonus in "Lương &
+Thưởng" from standing for the whole salary, and the larger item is matched
+first.
+
+An overdue expense is still owed, but at most one overdue date per item
+counts, so an unrecorded daily item does not pile up. An overdue income is not
+expected any more: it may already be in the balance.
 
 The rules lean to the lower forecast, which means opposite things on each
 side. For an expense a missed match only makes the forecast too low, while a
 wrong one hides a bill that is still owed, so the category alone is not
 enough. For income a missed match counts money twice, once in the balance and
 once as expected, while a wrong one only makes the forecast too low, so the
-category is enough.
+category and half the amount are enough.
 
 Rejected: a "paid" button or column, which needs a migration and a habit from
 the user; matching an expense on category alone, where a cinema ticket would
@@ -120,12 +124,19 @@ fix before approving:
   is in neither figure: its marker keeps it out of flexible spending, and no
   due date says it is still owed.
 - An income without a category whose amount and note do not match is counted
-  twice until the user picks its category or its due day ends.
+  twice until the user picks its category or its due day ends. The SePay
+  webhook gives incoming money no category, so this must be solved before
+  SePay is switched on.
+- An income below half of the expected amount, without a matching note, is
+  counted twice in the same way.
 
 These make it too low or only inexact:
 
 - A bill paid on the last days of the previous month is not seen as this
   month's payment.
+- An item moved past an unrecorded due date still counts that date first. Its
+  next payment settles the skipped date, so the new one stays owed until the
+  user moves the item again.
 - Today's spending is already off the balance and today still counts as a
   full day, so the result is slightly cautious.
 - An expense from a wallet excluded from the total still counts in the
