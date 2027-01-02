@@ -331,11 +331,17 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  if (tx.needsReview && tx.transactionType != 'transfer') ...[
+                  if (tx.needsReview) ...[
                     FilledButton.icon(
-                      onPressed: () => _reviewCategory(tx),
+                      onPressed: () => tx.transactionType == 'transfer'
+                          ? _confirmTransfer(tx)
+                          : _reviewCategory(tx),
                       icon: const Icon(Icons.check_circle_outline),
-                      label: const Text('Chọn lại danh mục & Xác nhận'),
+                      label: Text(
+                        tx.transactionType == 'transfer'
+                            ? 'Đúng, xác nhận chuyển tiền'
+                            : 'Chọn lại danh mục & Xác nhận',
+                      ),
                     ),
                     const SizedBox(height: 12),
                   ],
