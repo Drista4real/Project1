@@ -35,6 +35,8 @@ class _FakeBackendClient extends BackendClient {
         'account_name': body['account_name'],
         'provider': 'sepay',
         'is_active': true,
+        'verification_code': 'KKB0A1B2C3D4',
+        'verified_at': null,
       };
       rows.add(created);
       return created;
@@ -76,6 +78,8 @@ void main() {
     expect(created.bankCode, 'VietinBank');
     expect(created.accountName, 'TK test');
     expect(created.isActive, isTrue);
+    expect(created.isVerified, isFalse);
+    expect(created.verificationCode, 'KKB0A1B2C3D4');
 
     final listed = await repo.list();
     expect(listed, hasLength(1));
@@ -84,12 +88,10 @@ void main() {
       created.id,
       isActive: false,
       accountId: 11,
-      bankCode: 'MBBank',
       accountName: 'TK mới',
     );
     expect(updated.isActive, isFalse);
     expect(updated.accountId, 11);
-    expect(updated.bankCode, 'MBBank');
     expect(updated.accountName, 'TK mới');
 
     await repo.delete(created.id);
@@ -156,7 +158,18 @@ void main() {
 
       expect(find.text('VietinBank • Chi tiêu'), findsOneWidget);
       expect(find.text('STK: 102870123456'), findsOneWidget);
+      expect(
+        find.textContaining('Ví VietinBank • Chờ xác minh'),
+        findsOneWidget,
+      );
+      expect(find.text('Mã xác minh: KKB0A1B2C3D4'), findsOneWidget);
+
+      // The webhook verified the account; pull to refresh shows it.
+      client.rows.single['verified_at'] = '2027-01-02T00:00:00Z';
+      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
       expect(find.textContaining('Ví VietinBank • Đang bật'), findsOneWidget);
+      expect(find.textContaining('Mã xác minh'), findsNothing);
 
       // Toggle off
       await tester.tap(find.byType(Switch));

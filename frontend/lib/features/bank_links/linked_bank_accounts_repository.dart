@@ -9,6 +9,8 @@ class LinkedBankAccountItem {
     this.accountName,
     this.provider = 'sepay',
     this.isActive = true,
+    this.isVerified = false,
+    this.verificationCode = '',
   });
 
   final int id;
@@ -19,6 +21,11 @@ class LinkedBankAccountItem {
   final String provider;
   final bool isActive;
 
+  /// Transactions are recorded only after the owner proves control of the bank
+  /// account by sending [verificationCode] in an outgoing transfer.
+  final bool isVerified;
+  final String verificationCode;
+
   factory LinkedBankAccountItem.fromJson(Map<String, dynamic> json) {
     return LinkedBankAccountItem(
       id: json['id'] as int,
@@ -28,6 +35,8 @@ class LinkedBankAccountItem {
       accountName: json['account_name'] as String?,
       provider: json['provider'] as String? ?? 'sepay',
       isActive: json['is_active'] as bool? ?? true,
+      isVerified: json['verified_at'] != null,
+      verificationCode: json['verification_code'] as String? ?? '',
     );
   }
 }
@@ -74,13 +83,11 @@ class LinkedBankAccountsRepository {
     int id, {
     bool? isActive,
     int? accountId,
-    String? bankCode,
     String? accountName,
   }) async {
     final body = <String, dynamic>{
       'is_active': ?isActive,
       'account_id': ?accountId,
-      if (bankCode != null) 'bank_code': bankCode.trim(),
       if (accountName != null) 'account_name': accountName.trim(),
     };
     final data =

@@ -52,6 +52,7 @@ void main() {
     await cubit.loadReferences();
     await cubit.save(45000, 'Cà phê');
     expect(repository.updated?['account_id'], 1);
+    expect(repository.updated?['is_verified'], isTrue);
   });
 
   test('double submission sends only one transaction request', () async {

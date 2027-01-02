@@ -70,7 +70,9 @@ def api(monkeypatch):
                     "balance": "200.00",
                     "currency": "VND",
                     "is_archived": False,
-                    "linked_bank_accounts": [{"is_active": True}],
+                    "linked_bank_accounts": [
+                        {"is_active": True, "verified_at": "2027-01-02T00:00:00Z"}
+                    ],
                 },
             ]
             if "id" in request.url.params:
@@ -290,7 +292,8 @@ def test_transfer_and_finance_lookups(api):
     assert response.status_code == 201, response.text
     wallets = client.get("/api/v1/accounts").json()
     assert requests[-1].url.params["select"] == (
-        "id,name,account_type,balance,currency,linked_bank_accounts(is_active)"
+        "id,name,account_type,balance,currency,"
+        "linked_bank_accounts(is_active,verified_at)"
     )
     assert [(w["name"], w["account_type"], w["is_linked"]) for w in wallets] == [
         ("Cash", "cash", False),

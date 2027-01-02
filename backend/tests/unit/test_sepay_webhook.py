@@ -1,6 +1,7 @@
 """Unit tests for SePay webhook ingestion, classification, and internal transfers."""
 
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -12,12 +13,13 @@ from app.api.v1.endpoints import sepay as sepay_endpoint
 from app.application.sepay import (
     SepayWebhookService,
     extract_clean_description,
-    find_matching_counterparty_account,
     match_category,
+    mentions_account,
     parse_sepay_datetime,
 )
 from app.domain.interfaces.classifier_interface import ClassificationResult
 from app.domain.sepay import (
+    BankEntry,
     CategoryCandidate,
     LinkedBankAccount,
     SepayWebhookPayload,
@@ -40,59 +42,43 @@ class FakeSepayRepository:
     def __init__(self, linked_accounts: list[LinkedBankAccount]):
         self.linked_accounts = linked_accounts
         self.created: list[dict] = []
-        self.external_refs: set[str] = set()
+        self.next_id = 0
         self.simulate_race_duplicate = False
         self.categories = [
+            CategoryCandidate(id=10, name="Ăn uống & Đi chợ", is_income=False),
+            CategoryCandidate(id=11, name="Xăng xe & Giao thông", is_income=False),
             CategoryCandidate(
-                id=10, name="Ăn uống & Đi chợ", is_income=False, pillar="needs"
+                id=12, name="Mua sắm quần áo & Phụ kiện", is_income=False
             ),
             CategoryCandidate(
-                id=11, name="Xăng xe & Giao thông", is_income=False, pillar="needs"
+                id=13, name="Hóa đơn điện nước & Internet", is_income=False
             ),
             CategoryCandidate(
-                id=12,
-                name="Mua sắm quần áo & Phụ kiện",
-                is_income=False,
-                pillar="wants",
+                id=14, name="Khám chữa bệnh & Thuốc men", is_income=False
             ),
-            CategoryCandidate(
-                id=13,
-                name="Hóa đơn điện nước & Internet",
-                is_income=False,
-                pillar="needs",
-            ),
-            CategoryCandidate(
-                id=14,
-                name="Khám chữa bệnh & Thuốc men",
-                is_income=False,
-                pillar="needs",
-            ),
-            CategoryCandidate(
-                id=15,
-                name="Chi phí phát sinh khác",
-                is_income=False,
-                pillar="unexpected",
-            ),
-            CategoryCandidate(
-                id=20, name="Lương & Thưởng", is_income=True, pillar="income"
-            ),
+            CategoryCandidate(id=15, name="Chi phí phát sinh khác", is_income=False),
+            CategoryCandidate(id=20, name="Lương & Thưởng", is_income=True),
         ]
 
-    def find_linked_account(
-        self, account_number: str, *, provider: str = "sepay"
-    ) -> LinkedBankAccount | None:
-        return next(
-            (a for a in self.linked_accounts if a.account_number == account_number),
-            None,
+    def find_links(self, account_number: str) -> list[LinkedBankAccount]:
+        return [a for a in self.linked_accounts if a.account_number == account_number]
+
+    def mark_verified(self, link_id: int) -> bool:
+        link = next(a for a in self.linked_accounts if a.id == link_id)
+        self.linked_accounts = [
+            replace(a, verified=True) if a is link else a for a in self.linked_accounts
+        ]
+        return True
+
+    def list_user_links(self, user_id: str) -> list[LinkedBankAccount]:
+        return [a for a in self.linked_accounts if a.user_id == user_id and a.verified]
+
+    def transaction_exists(self, user_id: str, external_ref: str) -> bool:
+        return any(
+            row["user_id"] == user_id
+            and external_ref in (row["external_ref"], row.get("counterpart_ref"))
+            for row in self.created
         )
-
-    def list_user_linked_accounts(
-        self, user_id: str, *, provider: str = "sepay"
-    ) -> list[LinkedBankAccount]:
-        return [a for a in self.linked_accounts if a.user_id == user_id]
-
-    def transaction_exists(self, external_ref: str) -> bool:
-        return external_ref in self.external_refs
 
     def list_categories(self, user_id: str) -> list[CategoryCandidate]:
         return self.categories
@@ -100,13 +86,37 @@ class FakeSepayRepository:
     def create_transaction(self, data: dict) -> int | None:
         if self.simulate_race_duplicate:
             return None
-        ref = data.get("external_ref")
-        if ref and ref in self.external_refs:
-            return None
-        if ref:
-            self.external_refs.add(ref)
-        self.created.append(data)
-        return len(self.created)
+        self.next_id += 1
+        self.created.append({**data, "id": self.next_id})
+        return self.next_id
+
+    def find_bank_entries(self, user_id, *, kind, amount, since, until):
+        return [
+            BankEntry(
+                id=row["id"],
+                account_id=row["account_id"],
+                transaction_date=datetime.fromisoformat(row["transaction_date"]),
+                description=row["raw_description"] or "",
+            )
+            for row in self.created
+            if row["user_id"] == user_id
+            and row["transaction_type"] == kind
+            and Decimal(row["amount"]) == amount
+            and since <= datetime.fromisoformat(row["transaction_date"]) <= until
+        ]
+
+    def merge_transfer(self, user_id, *, out_id, in_id, verified):
+        rows = {row["id"]: row for row in self.created}
+        incoming = rows[in_id]
+        self.created.remove(incoming)
+        rows[out_id].update(
+            transaction_type="transfer",
+            to_account_id=incoming["account_id"],
+            category_id=None,
+            is_verified=verified,
+            counterpart_ref=incoming["external_ref"],
+        )
+        return True
 
 
 VIETINBANK = LinkedBankAccount(
@@ -115,6 +125,7 @@ VIETINBANK = LinkedBankAccount(
     account_id=101,
     bank_code="VietinBank",
     account_number="102870123456",
+    verified=True,
 )
 VCB = LinkedBankAccount(
     id=2,
@@ -122,13 +133,7 @@ VCB = LinkedBankAccount(
     account_id=102,
     bank_code="Vietcombank",
     account_number="9988776655",
-)
-SHORT_ACC = LinkedBankAccount(
-    id=3,
-    user_id="user-1",
-    account_id=103,
-    bank_code="Test",
-    account_number="1234",
+    verified=True,
 )
 
 
@@ -163,7 +168,7 @@ def test_out_high_confidence_expense_is_verified():
     assert row["account_id"] == 101
     assert row["category_id"] == 10
     assert row["is_verified"] is True
-    assert row["pillar"] == "needs"
+    assert "pillar" not in row  # reports follow the category
     assert row["external_ref"] == "sepay:92704"
 
 
@@ -205,51 +210,194 @@ def test_out_race_duplicate_returns_duplicate():
     assert service.process(_payload(id=92750)).status == "duplicate"
 
 
-def test_internal_transfer_out_creates_transfer_and_in_is_skipped():
+def _transfer_sides(out_text: str, in_text: str, **in_overrides):
+    """Both webhooks of one transfer from VietinBank to Vietcombank."""
+    amount = Decimal("2000000.00")
+    return (
+        _payload(id=92707, content=out_text, transferAmount=amount),
+        _payload(
+            **{
+                "id": 92708,
+                "gateway": "Vietcombank",
+                "accountNumber": "9988776655",
+                "content": in_text,
+                "transferType": "in",
+                "transferAmount": amount,
+                "transactionDate": "2026-12-31 14:30:20",
+                **in_overrides,
+            }
+        ),
+    )
+
+
+@pytest.mark.parametrize("incoming_first", [False, True])
+@pytest.mark.parametrize(
+    ("out_text", "in_text", "needs_review"),
+    [
+        ("Chuyen sang 9988776655", "Nhan tien", False),
+        ("Chuyen tien", "Nhan tu 102870123456", False),
+        ("Chuyen tien", "Nhan tien", True),
+    ],
+)
+def test_both_sides_become_one_transfer(
+    out_text, in_text, needs_review, incoming_first
+):
     repo = FakeSepayRepository([VIETINBANK, VCB])
-    classifier = FakeClassifier("Khác", 0.30)
-    service = SepayWebhookService(repo, lambda: classifier)
+    service = SepayWebhookService(repo, lambda: FakeClassifier("Khác", 0.9))
+    sides = _transfer_sides(out_text, in_text)
 
-    out_result = service.process(
-        _payload(
-            id=92707,
-            accountNumber="102870123456",
-            content="Chuyen tien sang VCB 9988776655",
-            transferType="out",
-            transferAmount=Decimal("2000000.00"),
-        )
-    )
-    in_result = service.process(
-        _payload(
-            id=92708,
-            gateway="Vietcombank",
-            accountNumber="9988776655",
-            content="Nhan tu VietinBank 102870123456",
-            transferType="in",
-            transferAmount=Decimal("2000000.00"),
-        )
+    first, second = (
+        service.process(side) for side in (reversed(sides) if incoming_first else sides)
     )
 
-    assert out_result.status == "created"
-    assert out_result.transaction_type == "transfer"
-    assert out_result.needs_review is False
-    assert in_result.status == "skipped_internal_in"
+    assert first.status == "created"
+    assert second.transaction_type == "transfer"
+    assert second.needs_review is needs_review
+    (row,) = repo.created
+    assert (row["account_id"], row["to_account_id"]) == (101, 102)
+    assert row["is_verified"] is not needs_review
+    # A repeated delivery of either side is still recognised.
+    assert [service.process(side).status for side in sides] == ["duplicate"] * 2
     assert len(repo.created) == 1
-    assert repo.created[0]["account_id"] == 101
-    assert repo.created[0]["to_account_id"] == 102
-    assert repo.created[0]["category_id"] is None
-    assert classifier.calls == []
 
 
-def test_internal_transfer_race_duplicate_returns_duplicate():
+def test_income_that_mentions_another_linked_account_is_kept():
     repo = FakeSepayRepository([VIETINBANK, VCB])
-    repo.simulate_race_duplicate = True
     service = SepayWebhookService(repo, lambda: None)
 
     result = service.process(
-        _payload(id=92751, content="Chuyen sang 9988776655", transferType="out")
+        _payload(id=92770, transferType="in", content="Ban gui thay 9988776655")
     )
-    assert result.status == "duplicate"
+
+    assert result.transaction_type == "income"
+    assert len(repo.created) == 1
+
+
+@pytest.mark.parametrize(
+    "in_overrides",
+    [
+        {"transferAmount": Decimal("1999999.00")},
+        {"transactionDate": "2026-12-31 14:40:00"},
+    ],
+)
+def test_different_amount_or_time_is_not_a_transfer(in_overrides):
+    repo = FakeSepayRepository([VIETINBANK, VCB])
+    service = SepayWebhookService(repo, lambda: None)
+
+    for side in _transfer_sides("Tra tien nha", "Luong", **in_overrides):
+        service.process(side)
+
+    assert [row["transaction_type"] for row in repo.created] == ["expense", "income"]
+
+
+def test_two_possible_payments_are_not_guessed():
+    repo = FakeSepayRepository([VIETINBANK, VCB])
+    service = SepayWebhookService(repo, lambda: None)
+    out_side, in_side = _transfer_sides("Tra tien", "Nhan tien")
+
+    service.process(out_side)
+    service.process(out_side.model_copy(update={"id": 92709}))
+    result = service.process(in_side)
+
+    assert result.transaction_type == "income"
+    assert len(repo.created) == 3
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("hoa don 12 3456", False),
+        ("don 91234567", False),
+        ("sang TK123456.", True),
+        ("123456", True),
+    ],
+)
+def test_an_account_number_must_be_written_in_one_piece(text, found):
+    assert mentions_account(text, "123456") is found
+    assert mentions_account("1234", "1234") is False
+
+
+PENDING = replace(VIETINBANK, verified=False, verification_code="KKB0A1B2C3D4")
+
+
+def test_an_outgoing_transfer_with_the_code_verifies_the_link():
+    repo = FakeSepayRepository([PENDING])
+    service = SepayWebhookService(repo, lambda: None)
+
+    assert service.process(_payload(id=1, content="mua ca phe")).status == "ignored"
+    assert repo.created == []
+    verified = service.process(_payload(id=2, content="CT DEN kkb0a1 b2c3d4-GD 99"))
+    assert verified.status == "created"
+    assert repo.linked_accounts[0].verified
+    assert service.process(_payload(id=3, content="mua ca phe")).status == "created"
+
+
+def test_sending_money_to_an_account_does_not_verify_it():
+    repo = FakeSepayRepository([PENDING])
+    service = SepayWebhookService(repo, lambda: None)
+
+    result = service.process(_payload(transferType="in", content="KKB0A1B2C3D4"))
+
+    assert result.status == "ignored"
+    assert not repo.linked_accounts[0].verified
+
+
+def test_an_unverified_claim_does_not_take_the_owners_transactions():
+    claim = replace(PENDING, id=9, user_id="user-2", account_id=900)
+    repo = FakeSepayRepository([claim, VIETINBANK])
+    service = SepayWebhookService(repo, lambda: None)
+
+    service.process(_payload())
+
+    assert repo.created[0]["user_id"] == "user-1"
+
+
+def test_the_same_number_at_another_bank_is_a_different_account():
+    other_bank = replace(VCB, user_id="user-2", account_number="102870123456")
+    repo = FakeSepayRepository([other_bank, VIETINBANK])
+    service = SepayWebhookService(repo, lambda: None)
+
+    service.process(_payload(gateway="Vietin Bank"))
+
+    assert repo.created[0]["user_id"] == "user-1"
+
+
+def test_another_users_row_with_the_same_key_does_not_block():
+    repo = FakeSepayRepository([VIETINBANK])
+    repo.created.append({"id": 0, "user_id": "user-2", "external_ref": "sepay:92704"})
+    service = SepayWebhookService(repo, lambda: FakeClassifier("Ăn uống", 0.9))
+
+    assert service.process(_payload()).status == "created"
+
+
+class BrokenClassifier:
+    def classify(self, text: str) -> ClassificationResult:
+        raise RuntimeError("model failed")
+
+
+def _unavailable_classifier():
+    raise RuntimeError("cannot load")
+
+
+@pytest.mark.parametrize("provider", [BrokenClassifier, _unavailable_classifier])
+def test_a_model_failure_keeps_the_payment_for_review(provider):
+    repo = FakeSepayRepository([VIETINBANK])
+
+    result = SepayWebhookService(repo, provider).process(_payload())
+
+    assert (result.status, result.needs_review) == ("created", True)
+    assert repo.created[0]["category_id"] is None
+
+
+def test_an_unreadable_date_keeps_the_payment_for_review():
+    repo = FakeSepayRepository([VIETINBANK])
+    service = SepayWebhookService(repo, lambda: FakeClassifier("Ăn uống", 0.95))
+
+    result = service.process(_payload(transactionDate="31/12/2026 2:30 PM"))
+
+    assert (result.status, result.needs_review) == ("created", True)
+    saved = datetime.fromisoformat(repo.created[0]["transaction_date"])
+    assert datetime.now(UTC) - saved < timedelta(minutes=1)
 
 
 def test_external_incoming_creates_income_for_review():
@@ -267,7 +415,7 @@ def test_external_incoming_creates_income_for_review():
     assert result.status == "created"
     assert result.transaction_type == "income"
     assert result.needs_review is True
-    assert repo.created[0]["pillar"] == "income"
+    assert "pillar" not in repo.created[0]
 
     repo.simulate_race_duplicate = True
     dup = service.process(_payload(id=92761, content="Luong", transferType="in"))
@@ -304,14 +452,6 @@ def test_sepay_helpers_cover_edge_cases():
         2026, 12, 31, 7, 30, tzinfo=UTC
     )
     assert extract_clean_description(_payload(content=None, description=None)) == ""
-    assert (
-        find_matching_counterparty_account(VIETINBANK, [VIETINBANK, SHORT_ACC], "!!!")
-        is None
-    )
-    assert (
-        find_matching_counterparty_account(VIETINBANK, [VIETINBANK, SHORT_ACC], "1234")
-        is None
-    )
     assert match_category(None, [], is_income=False) is None
     assert (
         match_category(
@@ -439,21 +579,13 @@ class _StubTable:
     def __init__(self, data, error=None):
         self._data = data
         self._error = error
+        self.filters: list[tuple] = []
 
-    def select(self, *_a, **_k):
+    def _step(self, *args, **_kwargs):
+        self.filters.append(args)
         return self
 
-    def insert(self, *_a, **_k):
-        return self
-
-    def eq(self, *_a, **_k):
-        return self
-
-    def or_(self, *_a, **_k):
-        return self
-
-    def limit(self, *_a, **_k):
-        return self
+    select = insert = update = eq = or_ = like = gte = lte = limit = _step
 
     def execute(self):
         if self._error is not None:
@@ -463,47 +595,79 @@ class _StubTable:
 
 class _StubClient:
     def __init__(self, data, error=None):
-        self._table = _StubTable(data, error=error)
+        self.query = _StubTable(data, error=error)
 
     def table(self, _name):
-        return self._table
+        return self.query
+
+    def rpc(self, name, params):
+        self.called = (name, params)
+        return self.query
 
 
-def test_supabase_sepay_repository_paths():
+DUPLICATE = APIError({"code": "23505", "message": "duplicate"})
+BROKEN = APIError({"code": "50000", "message": "boom"})
+
+
+def test_supabase_links():
     row = {
         "id": 1,
         "user_id": "u1",
         "account_id": 10,
         "bank_code": "VietinBank",
         "account_number": "102870123456",
+        "verification_code": "KKB1",
+        "verified_at": None,
     }
-    repo = SupabaseSepayRepository(_StubClient([row]))
-    assert repo.find_linked_account("102870123456").account_id == 10
-    assert len(repo.list_user_linked_accounts("u1")) == 1
-    assert repo.transaction_exists("sepay:1") is True
-
-    empty_repo = SupabaseSepayRepository(_StubClient([]))
-    assert empty_repo.find_linked_account("none") is None
-    assert empty_repo.transaction_exists("sepay:2") is False
-    assert empty_repo.create_transaction({}) is None
-
-    cat_repo = SupabaseSepayRepository(
-        _StubClient(
-            [{"id": 5, "name": "Ăn uống", "is_income": False, "pillar": "needs"}]
-        )
-    )
-    assert cat_repo.list_categories("u1")[0].id == 5
-
-    insert_repo = SupabaseSepayRepository(_StubClient([{"id": 77}]))
-    assert insert_repo.create_transaction({}) == 77
-
-    dup_repo = SupabaseSepayRepository(
-        _StubClient([], error=APIError({"code": "23505", "message": "duplicate"}))
-    )
-    assert dup_repo.create_transaction({}) is None
-
-    err_repo = SupabaseSepayRepository(
-        _StubClient([], error=APIError({"code": "50000", "message": "boom"}))
-    )
+    client = _StubClient([row, {**row, "id": 2, "verified_at": "2027-01-02"}])
+    repo = SupabaseSepayRepository(client)
+    assert [link.verified for link in repo.find_links("102870123456")] == [False, True]
+    assert ("is_active", True) in client.query.filters
+    assert ("accounts.is_archived", False) in client.query.filters
+    assert [link.id for link in repo.list_user_links("u1")] == [2]
+    assert repo.mark_verified(1) is True
+    assert SupabaseSepayRepository(_StubClient([])).mark_verified(1) is False
+    taken = SupabaseSepayRepository(_StubClient([], error=DUPLICATE))
+    assert taken.mark_verified(1) is False
     with pytest.raises(APIError):
-        err_repo.create_transaction({})
+        SupabaseSepayRepository(_StubClient([], error=BROKEN)).mark_verified(1)
+
+
+def test_supabase_transactions():
+    client = _StubClient([{"id": 77}])
+    repo = SupabaseSepayRepository(client)
+    assert repo.transaction_exists("u1", "sepay:1") is True
+    assert ("user_id", "u1") in client.query.filters
+    assert repo.create_transaction({}) == 77
+
+    empty = SupabaseSepayRepository(_StubClient([]))
+    assert empty.transaction_exists("u1", "sepay:2") is False
+    assert empty.create_transaction({}) is None
+    duplicate = SupabaseSepayRepository(_StubClient([], error=DUPLICATE))
+    assert duplicate.create_transaction({}) is None
+    with pytest.raises(APIError):
+        SupabaseSepayRepository(_StubClient([], error=BROKEN)).create_transaction({})
+
+    categories = _StubClient([{"id": 5, "name": "Ăn uống", "is_income": False}])
+    assert SupabaseSepayRepository(categories).list_categories("u1")[0].id == 5
+
+
+def test_supabase_transfer_sides():
+    now = datetime(2026, 12, 31, 7, 30, tzinfo=UTC)
+    row = {"id": 3, "transaction_date": now.isoformat(), "raw_description": None}
+    client = _StubClient([{**row, "account_id": 9}, {**row, "account_id": None}])
+    entries = SupabaseSepayRepository(client).find_bank_entries(
+        "u1", kind="income", amount=Decimal("5.00"), since=now, until=now
+    )
+    assert entries == [BankEntry(id=3, account_id=9, transaction_date=now)]
+    assert ("user_id", "u1") in client.query.filters
+    assert ("amount", "5.00") in client.query.filters
+
+    merge = _StubClient(True)
+    assert SupabaseSepayRepository(merge).merge_transfer(
+        "u1", out_id=1, in_id=2, verified=False
+    )
+    assert merge.called == (
+        "merge_sepay_transfer",
+        {"p_user_id": "u1", "p_out_id": 1, "p_in_id": 2, "p_verified": False},
+    )

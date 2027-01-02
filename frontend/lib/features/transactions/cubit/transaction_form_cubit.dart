@@ -230,6 +230,8 @@ class TransactionFormCubit extends Cubit<TransactionFormState> {
           'to_account_id': form.type == 'transfer' ? form.toAccountId : null,
           'transaction_date': form.date.toUtc().toIso8601String(),
           'fixed_expense_plan_id': fixedExpensePlanId,
+          // The user has just checked every field.
+          'is_verified': true,
         });
       } else {
         await repository.addTransaction(

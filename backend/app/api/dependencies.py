@@ -10,10 +10,14 @@ from supabase import Client, ClientOptions, create_client
 from supabase_auth.errors import AuthApiError, AuthError
 
 from app.application.finance import FinanceService
+from app.application.linked_bank_accounts import BankLinkService
 from app.application.transactions import TransactionService
 from app.domain.transactions import TransactionError
 from app.infrastructure.config.settings import get_settings
 from app.infrastructure.repositories.finance import SupabaseFinanceQueries
+from app.infrastructure.repositories.linked_bank_accounts import (
+    SupabaseBankLinkRepository,
+)
 from app.infrastructure.repositories.transactions import SupabaseTransactionRepository
 
 bearer = HTTPBearer(auto_error=False)
@@ -70,9 +74,7 @@ def get_user_context(
             if error.code in {"23505", "23P01", "P0001"}:
                 raise HTTPException(409, "Record is duplicated or in use") from error
             if error.code in {"23503", "23514", "22P02"}:
-                raise HTTPException(
-                    422, "Invalid references or values"
-                ) from error
+                raise HTTPException(422, "Invalid references or values") from error
             if error.code == "42501":
                 raise HTTPException(403, "Operation is not permitted") from error
             if error.code in {"PGRST301", "PGRST303"}:
@@ -99,3 +101,10 @@ def get_finance_service(context: UserDependency) -> FinanceService:
 
 
 FinanceDependency = Annotated[FinanceService, Depends(get_finance_service)]
+
+
+def get_bank_link_service(context: UserDependency) -> BankLinkService:
+    return BankLinkService(SupabaseBankLinkRepository(context.client, context.user_id))
+
+
+BankLinkDependency = Annotated[BankLinkService, Depends(get_bank_link_service)]

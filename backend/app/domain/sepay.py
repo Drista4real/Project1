@@ -1,10 +1,22 @@
 """Domain models and repository port for SePay bank webhooks."""
 
+import re
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+def normalize_account_number(value: str) -> str:
+    """Keep alphanumeric characters only and uppercase for reliable matching."""
+    return re.sub(r"[^A-Za-z0-9]", "", value).upper()
+
+
+def normalize_bank(value: str) -> str:
+    """Compare bank names without case, spaces or punctuation."""
+    return re.sub(r"[^A-Za-z0-9]", "", value).lower()
 
 
 class SepayWebhookPayload(BaseModel):
@@ -33,6 +45,8 @@ class LinkedBankAccount:
     account_id: int
     bank_code: str
     account_number: str
+    verification_code: str = ""
+    verified: bool = False
 
 
 @dataclass(frozen=True)
@@ -40,12 +54,21 @@ class CategoryCandidate:
     id: int
     name: str
     is_income: bool
-    pillar: str | None = None
+
+
+@dataclass(frozen=True)
+class BankEntry:
+    """A stored bank transaction that may be one side of an internal transfer."""
+
+    id: int
+    account_id: int
+    transaction_date: datetime
+    description: str = ""
 
 
 @dataclass(frozen=True)
 class SepayWebhookResult:
-    status: Literal["created", "duplicate", "ignored", "skipped_internal_in"]
+    status: Literal["created", "duplicate", "ignored"]
     transaction_id: int | None = None
     transaction_type: Literal["income", "expense", "transfer"] | None = None
     needs_review: bool = False
@@ -54,18 +77,43 @@ class SepayWebhookResult:
 
 
 class SepayRepository(Protocol):
-    def find_linked_account(
-        self, account_number: str, *, provider: str = "sepay"
-    ) -> LinkedBankAccount | None: ...
+    def find_links(self, account_number: str) -> list[LinkedBankAccount]:
+        """Active links to this number at any bank, verified or not.
 
-    def list_user_linked_accounts(
-        self, user_id: str, *, provider: str = "sepay"
-    ) -> list[LinkedBankAccount]: ...
+        Links to archived wallets are left out.
+        """
+        ...
 
-    def transaction_exists(self, external_ref: str) -> bool: ...
+    def mark_verified(self, link_id: int) -> bool:
+        """Verify a link; False when another user already verified the account."""
+        ...
+
+    def list_user_links(self, user_id: str) -> list[LinkedBankAccount]:
+        """The user's active, verified links to wallets in use."""
+        ...
+
+    def transaction_exists(self, user_id: str, external_ref: str) -> bool: ...
 
     def list_categories(self, user_id: str) -> list[CategoryCandidate]: ...
 
     def create_transaction(self, data: dict) -> int | None:
         """Insert a transaction row; return its id or None on duplicate external_ref."""
+        ...
+
+    def find_bank_entries(
+        self,
+        user_id: str,
+        *,
+        kind: Literal["income", "expense"],
+        amount: Decimal,
+        since: datetime,
+        until: datetime,
+    ) -> list[BankEntry]:
+        """Bank transactions of this type and exact amount within the period."""
+        ...
+
+    def merge_transfer(
+        self, user_id: str, *, out_id: int, in_id: int, verified: bool
+    ) -> bool:
+        """Atomically turn the two sides into one transfer, kept under out_id."""
         ...

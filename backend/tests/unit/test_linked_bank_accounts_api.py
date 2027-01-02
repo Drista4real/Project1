@@ -51,7 +51,13 @@ class FakeQuery:
         if self._op == "select":
             return SimpleNamespace(data=list(matched))
         if self._op == "insert":
-            new_row = {"id": len(self.rows) + 1, **self._payload}
+            new_row = {
+                "id": len(self.rows) + 1,
+                "is_active": True,
+                "verification_code": "KKB0A1B2C3D4",
+                "verified_at": None,
+                **self._payload,
+            }
             self.rows.append(new_row)
             return SimpleNamespace(data=[new_row])
         if self._op == "update":
@@ -105,6 +111,8 @@ def test_crud_linked_bank_accounts():
         assert created["account_number"] == "102870123456"
         assert created["bank_code"] == "VietinBank"
         assert created["is_active"] is True
+        assert created["verification_code"] == "KKB0A1B2C3D4"
+        assert created["verified_at"] is None
 
         link_id = created["id"]
         list_res = client.get("/api/v1/linked-bank-accounts")
@@ -188,12 +196,22 @@ def test_validation_and_update_delete_edge_cases():
             ).status_code
             == 422
         )
+        # Nulls are refused, and verification covers a fixed bank and number.
+        for body in (
+            {"is_active": None},
+            {"bank_code": None},
+            {"bank_code": "ICB"},
+            {"verified_at": "2027-01-02T00:00:00Z"},
+        ):
+            response = client.patch(
+                f"/api/v1/linked-bank-accounts/{link_id}", json=body
+            )
+            assert response.status_code == 422, body
         patched = client.patch(
             f"/api/v1/linked-bank-accounts/{link_id}",
-            json={"account_id": 101, "bank_code": " ICB ", "account_name": "  "},
+            json={"account_id": 101, "account_name": "  "},
         )
         assert patched.status_code == 200
-        assert patched.json()["bank_code"] == "ICB"
         assert patched.json()["account_name"] is None
 
         assert (
@@ -203,5 +221,28 @@ def test_validation_and_update_delete_edge_cases():
             == 404
         )
         assert client.delete("/api/v1/linked-bank-accounts/999").status_code == 404
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_another_users_link_cannot_be_seen_changed_or_deleted():
+    client, fake = _client_with_fake_db()
+    foreign = {
+        "id": 7,
+        "user_id": "user-2",
+        "account_id": 900,
+        "bank_code": "VietinBank",
+        "account_number": "102870123456",
+        "is_active": True,
+        "verification_code": "KKBFFFFFFFFFF",
+        "verified_at": None,
+    }
+    fake.tables["linked_bank_accounts"].append(dict(foreign))
+    try:
+        url = "/api/v1/linked-bank-accounts"
+        assert client.get(url).json() == []
+        assert client.patch(f"{url}/7", json={"is_active": False}).status_code == 404
+        assert client.delete(f"{url}/7").status_code == 404
+        assert fake.tables["linked_bank_accounts"] == [foreign]
     finally:
         app.dependency_overrides.clear()

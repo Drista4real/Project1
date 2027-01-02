@@ -22,12 +22,15 @@ class SupabaseFinanceQueries:
         )
 
     def accounts(self) -> list[dict]:
-        """The owner's wallets in use, oldest first, with their bank link state."""
+        """The owner's wallets in use, oldest first, with their bank link state.
+
+        An unverified link receives nothing yet, so it does not count.
+        """
         rows = (
             self.client.table("accounts")
             .select(
                 "id, name, account_type, balance, currency, "
-                "linked_bank_accounts(is_active)"
+                "linked_bank_accounts(is_active, verified_at)"
             )
             .eq("user_id", self.user_id)
             .eq("is_archived", False)
@@ -39,7 +42,8 @@ class SupabaseFinanceQueries:
             {
                 **{k: v for k, v in row.items() if k != "linked_bank_accounts"},
                 "is_linked": any(
-                    link["is_active"] for link in row["linked_bank_accounts"]
+                    link["is_active"] and link["verified_at"] is not None
+                    for link in row["linked_bank_accounts"]
                 ),
             }
             for row in rows
