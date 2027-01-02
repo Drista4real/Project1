@@ -24,15 +24,21 @@ from app.domain.recurring_items import (
 class MonthEndForecastSource(Protocol):
     """The reads the forecast needs, scoped to one owner."""
 
-    def total_balance(self) -> Decimal: ...
+    def total_balance(self) -> Decimal:
+        """The sum of the wallets included in the total (ADR 0005)."""
+        ...
 
-    def savings_target(self) -> Decimal: ...
+    def savings_target(self) -> Decimal:
+        """The profile's monthly savings target; missing means zero."""
+        ...
 
     def first_entry_day(self) -> date | None:
         """The Vietnam day of the owner's oldest transaction of any kind."""
         ...
 
-    def recurring_items(self, kind: str) -> list[RecurringItem]: ...
+    def recurring_items(self, kind: str) -> list[RecurringItem]:
+        """The owner's active recurring items of one kind."""
+        ...
 
     def entries(self, kind: str, start: date, end: date) -> list[LedgerEntry]:
         """The owner's ``kind`` transactions from ``start`` through ``end``."""
@@ -78,7 +84,9 @@ class MonthEndForecastService:
             MonthEndForecastInputs(
                 total_balance=self.source.total_balance(),
                 expected_income=expected_income(
-                    incomes, settle_month(incomes, received, today), today
+                    incomes,
+                    settle_month(incomes, received, today, by_category=True),
+                    today,
                 ),
                 unpaid_fixed_expenses=unpaid_expenses(
                     bills, settlements[month_start], today

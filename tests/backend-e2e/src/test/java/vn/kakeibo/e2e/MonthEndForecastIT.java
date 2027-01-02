@@ -48,6 +48,23 @@ class MonthEndForecastIT {
     }
 
     @Test
+    void aWeeklyItemStartedTodayOwesOnlyItsLaterDates() {
+        Api owner = Api.newUser();
+        long cash = owner.account("Tiền mặt", "5000000");
+        owner.create("recurring_transactions", Map.of(
+            "amount", "200000", "transaction_type", "expense",
+            "description", "Học phí", "frequency", "weekly",
+            "start_date", TODAY.toString(), "next_execution_date", TODAY.toString()));
+        owner.transaction(Map.of("account_id", cash, "amount", "200000",
+            "transaction_type", "expense", "clean_description", "Học phí",
+            "transaction_date", noon(TODAY)));
+
+        int laterDates = (TODAY.lengthOfMonth() - TODAY.getDayOfMonth()) / 7;
+        money(expect(owner.get(FORECAST), 200), "inputs.unpaid_fixed_expenses",
+            String.valueOf(200000 * laterDates));
+    }
+
+    @Test
     void anotherUsersDataNeverEntersTheForecast() {
         Api owner = Api.newUser();
         owner.account("Ví", "5000000");

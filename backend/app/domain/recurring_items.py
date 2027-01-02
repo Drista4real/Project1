@@ -29,6 +29,7 @@ class RecurringItem:
     amount: Decimal
     category_id: int | None
     frequency: Frequency
+    start_date: date
     next_date: date
     end_date: date | None = None
 
@@ -50,7 +51,7 @@ class MonthSettlement:
     """The entries of one month that settle a recurring item."""
 
     entry_ids: frozenset[int]
-    #: How many due dates of each item are settled, by item id.
+    #: How many due dates since its start each item has settled, by item id.
     settled: dict[int, int]
 
 
@@ -63,8 +64,9 @@ def due_dates(item: RecurringItem, month: date) -> list[date]:
     """The item's due dates in the month of ``month``, earliest first.
 
     ``next_date`` only moves when the user edits it, so the schedule is
-    repeated from it in both directions. A day the month lacks falls on the
-    month's last day.
+    repeated from it in both directions, before ``start_date`` too: the bill
+    was often paid before the user entered it here. A day the month lacks
+    falls on the month's last day.
     """
     first, last = month_bounds(month)
     if item.frequency in _STEP_DAYS:
@@ -96,9 +98,7 @@ def _same_amount_and_kind(item: RecurringItem, entry: LedgerEntry) -> bool:
     """The exact amount, with the category, the marker or the name agreeing."""
     if entry.amount != item.amount:
         return False
-    if entry.marked_fixed or (
-        item.category_id is not None and entry.category_id == item.category_id
-    ):
+    if entry.marked_fixed or _same_category(item, entry):
         return True
     name = _words(item.description)
     return bool(name) and any(f" {name} " in f" {_words(n)} " for n in entry.notes)
@@ -110,14 +110,33 @@ def _same_name(item: RecurringItem, entry: LedgerEntry) -> bool:
     return bool(name) and any(_words(note) == name for note in entry.notes)
 
 
+def _same_category(item: RecurringItem, entry: LedgerEntry) -> bool:
+    """Both have a category and it is the same one."""
+    return item.category_id is not None and entry.category_id == item.category_id
+
+
+def _dates_since_start(item: RecurringItem, month: date) -> list[date]:
+    """The month's due dates that exist for the user, from the start date on."""
+    return [day for day in due_dates(item, month) if day >= item.start_date]
+
+
 def settle_month(
-    items: Iterable[RecurringItem], entries: Iterable[LedgerEntry], month: date
+    items: Iterable[RecurringItem],
+    entries: Iterable[LedgerEntry],
+    month: date,
+    *,
+    by_category: bool = False,
 ) -> MonthSettlement:
     """Match the entries of one month to the items due in it.
 
     An entry settles at most one due date and an item takes at most as many
     entries as it has due dates in the month. The stricter rule goes first,
     so an entry with the exact amount is not taken by another item's name.
+    ``by_category`` lets the category alone match; it is for income, where a
+    missed match counts the same money twice.
+
+    Entries before the item's start are still that item, so they stay out of
+    flexible spending, but they settle none of the dates since the start.
     """
     first, last = month_bounds(month)
     free = sorted(
@@ -125,17 +144,35 @@ def settle_month(
         key=lambda entry: (entry.day, entry.id),
     )
     ordered = sorted(items, key=lambda item: item.id)
-    room = {item.id: len(due_dates(item, month)) for item in ordered}
-    settled = dict.fromkeys(room, 0)
+    rules = [_same_amount_and_kind, _same_name]
+    if by_category:
+        rules.append(_same_category)
     taken: set[int] = set()
-    for matches in (_same_amount_and_kind, _same_name):
-        for item in ordered:
-            for entry in free:
-                if settled[item.id] >= room[item.id]:
-                    break
-                if entry.id not in taken and matches(item, entry):
-                    taken.add(entry.id)
-                    settled[item.id] += 1
+
+    def claim(since_start: bool, room: dict[int, int]) -> dict[int, int]:
+        """Take entries on one side of each item's start, up to its room."""
+        claimed = dict.fromkeys(room, 0)
+        for matches in rules:
+            for item in ordered:
+                for entry in free:
+                    if claimed[item.id] >= room[item.id]:
+                        break
+                    if (
+                        entry.id not in taken
+                        and (entry.day >= item.start_date) is since_start
+                        and matches(item, entry)
+                    ):
+                        taken.add(entry.id)
+                        claimed[item.id] += 1
+        return claimed
+
+    settled = claim(
+        True, {item.id: len(_dates_since_start(item, month)) for item in ordered}
+    )
+    claim(
+        False,
+        {item.id: len(due_dates(item, month)) - settled[item.id] for item in ordered},
+    )
     return MonthSettlement(entry_ids=frozenset(taken), settled=settled)
 
 
@@ -144,7 +181,11 @@ def _open_dates(item: RecurringItem, settled: int, today: date) -> list[date]:
 
     A date before ``next_date`` is closed: the user moved the item past it.
     """
-    return [day for day in due_dates(item, today)[settled:] if day >= item.next_date]
+    return [
+        day
+        for day in _dates_since_start(item, today)[settled:]
+        if day >= item.next_date
+    ]
 
 
 def unpaid_expenses(

@@ -21,6 +21,7 @@ def _vietnam_day(moment: str) -> date:
 
 
 def _midnight(day: date) -> datetime:
+    """The moment ``day`` starts in Vietnam."""
     return datetime.combine(day, time.min, tzinfo=LOCAL_TIMEZONE)
 
 
@@ -33,12 +34,15 @@ class SupabaseMonthEndForecastSource:
         self.setup = SupabaseSetupDefaultsSource(client, user_id)
 
     def total_balance(self) -> Decimal:
+        """The sum of the wallets included in the total (ADR 0005)."""
         return Decimal(self.setup.available_balance())
 
     def savings_target(self) -> Decimal:
+        """The profile's monthly savings target; missing means zero."""
         return Decimal(str(self.setup.profile().get("monthly_savings_target") or 0))
 
     def first_entry_day(self) -> date | None:
+        """The Vietnam day of the owner's oldest transaction of any kind."""
         rows = (
             self.client.table("transactions")
             .select("transaction_date")
@@ -51,13 +55,14 @@ class SupabaseMonthEndForecastSource:
         return _vietnam_day(rows[0]["transaction_date"]) if rows else None
 
     def recurring_items(self, kind: str) -> list[RecurringItem]:
+        """The owner's active recurring items of one kind."""
         rows = (
             active_recurring(
                 self.client,
                 self.user_id,
                 kind,
                 "id,description,amount,category_id,frequency,"
-                "next_execution_date,end_date",
+                "start_date,next_execution_date,end_date",
             )
             .order("id")
             .execute()
@@ -71,6 +76,7 @@ class SupabaseMonthEndForecastSource:
                 amount=Decimal(str(row["amount"])),
                 category_id=row["category_id"],
                 frequency=row["frequency"],
+                start_date=date.fromisoformat(row["start_date"]),
                 next_date=date.fromisoformat(row["next_execution_date"]),
                 end_date=(
                     date.fromisoformat(row["end_date"]) if row["end_date"] else None
@@ -80,6 +86,7 @@ class SupabaseMonthEndForecastSource:
         ]
 
     def entries(self, kind: str, start: date, end: date) -> list[LedgerEntry]:
+        """The owner's ``kind`` transactions from ``start`` through ``end``."""
         rows = ledger_rows(
             self.client,
             self.user_id,

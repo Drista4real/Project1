@@ -2,12 +2,15 @@
 
 from datetime import date
 
+from postgrest import SyncSelectRequestBuilder
 from supabase import Client
 
 from app.infrastructure.repositories.account_totals import included_account_total
 
 
-def active_recurring(client: Client, user_id: str, kind: str, columns: str):
+def active_recurring(
+    client: Client, user_id: str, kind: str, columns: str
+) -> SyncSelectRequestBuilder:
     """The query of the owner's active recurring items of one kind."""
     return (
         client.table("recurring_transactions")

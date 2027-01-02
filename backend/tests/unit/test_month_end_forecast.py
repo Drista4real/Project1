@@ -104,6 +104,7 @@ def _item(**overrides) -> RecurringItem:
         "amount": Decimal("1500000"),
         "category_id": 7,
         "frequency": "monthly",
+        "start_date": date(2026, 1, 5),
         "next_date": date(2027, 1, 5),
     }
     return RecurringItem(**(values | overrides))
@@ -209,6 +210,51 @@ class TestSettlement:
         assert coming(date(2027, 1, 25)) == Decimal("1500000")
         assert coming(date(2027, 1, 25), _entry(category_id=7)) == 0
 
+    def test_payments_settle_only_the_dates_since_the_item_started(self):
+        start = date(2027, 1, 20)
+        item = _item(frequency="weekly", start_date=start, next_date=start)
+        paid = [
+            _entry(id=day, day=date(2027, 1, day), category_id=7) for day in (20, 27)
+        ]
+        settlement = settle_month([item], paid, start)
+        assert unpaid_expenses([item], settlement, date(2027, 1, 28)) == 0
+        settlement = settle_month([item], paid[:1], start)
+        assert unpaid_expenses([item], settlement, start) == item.amount
+        assert expected_income([item], settlement, start) == item.amount
+
+    def test_an_entry_before_the_start_does_not_pay_a_later_date(self):
+        # The entry is still that fixed expense, so it is not flexible spending.
+        item = _item(start_date=TODAY, next_date=TODAY)
+        settlement = settle_month([item], [_entry(category_id=7)], TODAY)
+        assert settlement.entry_ids == {1}
+        assert unpaid_expenses([item], settlement, TODAY) == item.amount
+
+    def test_earlier_entries_leave_room_for_those_since_the_start(self):
+        start = date(2027, 1, 20)
+        item = _item(frequency="weekly", start_date=start, next_date=start)
+        entries = [
+            _entry(id=day, day=date(2027, 1, day), category_id=7)
+            for day in (2, 3, 4, 5, 6, 20, 27)
+        ]
+        settlement = settle_month([item], entries, start)
+        assert settlement.settled == {1: 2}
+        assert settlement.entry_ids == {2, 3, 20, 27}
+
+    def test_a_salary_of_another_amount_is_received_by_its_category(self):
+        item = _item(
+            description="Lương", amount=Decimal("10000000"), next_date=TODAY
+        )
+        salary = _entry(
+            day=TODAY,
+            amount=Decimal("10200000"),
+            category_id=7,
+            notes=("CTY ABC TT LUONG T1",),
+        )
+        received = settle_month([item], [salary], TODAY, by_category=True)
+        assert expected_income([item], received, TODAY) == 0
+        # An expense needs more than its category to hide a bill.
+        assert settle_month([item], [salary], TODAY).settled == {1: 0}
+
 
 class _Source:
     """In-memory reads; ``entries`` applies the day range as the adapter does."""
@@ -292,6 +338,14 @@ class TestService:
         assert result.inputs.days_left == 1
         assert result.daily_spendable == Decimal("4500000")
 
+    def test_a_received_salary_is_not_expected_again(self):
+        source = _Source(
+            incomes=[_item(next_date=TODAY)],
+            received=[_entry(day=TODAY, amount=Decimal("1700000"), category_id=7)],
+        )
+        result = MonthEndForecastService(source).load(TODAY)
+        assert result.inputs.expected_income == 0
+
     def test_expected_income_of_this_month_is_added(self):
         source = _Source(incomes=[_item(next_date=date(2027, 1, 25))])
         result = MonthEndForecastService(source).load(TODAY)
@@ -359,6 +413,7 @@ class TestSupabaseSource:
             "amount": 1500000.0,
             "category_id": 7,
             "frequency": "monthly",
+            "start_date": "2026-01-05",
             "next_execution_date": "2027-01-05",
             "end_date": None,
         }
