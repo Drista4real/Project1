@@ -123,6 +123,7 @@ void main() {
 
       // Error state and retry -> empty state
       expect(find.text('Thử lại'), findsOneWidget);
+      expect(find.text('Liên kết tài khoản'), findsNothing);
       await tester.tap(find.text('Thử lại'));
       await tester.pumpAndSettle();
       expect(

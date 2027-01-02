@@ -159,11 +159,13 @@ class _LinkedBankAccountsScreenState extends State<LinkedBankAccountsScreen> {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Liên kết ngân hàng')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _loading ? null : _openAddSheet,
-        icon: const Icon(Icons.add_link),
-        label: const Text('Liên kết tài khoản'),
-      ),
+      floatingActionButton: (_loading || _error != null)
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _openAddSheet,
+              icon: const Icon(Icons.add_link),
+              label: const Text('Liên kết tài khoản'),
+            ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
