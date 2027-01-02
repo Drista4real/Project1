@@ -111,37 +111,4 @@ void main() {
       );
     },
   );
-
-  testWidgets('a guessed transfer is confirmed without a category', (
-    tester,
-  ) async {
-    final now = DateTime.now();
-    final repo = _ReviewRepo(
-      Transaction(
-        id: 43,
-        userId: 'user-1',
-        accountId: 1,
-        confidenceScore: 0,
-        amount: 2000000,
-        transactionType: 'transfer',
-        rawDescription: 'Chuyen tien',
-        transactionDate: now,
-        createdAt: now,
-        isVerified: false,
-        externalRef: 'sepay:92707',
-      ),
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: TransactionDetailScreen(transactionId: 43, repository: repo),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Đúng, xác nhận chuyển tiền'));
-    await tester.pumpAndSettle();
-
-    expect(repo.updated, {'is_verified': true});
-    expect(find.text('Đúng, xác nhận chuyển tiền'), findsNothing);
-  });
 }

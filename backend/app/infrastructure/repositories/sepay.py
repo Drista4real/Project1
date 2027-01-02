@@ -64,17 +64,19 @@ class SupabaseSepayRepository:
         result = self._active_links().eq("user_id", user_id).execute()
         return [link for link in map(_link, result.data) if link.verified]
 
-    def transaction_exists(self, user_id: str, external_ref: str) -> bool:
-        return any(
-            self.client.table("transactions")
-            .select("id")
-            .eq("user_id", user_id)
-            .eq(column, external_ref)
-            .limit(1)
-            .execute()
-            .data
-            for column in ("external_ref", "counterpart_ref")
-        )
+    def find_delivery(self, user_id: str, external_ref: str) -> int | None:
+        for column in ("external_ref", "counterpart_ref"):
+            result = (
+                self.client.table("transactions")
+                .select("id")
+                .eq("user_id", user_id)
+                .eq(column, external_ref)
+                .limit(1)
+                .execute()
+            )
+            if result.data:
+                return int(result.data[0]["id"])
+        return None
 
     def list_categories(self, user_id: str) -> list[CategoryCandidate]:
         result = (
@@ -134,16 +136,14 @@ class SupabaseSepayRepository:
             if row["account_id"] is not None
         ]
 
-    def merge_transfer(
-        self, user_id: str, *, out_id: int, in_id: int, verified: bool
-    ) -> bool:
+    def merge_transfer(self, user_id: str, *, out_id: int, in_id: int) -> bool:
         result = self.client.rpc(
             "merge_sepay_transfer",
             {
                 "p_user_id": user_id,
                 "p_out_id": out_id,
                 "p_in_id": in_id,
-                "p_verified": verified,
+                "p_verified": True,
             },
         ).execute()
         return result.data is True

@@ -29,11 +29,8 @@ logger = logging.getLogger(__name__)
 
 VN_TZ = timezone(timedelta(hours=7))
 
-# How far apart the two sides of an internal transfer may be. Without an account
-# number in either description only the amount and time match, so the period is
-# shorter and the user is asked to check the result.
-NAMED_TRANSFER_WINDOW = timedelta(minutes=30)
-UNNAMED_TRANSFER_WINDOW = timedelta(minutes=5)
+# How far apart the two sides of an internal transfer may be.
+TRANSFER_WINDOW = timedelta(minutes=30)
 
 # Maps PhoBERT LoRA labels to keywords in Kakeibo system/user category names.
 _LABEL_CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
@@ -119,9 +116,9 @@ class SepayWebhookService:
         source = self._verified_link(payload, match_text)
         if source is None:
             return SepayWebhookResult(status="ignored")
-        external_ref = f"sepay:{payload.id}"
-        if self.repository.transaction_exists(source.user_id, external_ref):
-            return SepayWebhookResult(status="duplicate")
+        kind: Literal["income", "expense"] = (
+            "income" if payload.transferType == "in" else "expense"
+        )
 
         try:
             transaction_date = parse_sepay_datetime(payload.transactionDate)
@@ -131,10 +128,27 @@ class SepayWebhookService:
             transaction_date = datetime.now(UTC).replace(microsecond=0)
             date_known = False
 
+        def merge(transaction_id: int) -> SepayWebhookResult | None:
+            # An arrival time says nothing about when the money moved.
+            if not date_known:
+                return None
+            entry = BankEntry(
+                id=transaction_id,
+                account_id=source.account_id,
+                transaction_date=transaction_date,
+                description=match_text,
+            )
+            return self._merge_transfer(
+                source.user_id, entry, kind, payload.transferAmount
+            )
+
+        external_ref = f"sepay:{payload.id}"
+        stored_id = self.repository.find_delivery(source.user_id, external_ref)
+        if stored_id is not None:
+            # The first delivery may have failed between storing and merging.
+            return merge(stored_id) or SepayWebhookResult(status="duplicate")
+
         clean_description = extract_clean_description(payload) or None
-        kind: Literal["income", "expense"] = (
-            "income" if payload.transferType == "in" else "expense"
-        )
         prediction = (
             self._classify(payload.id, clean_description)
             if kind == "expense" and clean_description
@@ -156,7 +170,9 @@ class SepayWebhookService:
             else None
         )
         is_verified = (
-            label is not None and confidence >= self.confidence_threshold and date_known
+            category is not None
+            and confidence >= self.confidence_threshold
+            and date_known
         )
         # No pillar: reports then follow the category, also after the user
         # corrects it.
@@ -180,20 +196,7 @@ class SepayWebhookService:
         if created_id is None:
             return SepayWebhookResult(status="duplicate")
 
-        # An arrival time says nothing about when the money moved.
-        if date_known:
-            entry = BankEntry(
-                id=created_id,
-                account_id=source.account_id,
-                transaction_date=transaction_date,
-                description=match_text,
-            )
-            merged = self._merge_transfer(
-                source.user_id, entry, kind, payload.transferAmount
-            )
-            if merged is not None:
-                return merged
-        return SepayWebhookResult(
+        return merge(created_id) or SepayWebhookResult(
             status="created",
             transaction_id=created_id,
             transaction_type=kind,
@@ -210,18 +213,29 @@ class SepayWebhookService:
         Only money leaving the account proves control of it. Anyone can send a
         small amount with their own code to somebody else's account.
         """
-        bank = normalize_bank(payload.gateway)
-        links = [
-            link
-            for link in self.repository.find_links(
-                normalize_account_number(payload.accountNumber)
+
+        def ignore(reason: str) -> None:
+            logger.warning(
+                "SePay %s from %r ignored: %s", payload.id, payload.gateway, reason
             )
-            if normalize_bank(link.bank_code) == bank
-        ]
+
+        bank = normalize_bank(payload.gateway)
+        same_number = self.repository.find_links(
+            normalize_account_number(payload.accountNumber)
+        )
+        links = [link for link in same_number if normalize_bank(link.bank_code) == bank]
+        if not links:
+            ignore(
+                "the account is linked under another bank name"
+                if same_number
+                else "no active link to this account"
+            )
+            return None
         for link in links:
             if link.verified:
                 return link
         if payload.transferType != "out":
+            ignore("the link is not verified")
             return None
         compact = normalize_account_number(text)
         for link in links:
@@ -231,6 +245,7 @@ class SepayWebhookService:
                 and self.repository.mark_verified(link.id)
             ):
                 return link
+        ignore("the link is not verified and no valid code was sent")
         return None
 
     def _classify(self, payload_id: int, text: str) -> ClassificationResult | None:
@@ -251,6 +266,10 @@ class SepayWebhookService:
     ) -> SepayWebhookResult | None:
         """Merge with the other side, if it is stored. Otherwise keep the entry.
 
+        One side must name the other's account number. Equal amounts close in
+        time can be a payment and an unrelated refund, and merging deletes the
+        income.
+
         Each webhook stores its row before looking, so the later one always
         finds the earlier one, in either order.
         """
@@ -265,14 +284,11 @@ class SepayWebhookService:
                 user_id,
                 kind="expense" if kind == "income" else "income",
                 amount=amount,
-                since=entry.transaction_date - NAMED_TRANSFER_WINDOW,
-                until=entry.transaction_date + NAMED_TRANSFER_WINDOW,
+                since=entry.transaction_date - TRANSFER_WINDOW,
+                until=entry.transaction_date + TRANSFER_WINDOW,
             )
             if other.account_id != entry.account_id and other.account_id in numbers
         ]
-
-        def gap(other: BankEntry) -> timedelta:
-            return abs(other.transaction_date - entry.transaction_date)
 
         def named(other: BankEntry) -> bool:
             return any(
@@ -283,24 +299,21 @@ class SepayWebhookService:
                 for number in numbers.get(entry.account_id, [])
             )
 
-        matches = sorted(filter(named, candidates), key=gap)
-        verified = bool(matches)
-        if not matches:
-            matches = [o for o in candidates if gap(o) <= UNNAMED_TRANSFER_WINDOW]
-            if len(matches) != 1:
-                return None
-        other = matches[0]
+        other = min(
+            filter(named, candidates),
+            key=lambda o: abs(o.transaction_date - entry.transaction_date),
+            default=None,
+        )
+        if other is None:
+            return None
         out_id, in_id = (
             (entry.id, other.id) if kind == "expense" else (other.id, entry.id)
         )
-        if not self.repository.merge_transfer(
-            user_id, out_id=out_id, in_id=in_id, verified=verified
-        ):
+        if not self.repository.merge_transfer(user_id, out_id=out_id, in_id=in_id):
             return None
         return SepayWebhookResult(
             status="created",
             transaction_id=out_id,
             transaction_type="transfer",
-            needs_review=not verified,
-            confidence_score=1.0 if verified else 0.0,
+            confidence_score=1.0,
         )

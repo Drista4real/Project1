@@ -5,17 +5,9 @@ import 'package:project_one/features/bank_links/linked_bank_accounts_repository.
 import 'package:project_one/features/finance/domain/entities/account.dart';
 import 'package:project_one/features/finance/domain/repositories/finance_repository.dart';
 
-const _supportedBanks = <String>[
-  'VietinBank',
-  'Vietcombank',
-  'MBBank',
-  'Techcombank',
-  'ACB',
-  'TPBank',
-  'BIDV',
-  'VPBank',
-  'Agribank',
-];
+/// Verification and expenses need SePay to report outgoing transfers of
+/// personal accounts. The first version supports only VietinBank.
+const _supportedBanks = <String>['VietinBank'];
 
 class LinkedBankAccountsScreen extends StatefulWidget {
   const LinkedBankAccountsScreen({
@@ -198,7 +190,7 @@ class _LinkedBankAccountsScreenState extends State<LinkedBankAccountsScreen> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Kết nối qua SePay Webhook (hỗ trợ VietinBank và các ngân hàng nội địa). Giao dịch tiền ra dưới ngưỡng tin cậy 80% sẽ được đánh dấu "Cần kiểm tra" trong Sổ thu chi.',
+                            'Kết nối qua SePay Webhook. Hiện chỉ hỗ trợ tài khoản cá nhân VietinBank. Giao dịch tiền ra dưới ngưỡng tin cậy 80% sẽ được đánh dấu "Cần kiểm tra" trong Sổ thu chi.',
                             style: TextStyle(
                               fontSize: 12.5,
                               color: scheme.onSurfaceVariant,

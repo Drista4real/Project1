@@ -92,7 +92,9 @@ class SepayRepository(Protocol):
         """The user's active, verified links to wallets in use."""
         ...
 
-    def transaction_exists(self, user_id: str, external_ref: str) -> bool: ...
+    def find_delivery(self, user_id: str, external_ref: str) -> int | None:
+        """The transaction that holds this delivery, merged or not."""
+        ...
 
     def list_categories(self, user_id: str) -> list[CategoryCandidate]: ...
 
@@ -112,8 +114,9 @@ class SepayRepository(Protocol):
         """Bank transactions of this type and exact amount within the period."""
         ...
 
-    def merge_transfer(
-        self, user_id: str, *, out_id: int, in_id: int, verified: bool
-    ) -> bool:
-        """Atomically turn the two sides into one transfer, kept under out_id."""
+    def merge_transfer(self, user_id: str, *, out_id: int, in_id: int) -> bool:
+        """Atomically turn the two sides into one transfer, kept under out_id.
+
+        False when either side is no longer a separate expense or income.
+        """
         ...

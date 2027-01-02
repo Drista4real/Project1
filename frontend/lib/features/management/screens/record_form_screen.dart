@@ -240,6 +240,10 @@ class _RecordFormScreenState extends State<RecordFormScreen> {
     }
     if (data.containsKey('account_id') && data['account_id'] == null) {
       data['account_id'] = _manualEntryAccountId();
+      if (data['account_id'] == null && widget.record == null) {
+        _cubit.reject(noManualEntryWalletMessage);
+        return;
+      }
     }
     await _cubit.save(data);
   }
@@ -252,6 +256,7 @@ class _RecordFormScreenState extends State<RecordFormScreen> {
           id: item['id'] as int,
           name: '${item['name']}',
           accountType: item['account_type'] as String?,
+          isLinked: item['is_linked'] == true,
         ),
   ].manualEntryWallet?.id;
 

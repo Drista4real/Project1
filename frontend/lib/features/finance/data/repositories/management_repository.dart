@@ -40,6 +40,17 @@ class BackendManagementRepository implements ManagementRepository {
       offset += batch.length;
       if (batch.isEmpty || offset >= (page['total'] as num).toInt()) break;
     }
+    if (resource == 'accounts') {
+      // Only the wallet API knows which wallets have a bank feed.
+      final wallets = await _client.request('GET', '/accounts') as List;
+      final linked = {
+        for (final wallet in wallets)
+          if ((wallet as Map)['is_linked'] == true) wallet['id'],
+      };
+      for (final item in items) {
+        item['is_linked'] = linked.contains(item['id']);
+      }
+    }
     return items;
   }
 

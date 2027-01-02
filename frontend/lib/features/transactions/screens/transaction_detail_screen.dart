@@ -55,20 +55,6 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
     }
   }
 
-  Future<void> _confirmTransfer(Transaction tx) async {
-    try {
-      await _repository.updateTransaction(tx.id, {'is_verified': true});
-      if (!mounted) return;
-      _changed = true;
-      await _load();
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('$error')));
-    }
-  }
-
   Future<void> _reviewCategory(Transaction tx) async {
     try {
       final categories = await _repository.getCategories();
@@ -192,7 +178,7 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
             : ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
-                  if (tx.needsReview) ...[
+                  if (tx.needsReview && tx.transactionType != 'transfer') ...[
                     Container(
                       margin: const EdgeInsets.only(bottom: 16),
                       padding: const EdgeInsets.all(14),
@@ -212,9 +198,7 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              tx.transactionType == 'transfer'
-                                  ? 'Có vẻ là chuyển tiền giữa hai ví của bạn. Nếu không phải, hãy chọn Sửa giao dịch.'
-                                  : 'Cần kiểm tra danh mục (tin cậy AI ${(tx.confidenceScore * 100).round()}%).',
+                              'Cần kiểm tra danh mục (tin cậy AI ${(tx.confidenceScore * 100).round()}%).',
                               style: const TextStyle(
                                 fontSize: 13,
                                 color: Color(0xFF92400E),
@@ -278,17 +262,11 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  if (tx.needsReview) ...[
+                  if (tx.needsReview && tx.transactionType != 'transfer') ...[
                     FilledButton.icon(
-                      onPressed: () => tx.transactionType == 'transfer'
-                          ? _confirmTransfer(tx)
-                          : _reviewCategory(tx),
+                      onPressed: () => _reviewCategory(tx),
                       icon: const Icon(Icons.check_circle_outline),
-                      label: Text(
-                        tx.transactionType == 'transfer'
-                            ? 'Đúng, xác nhận chuyển tiền'
-                            : 'Chọn lại danh mục & Xác nhận',
-                      ),
+                      label: const Text('Chọn lại danh mục & Xác nhận'),
                     ),
                     const SizedBox(height: 12),
                   ],
