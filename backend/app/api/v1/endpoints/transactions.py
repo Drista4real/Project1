@@ -1,10 +1,10 @@
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from app.api.dependencies import ServiceDependency
+from app.api.dependencies import ServiceDependency, UserDependency
 from app.domain.transactions import (
     Identifier,
     Money,
@@ -85,3 +85,30 @@ def update_transaction(
 def delete_transaction(transaction_id: Identifier, service: ServiceDependency):
     service.repository.delete(transaction_id)
     return Response(status_code=204)
+
+
+class SwitchTypeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_type: Literal["expense", "transfer"]
+    category_id: Identifier | None = None
+
+
+@router.post("/{transaction_id}/switch-type", response_model=Transaction)
+def switch_bank_transaction_type(
+    transaction_id: Identifier,
+    payload: SwitchTypeRequest,
+    context: UserDependency,
+):
+    result = context.client.rpc(
+        "switch_bank_transaction_type",
+        {
+            "p_transaction_id": transaction_id,
+            "p_target_type": payload.target_type,
+            "p_category_id": payload.category_id,
+        },
+    ).execute()
+    if not result.data:
+        raise ValueError("Transaction not found")
+    row = result.data[0] if isinstance(result.data, list) else result.data
+    return Transaction.model_validate(row)

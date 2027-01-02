@@ -55,6 +55,75 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
     }
   }
 
+  Future<void> _switchType(Transaction tx) async {
+    try {
+      if (tx.transactionType == 'expense') {
+        await _repository.switchBankTransactionType(
+          tx.id,
+          targetType: 'transfer',
+        );
+      } else {
+        final categories = await _repository.getCategories();
+        final expenses = categories
+            .where((c) => !c.isIncome)
+            .toList(growable: false);
+        if (!mounted || expenses.isEmpty) return;
+        final picked = await showModalBottomSheet<int>(
+          context: context,
+          builder: (ctx) => SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              children: [
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                  child: Text(
+                    'Chọn danh mục chi tiêu',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                ...expenses.map(
+                  (category) => ListTile(
+                    title: Text(category.name),
+                    onTap: () => Navigator.pop(ctx, category.id),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        if (picked == null || !mounted) return;
+        await _repository.switchBankTransactionType(
+          tx.id,
+          targetType: 'expense',
+          categoryId: picked,
+        );
+      }
+      if (!mounted) return;
+      _changed = true;
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+
+  Future<void> _confirmTransfer(Transaction tx) async {
+    try {
+      await _repository.updateTransaction(tx.id, {'is_verified': true});
+      if (!mounted) return;
+      _changed = true;
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+
   Future<void> _reviewCategory(Transaction tx) async {
     try {
       final categories = await _repository.getCategories();
@@ -267,6 +336,20 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
                       onPressed: () => _reviewCategory(tx),
                       icon: const Icon(Icons.check_circle_outline),
                       label: const Text('Chọn lại danh mục & Xác nhận'),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (tx.externalRef?.startsWith('sepay:') == true &&
+                      (tx.transactionType == 'expense' ||
+                          tx.transactionType == 'transfer')) ...[
+                    OutlinedButton.icon(
+                      onPressed: () => _switchType(tx),
+                      icon: const Icon(Icons.swap_horiz),
+                      label: Text(
+                        tx.transactionType == 'expense'
+                            ? 'Đổi thành chuyển ví'
+                            : 'Đổi thành chi tiêu',
+                      ),
                     ),
                     const SizedBox(height: 12),
                   ],

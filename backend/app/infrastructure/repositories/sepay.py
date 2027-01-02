@@ -147,3 +147,57 @@ class SupabaseSepayRepository:
             },
         ).execute()
         return result.data is True
+
+    def find_cash_account_id(self, user_id: str) -> int | None:
+        result = (
+            self.client.table("accounts")
+            .select("id")
+            .eq("user_id", user_id)
+            .eq("account_type", "cash")
+            .eq("is_archived", False)
+            .order("id")
+            .limit(1)
+            .execute()
+        )
+        return int(result.data[0]["id"]) if result.data else None
+
+    def is_bank_only_mode(self, user_id: str) -> bool:
+        result = (
+            self.client.table("profiles")
+            .select("bank_only_mode")
+            .eq("id", user_id)
+            .limit(1)
+            .execute()
+        )
+        if not result.data:
+            return False
+        return bool(result.data[0].get("bank_only_mode", False))
+
+    def record_sepay_transaction(self, data: dict) -> tuple[int | None, str]:
+        result = self.client.rpc(
+            "record_sepay_transaction",
+            {
+                "p_link_id": data["link_id"],
+                "p_bank_account_id": data["bank_account_id"],
+                "p_user_id": data["user_id"],
+                "p_account_id": data["account_id"],
+                "p_to_account_id": data["to_account_id"],
+                "p_category_id": data["category_id"],
+                "p_amount": data["amount"],
+                "p_transaction_type": data["transaction_type"],
+                "p_raw_description": data["raw_description"],
+                "p_clean_description": data["clean_description"],
+                "p_category_predicted": data["category_predicted"],
+                "p_confidence_score": data["confidence_score"],
+                "p_is_verified": data["is_verified"],
+                "p_transaction_date": data["transaction_date"],
+                "p_external_ref": data["external_ref"],
+                "p_sepay_id": data["sepay_id"],
+                "p_accumulated": data["accumulated"],
+            },
+        ).execute()
+        if not result.data:
+            return None, "ignored"
+        row = result.data[0]
+        tx_id = int(row["transaction_id"]) if row.get("transaction_id") else None
+        return tx_id, str(row.get("status", "created"))

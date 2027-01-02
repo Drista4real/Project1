@@ -717,3 +717,152 @@ def test_supabase_transfer_sides():
         "merge_sepay_transfer",
         {"p_user_id": "u1", "p_out_id": 1, "p_in_id": 2, "p_verified": True},
     )
+
+
+def test_atm_withdrawal_and_cash_deposit_detection():
+    from app.application.sepay import detect_cash_movement
+
+    assert detect_cash_movement("", "out") is None
+    assert detect_cash_movement("RUT TIEN MAT TAI ATM VCB", "out") == "atm_withdrawal"
+    assert detect_cash_movement("Rút tiền ATM 500k", "out") == "atm_withdrawal"
+    assert detect_cash_movement("ATM WITHDRAWAL 500000", "out") == "atm_withdrawal"
+    assert detect_cash_movement("NOP TIEN MAT TAI QUAY", "in") == "cash_deposit"
+    assert detect_cash_movement("Gửi tiền mặt vào TK", "in") == "cash_deposit"
+    # Similar wording that is NOT an ATM withdrawal or cash deposit
+    assert detect_cash_movement("Thanh toan hoa don atm", "out") is None
+    assert detect_cash_movement("Tra no tien mat cho Lan", "out") is None
+
+
+def test_atm_withdrawal_and_cash_deposit_record_transfer():
+    class CashRepo(FakeSepayRepository):
+        def __init__(self, links, *, cash_id=200, bank_only=False):
+            super().__init__(links)
+            self.cash_id = cash_id
+            self.bank_only = bank_only
+            self.recorded: list[dict] = []
+            self._refs: set[str] = set()
+
+        def find_cash_account_id(self, user_id: str) -> int | None:
+            return self.cash_id
+
+        def is_bank_only_mode(self, user_id: str) -> bool:
+            return self.bank_only
+
+        def record_sepay_transaction(self, data: dict) -> tuple[int | None, str]:
+            self.recorded.append(data)
+            if data["external_ref"] in self._refs:
+                return None, "duplicate"
+            self._refs.add(data["external_ref"])
+            return len(self.recorded), "created"
+
+    repo = CashRepo([VIETINBANK])
+    classifier = FakeClassifier("Khác", 0.3)
+    service = SepayWebhookService(repo, lambda: classifier)
+
+    atm = service.process(
+        _payload(
+            id=801,
+            content="RUT TIEN MAT TAI ATM",
+            transferType="out",
+            transferAmount=Decimal("500000.00"),
+            accumulated=Decimal("1500000.00"),
+        )
+    )
+    assert atm.transaction_type == "transfer"
+    assert atm.needs_review is False
+    assert repo.recorded[0]["account_id"] == 101
+    assert repo.recorded[0]["to_account_id"] == 200
+    assert repo.recorded[0]["accumulated"] == "1500000.00"
+    assert classifier.calls == []
+
+    deposit = service.process(
+        _payload(
+            id=802,
+            content="NOP TIEN MAT",
+            transferType="in",
+            transferAmount=Decimal("200000.00"),
+        )
+    )
+    assert deposit.transaction_type == "transfer"
+    assert repo.recorded[1]["account_id"] == 200
+    assert repo.recorded[1]["to_account_id"] == 101
+
+    # Duplicate via RPC returns duplicate
+    assert (
+        service.process(
+            _payload(id=801, content="RUT TIEN MAT TAI ATM", transferType="out")
+        ).status
+        == "duplicate"
+    )
+
+    # Bank-only mode turns ATM withdrawal into an expense
+    bank_only_repo = CashRepo([VIETINBANK], bank_only=True)
+    bank_only_service = SepayWebhookService(
+        bank_only_repo, lambda: FakeClassifier("Khác", 0.9)
+    )
+    res_bo = bank_only_service.process(
+        _payload(id=803, content="RUT ATM 500K", transferType="out")
+    )
+    assert res_bo.transaction_type == "expense"
+
+
+def test_supabase_cash_and_rpc_methods():
+    class _CashClient(_StubClient):
+        def table(self, name):
+            q = super().table(name)
+            q.order = lambda *_a, **_k: q
+            return q
+
+    cash_client = _CashClient([{"id": 99}])
+    assert SupabaseSepayRepository(cash_client).find_cash_account_id("u1") == 99
+    assert SupabaseSepayRepository(_CashClient([])).find_cash_account_id("u1") is None
+
+    bo_client = _StubClient([{"bank_only_mode": True}])
+    assert SupabaseSepayRepository(bo_client).is_bank_only_mode("u1") is True
+    assert SupabaseSepayRepository(_StubClient([])).is_bank_only_mode("u1") is False
+
+    rpc_client = _StubClient([{"transaction_id": 77, "status": "created"}])
+    assert SupabaseSepayRepository(rpc_client).record_sepay_transaction(
+        {
+            "link_id": 1,
+            "bank_account_id": 10,
+            "user_id": "u1",
+            "account_id": 10,
+            "to_account_id": None,
+            "category_id": None,
+            "amount": "100",
+            "transaction_type": "expense",
+            "raw_description": "x",
+            "clean_description": "x",
+            "category_predicted": None,
+            "confidence_score": 0.0,
+            "is_verified": False,
+            "transaction_date": "2026-12-31T00:00:00+00:00",
+            "external_ref": "sepay:1",
+            "sepay_id": 1,
+            "accumulated": None,
+        }
+    ) == (77, "created")
+
+    empty_rpc = _StubClient([])
+    assert SupabaseSepayRepository(empty_rpc).record_sepay_transaction(
+        {
+            "link_id": 1,
+            "bank_account_id": 10,
+            "user_id": "u1",
+            "account_id": 10,
+            "to_account_id": None,
+            "category_id": None,
+            "amount": "100",
+            "transaction_type": "expense",
+            "raw_description": "x",
+            "clean_description": "x",
+            "category_predicted": None,
+            "confidence_score": 0.0,
+            "is_verified": False,
+            "transaction_date": "2026-12-31T00:00:00+00:00",
+            "external_ref": "sepay:1",
+            "sepay_id": 1,
+            "accumulated": None,
+        }
+    ) == (None, "ignored")

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:project_one/app/app_dependencies.dart';
 import 'package:project_one/core/theme/app_theme.dart';
 import 'package:project_one/features/bank_links/linked_bank_accounts_repository.dart';
@@ -98,6 +99,17 @@ class _LinkedBankAccountsScreenState extends State<LinkedBankAccountsScreen> {
     }
   }
 
+  Future<void> _copyCode(String code) async {
+    await Clipboard.setData(ClipboardData(text: code));
+    if (mounted) _showNotice('Đã sao chép mã $code');
+  }
+
+  String _formatUpdatedAt(DateTime dt) {
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$hh:$mm ${dt.day}/${dt.month}/${dt.year}';
+  }
+
   Future<void> _toggleActive(LinkedBankAccountItem item, bool value) async {
     try {
       await _repository.update(item.id, isActive: value);
@@ -113,7 +125,7 @@ class _LinkedBankAccountsScreenState extends State<LinkedBankAccountsScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Hủy liên kết tài khoản?'),
         content: Text(
-          'Ngừng tự động ghi giao dịch từ ${item.bankCode} • ${item.accountNumber}. Các giao dịch đã lưu sẽ không bị xóa.',
+          'Ngừng tự động ghi giao dịch từ ${item.bankCode} • ${item.maskedAccountNumber}. Các giao dịch đã lưu sẽ không bị xóa.',
         ),
         actions: [
           TextButton(
@@ -266,7 +278,7 @@ class _LinkedBankAccountsScreenState extends State<LinkedBankAccountsScreen> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      'STK: ${item.accountNumber}',
+                                      'STK: ${item.maskedAccountNumber}',
                                       style: TextStyle(
                                         fontSize: 13,
                                         color: scheme.onSurface,
@@ -277,21 +289,47 @@ class _LinkedBankAccountsScreenState extends State<LinkedBankAccountsScreen> {
                                       'Ví: ${_walletName(item.accountId)} • ${!item.isActive
                                           ? 'Tạm tắt'
                                           : item.isVerified
-                                          ? 'Đang bật'
+                                          ? 'Đã liên kết'
                                           : 'Chờ xác minh'}',
                                       style: TextStyle(
                                         fontSize: 12,
                                         color: scheme.onSurfaceVariant,
                                       ),
                                     ),
+                                    if (item.isVerified &&
+                                        item.lastAccumulatedAt != null) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Cập nhật lúc ${_formatUpdatedAt(item.lastAccumulatedAt!)}',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
                                     if (!item.isVerified) ...[
                                       const SizedBox(height: 8),
-                                      SelectableText(
-                                        'Mã xác minh: ${item.verificationCode}',
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700,
-                                        ),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: SelectableText(
+                                              'Mã xác minh: ${item.verificationCode}',
+                                              style: const TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                          TextButton.icon(
+                                            onPressed: () =>
+                                                _copyCode(item.verificationCode),
+                                            icon: const Icon(
+                                              Icons.copy,
+                                              size: 15,
+                                            ),
+                                            label: const Text('Sao chép'),
+                                          ),
+                                        ],
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
@@ -299,6 +337,15 @@ class _LinkedBankAccountsScreenState extends State<LinkedBankAccountsScreen> {
                                         style: TextStyle(
                                           fontSize: 12,
                                           color: scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      const Text(
+                                        'Lưu ý: Chuyển tiền VÀO tài khoản này sẽ không xác minh được.',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppTheme.expenseCoral,
                                         ),
                                       ),
                                     ],

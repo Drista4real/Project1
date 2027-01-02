@@ -246,3 +246,78 @@ def test_another_users_link_cannot_be_seen_changed_or_deleted():
         assert fake.tables["linked_bank_accounts"] == [foreign]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_discrepancies_reconcile_and_switch_type():
+    from datetime import UTC, datetime, timedelta
+
+    client, fake = _client_with_fake_db()
+    fake.tables["transactions"] = []
+    fake.rpc_result = []
+
+    def fake_rpc(_name, _params):
+        return SimpleNamespace(execute=lambda: SimpleNamespace(data=fake.rpc_result))
+
+    fake.rpc = fake_rpc
+    fake.tables["linked_bank_accounts"].append(
+        {
+            "id": 1,
+            "user_id": "user-1",
+            "account_id": 101,
+            "bank_code": "VietinBank",
+            "account_number": "102870123456",
+            "is_active": True,
+            "verification_code": "KKB1234567890",
+            "verified_at": datetime.now(UTC).isoformat(),
+            "discrepancy_amount": "-50000",
+            "discrepancy_detected_at": (
+                datetime.now(UTC) - timedelta(hours=2)
+            ).isoformat(),
+        }
+    )
+    try:
+        diffs = client.get("/api/v1/linked-bank-accounts/discrepancies")
+        assert diffs.status_code == 200
+        assert len(diffs.json()) == 1
+
+        reconciled = client.post(
+            "/api/v1/linked-bank-accounts/1/reconcile",
+            json={
+                "entries": [
+                    {
+                        "amount": 50000,
+                        "transaction_type": "expense",
+                        "description": "Phí SMS bị thiếu",
+                    }
+                ]
+            },
+        )
+        assert reconciled.status_code == 200
+        assert float(reconciled.json()["discrepancy_amount"]) == 0
+        assert fake.tables["transactions"][0]["skip_balance_sync"] is True
+
+        now = datetime.now(UTC).isoformat()
+        fake.rpc_result = [
+            {
+                "id": 55,
+                "user_id": "00000000-0000-0000-0000-000000000001",
+                "account_id": 101,
+                "to_account_id": 200,
+                "category_id": None,
+                "amount": "500000.00",
+                "transaction_type": "transfer",
+                "transaction_date": now,
+                "created_at": now,
+                "updated_at": now,
+                "is_verified": True,
+                "external_ref": "sepay:55",
+            }
+        ]
+        switched = client.post(
+            "/api/v1/transactions/55/switch-type",
+            json={"target_type": "transfer"},
+        )
+        assert switched.status_code == 200
+        assert switched.json()["transaction_type"] == "transfer"
+    finally:
+        app.dependency_overrides.clear()

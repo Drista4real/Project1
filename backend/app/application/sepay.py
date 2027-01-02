@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
@@ -41,6 +42,43 @@ _LABEL_CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
     "Y tế": ("khám chữa bệnh", "thuốc men", "y tế", "sức khỏe"),
     "Khác": ("chi phí phát sinh khác", "khác"),
 }
+
+_ATM_WITHDRAWAL_PATTERNS = (
+    re.compile(r"\bRUT\s*(?:TIEN\s*(?:MAT\s*)?)?(?:TAI\s*)?ATM\b"),
+    re.compile(r"\bATM\s+WITHDRAW(?:AL)?\b"),
+    re.compile(r"\bRUT\s+TIEN\s+MAT\b"),
+    re.compile(r"\bCASH\s+WITHDRAW(?:AL)?\b"),
+)
+
+_CASH_DEPOSIT_PATTERNS = (
+    re.compile(r"\bNOP\s+TIEN\s+MAT\b"),
+    re.compile(r"\bGUI\s+TIEN\s+MAT\b"),
+    re.compile(r"\bCASH\s+DEPOSIT\b"),
+    re.compile(r"\bCDM\s+(?:DEPOSIT|NOP\s+TIEN)\b"),
+)
+
+
+def _strip_accents_upper(value: str) -> str:
+    normalized = unicodedata.normalize("NFD", value)
+    ascii_only = "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
+    ascii_only = ascii_only.replace("đ", "d").replace("Đ", "D")
+    return re.sub(r"\s+", " ", ascii_only).strip().upper()
+
+
+def detect_cash_movement(text: str, transfer_type: str) -> str | None:
+    """Detect ATM withdrawal ('atm_withdrawal') or cash deposit ('cash_deposit')."""
+    if not text:
+        return None
+    upper = _strip_accents_upper(text)
+    if transfer_type == "out":
+        for pattern in _ATM_WITHDRAWAL_PATTERNS:
+            if pattern.search(upper):
+                return "atm_withdrawal"
+    elif transfer_type == "in":
+        for pattern in _CASH_DEPOSIT_PATTERNS:
+            if pattern.search(upper):
+                return "cash_deposit"
+    return None
 
 
 def parse_sepay_datetime(raw: str) -> datetime:
@@ -149,6 +187,60 @@ class SepayWebhookService:
             return merge(stored_id) or SepayWebhookResult(status="duplicate")
 
         clean_description = extract_clean_description(payload) or None
+        accumulated = (
+            payload.accumulated
+            if payload.accumulated is not None and payload.accumulated > 0
+            else None
+        )
+
+        # Check ATM withdrawal / cash deposit BEFORE PhoBERT (KZ-23 D1).
+        cash_movement = detect_cash_movement(match_text, payload.transferType)
+        if cash_movement is not None:
+            find_cash = getattr(self.repository, "find_cash_account_id", None)
+            is_bank_only = getattr(self.repository, "is_bank_only_mode", None)
+            cash_id = (
+                None
+                if (callable(is_bank_only) and is_bank_only(source.user_id))
+                or not callable(find_cash)
+                else find_cash(source.user_id)
+            )
+            if cash_id is not None and cash_id != source.account_id:
+                from_id = (
+                    source.account_id if cash_movement == "atm_withdrawal" else cash_id
+                )
+                to_id = (
+                    cash_id if cash_movement == "atm_withdrawal" else source.account_id
+                )
+                tx_id = self._persist_transaction(
+                    source=source,
+                    account_id=from_id,
+                    to_account_id=to_id,
+                    category_id=None,
+                    amount=payload.transferAmount,
+                    kind="transfer",
+                    raw_description=raw_description or None,
+                    clean_description=clean_description,
+                    label=None,
+                    confidence=1.0,
+                    is_verified=True,
+                    transaction_date=transaction_date,
+                    external_ref=external_ref,
+                    sepay_id=payload.id,
+                    accumulated=accumulated,
+                )
+                if tx_id is None:
+                    return SepayWebhookResult(status="duplicate")
+                return SepayWebhookResult(
+                    status="created",
+                    transaction_id=tx_id,
+                    transaction_type="transfer",
+                    needs_review=False,
+                    confidence_score=1.0,
+                )
+
+        kind: Literal["income", "expense"] = (
+            "income" if payload.transferType == "in" else "expense"
+        )
         prediction = (
             self._classify(payload.id, clean_description)
             if kind == "expense" and clean_description
@@ -176,22 +268,22 @@ class SepayWebhookService:
         )
         # No pillar: reports then follow the category, also after the user
         # corrects it.
-        created_id = self.repository.create_transaction(
-            {
-                "user_id": source.user_id,
-                "account_id": source.account_id,
-                "to_account_id": None,
-                "category_id": category.id if category else None,
-                "amount": str(payload.transferAmount),
-                "transaction_type": kind,
-                "raw_description": raw_description or None,
-                "clean_description": clean_description,
-                "category_predicted": label,
-                "confidence_score": confidence,
-                "is_verified": is_verified,
-                "transaction_date": transaction_date.isoformat(),
-                "external_ref": external_ref,
-            }
+        created_id = self._persist_transaction(
+            source=source,
+            account_id=source.account_id,
+            to_account_id=None,
+            category_id=category.id if category else None,
+            amount=payload.transferAmount,
+            kind=kind,
+            raw_description=raw_description or None,
+            clean_description=clean_description,
+            label=label,
+            confidence=confidence,
+            is_verified=is_verified,
+            transaction_date=transaction_date,
+            external_ref=external_ref,
+            sepay_id=payload.id,
+            accumulated=accumulated,
         )
         if created_id is None:
             return SepayWebhookResult(status="duplicate")
@@ -316,4 +408,67 @@ class SepayWebhookService:
             transaction_id=out_id,
             transaction_type="transfer",
             confidence_score=1.0,
+        )
+
+    def _persist_transaction(
+        self,
+        *,
+        source: LinkedBankAccount,
+        account_id: int,
+        to_account_id: int | None,
+        category_id: int | None,
+        amount: Decimal,
+        kind: Literal["income", "expense", "transfer"],
+        raw_description: str | None,
+        clean_description: str | None,
+        label: str | None,
+        confidence: float,
+        is_verified: bool,
+        transaction_date: datetime,
+        external_ref: str,
+        sepay_id: int,
+        accumulated: Decimal | None,
+    ) -> int | None:
+        recorder = getattr(self.repository, "record_sepay_transaction", None)
+        if callable(recorder):
+            tx_id, status = recorder(
+                {
+                    "link_id": source.id,
+                    "bank_account_id": source.account_id,
+                    "user_id": source.user_id,
+                    "account_id": account_id,
+                    "to_account_id": to_account_id,
+                    "category_id": category_id,
+                    "amount": str(amount),
+                    "transaction_type": kind,
+                    "raw_description": raw_description,
+                    "clean_description": clean_description,
+                    "category_predicted": label,
+                    "confidence_score": confidence,
+                    "is_verified": is_verified,
+                    "transaction_date": transaction_date.isoformat(),
+                    "external_ref": external_ref,
+                    "sepay_id": sepay_id,
+                    "accumulated": str(accumulated)
+                    if accumulated is not None
+                    else None,
+                }
+            )
+            return None if status == "duplicate" else tx_id
+        return self.repository.create_transaction(
+            {
+                "user_id": source.user_id,
+                "account_id": account_id,
+                "to_account_id": to_account_id,
+                "category_id": category_id,
+                "amount": str(amount),
+                "transaction_type": kind,
+                "raw_description": raw_description,
+                "clean_description": clean_description,
+                "category_predicted": label,
+                "confidence_score": confidence,
+                "is_verified": is_verified,
+                "transaction_date": transaction_date.isoformat(),
+                "external_ref": external_ref,
+            }
         )

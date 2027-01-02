@@ -106,6 +106,21 @@ class FinanceRemoteDataSource {
     await api.request('PATCH', '/transactions/$id', body: changes);
   }
 
+  Future<void> switchBankTransactionType(
+    int id, {
+    required String targetType,
+    int? categoryId,
+  }) async {
+    await api.request(
+      'POST',
+      '/transactions/$id/switch-type',
+      body: {
+        'target_type': targetType,
+        'category_id': ?categoryId,
+      },
+    );
+  }
+
   Future<void> deleteTransaction(int id) async {
     await api.request('DELETE', '/transactions/$id');
   }

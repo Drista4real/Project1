@@ -157,18 +157,27 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('VietinBank • Chi tiêu'), findsOneWidget);
-      expect(find.text('STK: 102870123456'), findsOneWidget);
+      expect(find.text('STK: •••• 3456'), findsOneWidget);
+      expect(find.text('102870123456'), findsNothing);
       expect(
         find.textContaining('Ví VietinBank • Chờ xác minh'),
         findsOneWidget,
       );
       expect(find.text('Mã xác minh: KKB0A1B2C3D4'), findsOneWidget);
+      expect(
+        find.text('Lưu ý: Chuyển tiền VÀO tài khoản này sẽ không xác minh được.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Sao chép'));
+      await tester.pumpAndSettle();
 
       // The webhook verified the account; pull to refresh shows it.
       client.rows.single['verified_at'] = '2027-01-02T00:00:00Z';
+      client.rows.single['last_accumulated_at'] = '2027-01-02T10:00:00Z';
       await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
       await tester.pumpAndSettle();
-      expect(find.textContaining('Ví VietinBank • Đang bật'), findsOneWidget);
+      expect(find.textContaining('Ví VietinBank • Đã liên kết'), findsOneWidget);
+      expect(find.textContaining('Cập nhật lúc'), findsOneWidget);
       expect(find.textContaining('Mã xác minh'), findsNothing);
 
       // Toggle off
