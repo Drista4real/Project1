@@ -16,67 +16,61 @@ ALTER TABLE public.linked_bank_accounts
 ALTER TABLE public.transactions
   ADD COLUMN IF NOT EXISTS skip_balance_sync BOOLEAN NOT NULL DEFAULT false;
 
+-- Shared delta helper to keep the balance trigger concise and free of duplicate branches.
+CREATE OR REPLACE FUNCTION public._apply_transaction_balance_delta(
+  p_tx public.transactions,
+  p_sign INTEGER
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_delta DECIMAL(15, 2);
+BEGIN
+  IF COALESCE(p_tx.skip_balance_sync, false) THEN
+    RETURN;
+  END IF;
+
+  v_delta := p_tx.amount * p_sign;
+
+  IF p_tx.account_id IS NOT NULL THEN
+    IF p_tx.transaction_type = 'income' THEN
+      UPDATE public.accounts SET balance = balance + v_delta WHERE id = p_tx.account_id;
+    ELSIF p_tx.transaction_type IN ('expense', 'transfer') THEN
+      UPDATE public.accounts SET balance = balance - v_delta WHERE id = p_tx.account_id;
+    END IF;
+  END IF;
+
+  IF p_tx.transaction_type = 'transfer' AND p_tx.to_account_id IS NOT NULL THEN
+    UPDATE public.accounts SET balance = balance + v_delta WHERE id = p_tx.to_account_id;
+  END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public._apply_transaction_balance_delta(public.transactions, INTEGER)
+  FROM PUBLIC, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.update_account_and_profile_balance()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
 DECLARE
   v_user_id UUID;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     v_user_id := NEW.user_id;
-    IF NOT COALESCE(NEW.skip_balance_sync, false) THEN
-      IF NEW.account_id IS NOT NULL THEN
-        IF NEW.transaction_type = 'income' THEN
-          UPDATE public.accounts SET balance = balance + NEW.amount WHERE id = NEW.account_id;
-        ELSIF NEW.transaction_type IN ('expense', 'transfer') THEN
-          UPDATE public.accounts SET balance = balance - NEW.amount WHERE id = NEW.account_id;
-        END IF;
-      END IF;
-      IF NEW.transaction_type = 'transfer' AND NEW.to_account_id IS NOT NULL THEN
-        UPDATE public.accounts SET balance = balance + NEW.amount WHERE id = NEW.to_account_id;
-      END IF;
-    END IF;
-
+    PERFORM public._apply_transaction_balance_delta(NEW, 1);
   ELSIF TG_OP = 'DELETE' THEN
     v_user_id := OLD.user_id;
-    IF NOT COALESCE(OLD.skip_balance_sync, false) THEN
-      IF OLD.account_id IS NOT NULL THEN
-        IF OLD.transaction_type = 'income' THEN
-          UPDATE public.accounts SET balance = balance - OLD.amount WHERE id = OLD.account_id;
-        ELSIF OLD.transaction_type IN ('expense', 'transfer') THEN
-          UPDATE public.accounts SET balance = balance + OLD.amount WHERE id = OLD.account_id;
-        END IF;
-      END IF;
-      IF OLD.transaction_type = 'transfer' AND OLD.to_account_id IS NOT NULL THEN
-        UPDATE public.accounts SET balance = balance - OLD.amount WHERE id = OLD.to_account_id;
-      END IF;
-    END IF;
-
+    PERFORM public._apply_transaction_balance_delta(OLD, -1);
   ELSIF TG_OP = 'UPDATE' THEN
     v_user_id := NEW.user_id;
-    IF NOT COALESCE(OLD.skip_balance_sync, false) THEN
-      IF OLD.account_id IS NOT NULL THEN
-        IF OLD.transaction_type = 'income' THEN
-          UPDATE public.accounts SET balance = balance - OLD.amount WHERE id = OLD.account_id;
-        ELSIF OLD.transaction_type IN ('expense', 'transfer') THEN
-          UPDATE public.accounts SET balance = balance + OLD.amount WHERE id = OLD.account_id;
-        END IF;
-      END IF;
-      IF OLD.transaction_type = 'transfer' AND OLD.to_account_id IS NOT NULL THEN
-        UPDATE public.accounts SET balance = balance - OLD.amount WHERE id = OLD.to_account_id;
-      END IF;
-    END IF;
-    IF NOT COALESCE(NEW.skip_balance_sync, false) THEN
-      IF NEW.account_id IS NOT NULL THEN
-        IF NEW.transaction_type = 'income' THEN
-          UPDATE public.accounts SET balance = balance + NEW.amount WHERE id = NEW.account_id;
-        ELSIF NEW.transaction_type IN ('expense', 'transfer') THEN
-          UPDATE public.accounts SET balance = balance - NEW.amount WHERE id = NEW.account_id;
-        END IF;
-      END IF;
-      IF NEW.transaction_type = 'transfer' AND NEW.to_account_id IS NOT NULL THEN
-        UPDATE public.accounts SET balance = balance + NEW.amount WHERE id = NEW.to_account_id;
-      END IF;
-    END IF;
+    PERFORM public._apply_transaction_balance_delta(OLD, -1);
+    PERFORM public._apply_transaction_balance_delta(NEW, 1);
   END IF;
 
   UPDATE public.profiles
@@ -89,7 +83,10 @@ BEGIN
 
   RETURN NULL;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = '';
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.update_account_and_profile_balance()
+  FROM PUBLIC, anon;
 
 -- 3. Atomic RPC for KZ-19 (C4): insert transaction and apply accumulated balance
 --    only when this webhook is newer than the last recorded one.
@@ -120,8 +117,11 @@ AS $$
 DECLARE
   v_link public.linked_bank_accounts%ROWTYPE;
   v_tx_id BIGINT;
+  v_prev_balance DECIMAL(15, 2);
   v_expected_balance DECIMAL(15, 2);
   v_diff DECIMAL(15, 2);
+  v_late_delta DECIMAL(15, 2);
+  v_new_diff DECIMAL(15, 2);
   v_is_newer BOOLEAN;
 BEGIN
   SELECT * INTO v_link
@@ -143,6 +143,20 @@ BEGIN
     RETURN;
   END IF;
 
+  SELECT balance INTO v_prev_balance
+  FROM public.accounts
+  WHERE id = p_bank_account_id
+  FOR UPDATE;
+
+  v_is_newer := (
+    v_link.last_accumulated_at IS NULL
+    OR p_transaction_date > v_link.last_accumulated_at
+    OR (
+      p_transaction_date = v_link.last_accumulated_at
+      AND p_sepay_id > COALESCE(v_link.last_sepay_id, 0)
+    )
+  );
+
   INSERT INTO public.transactions (
     user_id, account_id, to_account_id, category_id, amount,
     transaction_type, raw_description, clean_description,
@@ -157,22 +171,39 @@ BEGIN
   )
   RETURNING id INTO v_tx_id;
 
-  v_is_newer := (
-    v_link.last_accumulated_at IS NULL
-    OR p_transaction_date > v_link.last_accumulated_at
-    OR (
-      p_transaction_date = v_link.last_accumulated_at
-      AND p_sepay_id > COALESCE(v_link.last_sepay_id, 0)
-    )
-  );
+  IF NOT v_is_newer THEN
+    -- Keep the newer bank balance untouched when an older webhook arrives late.
+    IF v_link.last_accumulated IS NOT NULL THEN
+      UPDATE public.accounts
+      SET balance = v_prev_balance
+      WHERE id = p_bank_account_id;
 
-  IF v_is_newer AND p_accumulated IS NOT NULL AND p_accumulated > 0 THEN
+      v_late_delta := CASE
+        WHEN p_transaction_type = 'income' OR p_to_account_id = p_bank_account_id THEN p_amount
+        WHEN p_transaction_type = 'expense' OR p_account_id = p_bank_account_id THEN -p_amount
+        ELSE 0
+      END;
+
+      IF COALESCE(v_link.discrepancy_amount, 0) <> 0 AND v_late_delta <> 0 THEN
+        v_new_diff := COALESCE(v_link.discrepancy_amount, 0) - v_late_delta;
+        UPDATE public.linked_bank_accounts
+        SET
+          discrepancy_amount = v_new_diff,
+          discrepancy_detected_at = CASE
+            WHEN v_new_diff = 0 THEN NULL
+            ELSE v_link.discrepancy_detected_at
+          END
+        WHERE id = p_link_id;
+      END IF;
+    END IF;
+  ELSIF p_accumulated IS NOT NULL AND p_accumulated > 0 THEN
     SELECT balance INTO v_expected_balance
     FROM public.accounts
-    WHERE id = p_bank_account_id
-    FOR UPDATE;
+    WHERE id = p_bank_account_id;
 
     v_diff := p_accumulated - COALESCE(v_expected_balance, 0);
+    -- Preserve any unresolved prior discrepancy even when this webhook matches.
+    v_new_diff := COALESCE(v_link.discrepancy_amount, 0) + v_diff;
 
     UPDATE public.accounts
     SET balance = p_accumulated
@@ -183,16 +214,13 @@ BEGIN
       last_accumulated = p_accumulated,
       last_accumulated_at = p_transaction_date,
       last_sepay_id = p_sepay_id,
-      discrepancy_amount = CASE
-        WHEN v_diff = 0 THEN 0
-        ELSE COALESCE(discrepancy_amount, 0) + v_diff
-      END,
+      discrepancy_amount = v_new_diff,
       discrepancy_detected_at = CASE
-        WHEN v_diff = 0 THEN NULL
-        ELSE COALESCE(discrepancy_detected_at, pg_catalog.now())
+        WHEN v_new_diff = 0 THEN NULL
+        ELSE COALESCE(v_link.discrepancy_detected_at, pg_catalog.now())
       END
     WHERE id = p_link_id;
-  ELSIF v_is_newer THEN
+  ELSE
     UPDATE public.linked_bank_accounts
     SET
       last_accumulated_at = p_transaction_date,
@@ -213,8 +241,108 @@ GRANT EXECUTE ON FUNCTION public.record_sepay_transaction(
   TEXT, NUMERIC, BOOLEAN, TIMESTAMPTZ, TEXT, BIGINT, DECIMAL
 ) TO service_role;
 
--- 4. RPC for KZ-24 (D2): switch a bank transaction between expense and transfer
---    while keeping the bank wallet balance unchanged.
+-- 4. Atomic RPC for KZ-26 (D4): insert missing reconciliation entries and update
+--    discrepancy_amount in one transaction (authenticated lacks UPDATE grant on
+--    discrepancy columns).
+CREATE OR REPLACE FUNCTION public.reconcile_bank_discrepancy(
+  p_link_id BIGINT,
+  p_entries JSONB
+)
+RETURNS public.linked_bank_accounts
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_user_id UUID := auth.uid();
+  v_link public.linked_bank_accounts%ROWTYPE;
+  v_entry JSONB;
+  v_amount DECIMAL(15, 2);
+  v_type TEXT;
+  v_desc TEXT;
+  v_cat_id BIGINT;
+  v_tx_date TIMESTAMPTZ;
+  v_explained_delta DECIMAL(15, 2) := 0;
+  v_remaining DECIMAL(15, 2);
+  v_updated public.linked_bank_accounts%ROWTYPE;
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'Unauthorized' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO v_link
+  FROM public.linked_bank_accounts
+  WHERE id = p_link_id AND user_id = v_user_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Linked bank account not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  IF v_link.account_id IS NULL THEN
+    RAISE EXCEPTION 'Linked bank account has no wallet' USING ERRCODE = '23514';
+  END IF;
+
+  IF p_entries IS NULL OR pg_catalog.jsonb_typeof(p_entries) <> 'array'
+    OR pg_catalog.jsonb_array_length(p_entries) = 0 THEN
+    RAISE EXCEPTION 'Provide at least one entry' USING ERRCODE = '23514';
+  END IF;
+
+  FOR v_entry IN SELECT * FROM pg_catalog.jsonb_array_elements(p_entries)
+  LOOP
+    v_amount := (v_entry->>'amount')::DECIMAL(15, 2);
+    v_type := v_entry->>'transaction_type';
+    v_desc := pg_catalog.btrim(COALESCE(v_entry->>'description', ''));
+    v_cat_id := NULLIF(v_entry->>'category_id', '')::BIGINT;
+    v_tx_date := COALESCE(NULLIF(v_entry->>'transaction_date', '')::TIMESTAMPTZ, pg_catalog.now());
+
+    IF v_amount IS NULL OR v_amount <= 0
+      OR v_type NOT IN ('income', 'expense')
+      OR v_desc = '' THEN
+      RAISE EXCEPTION 'Invalid reconciliation entry' USING ERRCODE = '23514';
+    END IF;
+
+    INSERT INTO public.transactions (
+      user_id, account_id, category_id, amount, transaction_type,
+      raw_description, clean_description, is_verified,
+      skip_balance_sync, transaction_date
+    )
+    VALUES (
+      v_user_id, v_link.account_id, v_cat_id, v_amount, v_type,
+      v_desc, v_desc, true,
+      true, v_tx_date
+    );
+
+    IF v_type = 'income' THEN
+      v_explained_delta := v_explained_delta + v_amount;
+    ELSE
+      v_explained_delta := v_explained_delta - v_amount;
+    END IF;
+  END LOOP;
+
+  v_remaining := COALESCE(v_link.discrepancy_amount, 0) - v_explained_delta;
+
+  UPDATE public.linked_bank_accounts
+  SET
+    discrepancy_amount = v_remaining,
+    discrepancy_detected_at = CASE
+      WHEN v_remaining = 0 THEN NULL
+      ELSE v_link.discrepancy_detected_at
+    END
+  WHERE id = p_link_id
+  RETURNING * INTO v_updated;
+
+  RETURN v_updated;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.reconcile_bank_discrepancy(BIGINT, JSONB)
+  FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.reconcile_bank_discrepancy(BIGINT, JSONB)
+  TO authenticated;
+
+-- 5. RPC for KZ-24 (D2): switch a bank transaction between expense and transfer
+--    while keeping the bank wallet balance unchanged. Rejects cash deposits.
 CREATE OR REPLACE FUNCTION public.switch_bank_transaction_type(
   p_transaction_id BIGINT,
   p_target_type TEXT,
@@ -250,6 +378,26 @@ BEGIN
     RAISE EXCEPTION 'Only bank transactions can switch type' USING ERRCODE = '23514';
   END IF;
 
+  IF v_tx.transaction_type NOT IN ('expense', 'transfer') THEN
+    RAISE EXCEPTION 'Only expense or ATM transfer can switch type' USING ERRCODE = '23514';
+  END IF;
+
+  IF NOT (
+    EXISTS (
+      SELECT 1 FROM public.accounts a
+      WHERE a.id = v_tx.account_id
+        AND a.user_id = v_user_id
+        AND a.account_type = 'bank'
+    )
+    OR EXISTS (
+      SELECT 1 FROM public.linked_bank_accounts l
+      WHERE l.user_id = v_user_id
+        AND l.account_id = v_tx.account_id
+    )
+  ) THEN
+    RAISE EXCEPTION 'Cash deposits cannot switch to expense' USING ERRCODE = '23514';
+  END IF;
+
   IF p_target_type NOT IN ('expense', 'transfer') THEN
     RAISE EXCEPTION 'Invalid target type' USING ERRCODE = '23514';
   END IF;
@@ -261,7 +409,7 @@ BEGIN
     ORDER BY id ASC
     LIMIT 1;
 
-    IF v_cash_account_id IS NULL THEN
+    IF v_cash_account_id IS NULL OR v_cash_account_id = v_tx.account_id THEN
       RAISE EXCEPTION 'Cash wallet not found' USING ERRCODE = '23514';
     END IF;
 

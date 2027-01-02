@@ -253,33 +253,54 @@ def test_discrepancies_reconcile_and_switch_type():
 
     client, fake = _client_with_fake_db()
     fake.tables["transactions"] = []
+    rpc_calls: list[tuple[str, dict]] = []
     fake.rpc_result = []
 
-    def fake_rpc(_name, _params):
+    def fake_rpc(name, params):
+        rpc_calls.append((name, params))
         return SimpleNamespace(execute=lambda: SimpleNamespace(data=fake.rpc_result))
 
     fake.rpc = fake_rpc
-    fake.tables["linked_bank_accounts"].append(
-        {
-            "id": 1,
-            "user_id": "user-1",
-            "account_id": 101,
-            "bank_code": "VietinBank",
-            "account_number": "102870123456",
-            "is_active": True,
-            "verification_code": "KKB1234567890",
-            "verified_at": datetime.now(UTC).isoformat(),
-            "discrepancy_amount": "-50000",
-            "discrepancy_detected_at": (
-                datetime.now(UTC) - timedelta(hours=2)
-            ).isoformat(),
-        }
-    )
+    link = {
+        "id": 1,
+        "user_id": "user-1",
+        "account_id": 101,
+        "bank_code": "VietinBank",
+        "account_number": "102870123456",
+        "is_active": True,
+        "verification_code": "KKB1234567890",
+        "verified_at": datetime.now(UTC).isoformat(),
+        "discrepancy_amount": "-50000",
+        "discrepancy_detected_at": (datetime.now(UTC) - timedelta(hours=2)).isoformat(),
+    }
+    fake.tables["linked_bank_accounts"].append(link)
     try:
         diffs = client.get("/api/v1/linked-bank-accounts/discrepancies")
         assert diffs.status_code == 200
         assert len(diffs.json()) == 1
 
+        # Empty RPC result maps to 404.
+        assert (
+            client.post(
+                "/api/v1/linked-bank-accounts/999/reconcile",
+                json={
+                    "entries": [
+                        {
+                            "amount": 50000,
+                            "transaction_type": "expense",
+                            "description": "Missing",
+                        }
+                    ]
+                },
+            ).status_code
+            == 404
+        )
+
+        fake.rpc_result = {
+            **link,
+            "discrepancy_amount": "0",
+            "discrepancy_detected_at": None,
+        }
         reconciled = client.post(
             "/api/v1/linked-bank-accounts/1/reconcile",
             json={
@@ -294,7 +315,11 @@ def test_discrepancies_reconcile_and_switch_type():
         )
         assert reconciled.status_code == 200
         assert float(reconciled.json()["discrepancy_amount"]) == 0
-        assert fake.tables["transactions"][0]["skip_balance_sync"] is True
+        rpc_name, rpc_params = rpc_calls[-1]
+        assert rpc_name == "reconcile_bank_discrepancy"
+        assert rpc_params["p_link_id"] == 1
+        assert rpc_params["p_entries"][0]["amount"] == "50000"
+        assert rpc_params["p_entries"][0]["description"] == "Phí SMS bị thiếu"
 
         now = datetime.now(UTC).isoformat()
         fake.rpc_result = [

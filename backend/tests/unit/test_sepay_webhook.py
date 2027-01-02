@@ -820,6 +820,8 @@ def test_supabase_cash_and_rpc_methods():
     bo_client = _StubClient([{"bank_only_mode": True}])
     assert SupabaseSepayRepository(bo_client).is_bank_only_mode("u1") is True
     assert SupabaseSepayRepository(_StubClient([])).is_bank_only_mode("u1") is False
+    missing_col = _StubClient([], error=APIError({"code": "42703", "message": "col"}))
+    assert SupabaseSepayRepository(missing_col).is_bank_only_mode("u1") is False
 
     rpc_client = _StubClient([{"transaction_id": 77, "status": "created"}])
     assert SupabaseSepayRepository(rpc_client).record_sepay_transaction(

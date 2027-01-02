@@ -162,13 +162,16 @@ class SupabaseSepayRepository:
         return int(result.data[0]["id"]) if result.data else None
 
     def is_bank_only_mode(self, user_id: str) -> bool:
-        result = (
-            self.client.table("profiles")
-            .select("bank_only_mode")
-            .eq("id", user_id)
-            .limit(1)
-            .execute()
-        )
+        try:
+            result = (
+                self.client.table("profiles")
+                .select("bank_only_mode")
+                .eq("id", user_id)
+                .limit(1)
+                .execute()
+            )
+        except APIError:
+            return False
         if not result.data:
             return False
         return bool(result.data[0].get("bank_only_mode", False))

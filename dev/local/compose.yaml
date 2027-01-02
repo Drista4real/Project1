@@ -4,6 +4,8 @@ services:
     ports: ["127.0.0.1:18000:8000"]
     environment:
       CORS_ORIGINS: '["http://localhost:5173","http://127.0.0.1:5173"]'
+      SUPABASE_SERVICE_ROLE_KEY: ${TEST_SERVICE_ROLE_KEY:-}
+      SEPAY_WEBHOOK_API_KEY: ${TEST_SEPAY_WEBHOOK_API_KEY:-}
   gateway:
     ports: ["127.0.0.1:18001:8000"]
     volumes:

@@ -127,59 +127,24 @@ def reconcile_discrepancy(
     payload: ReconcileRequest,
     context: UserDependency,
 ):
-    """Explain a balance discrepancy without altering the bank wallet balance."""
-    existing = (
-        context.client.table("linked_bank_accounts")
-        .select("*")
-        .eq("user_id", context.user_id)
-        .eq("id", link_id)
-        .limit(1)
-        .execute()
-    )
-    if not existing.data:
+    """Explain a balance discrepancy atomically without altering the bank balance."""
+    entries_payload = [
+        {
+            "amount": str(entry.amount),
+            "transaction_type": entry.transaction_type,
+            "description": entry.description.strip(),
+            "category_id": entry.category_id,
+            "transaction_date": entry.transaction_date.isoformat(),
+        }
+        for entry in payload.entries
+    ]
+    result = context.client.rpc(
+        "reconcile_bank_discrepancy",
+        {"p_link_id": link_id, "p_entries": entries_payload},
+    ).execute()
+    if not result.data:
         raise HTTPException(404, "Linked bank account not found")
-    link = existing.data[0]
-    if link.get("account_id") is None:
-        raise HTTPException(422, "Linked bank account has no wallet")
-
-    current_diff = Decimal(str(link.get("discrepancy_amount") or "0"))
-    explained_delta = Decimal("0")
-    for entry in payload.entries:
-        context.client.table("transactions").insert(
-            {
-                "user_id": context.user_id,
-                "account_id": link["account_id"],
-                "category_id": entry.category_id,
-                "amount": str(entry.amount),
-                "transaction_type": entry.transaction_type,
-                "raw_description": entry.description.strip(),
-                "clean_description": entry.description.strip(),
-                "is_verified": True,
-                "skip_balance_sync": True,
-                "transaction_date": entry.transaction_date.isoformat(),
-            }
-        ).execute()
-        if entry.transaction_type == "income":
-            explained_delta += entry.amount
-        else:
-            explained_delta -= entry.amount
-
-    remaining = current_diff - explained_delta
-    updated = (
-        context.client.table("linked_bank_accounts")
-        .update(
-            {
-                "discrepancy_amount": str(remaining),
-                "discrepancy_detected_at": None
-                if remaining == 0
-                else link.get("discrepancy_detected_at"),
-            }
-        )
-        .eq("user_id", context.user_id)
-        .eq("id", link_id)
-        .execute()
-    )
-    return updated.data[0]
+    return result.data[0] if isinstance(result.data, list) else result.data
 
 
 @router.delete("/{link_id}", status_code=204)
