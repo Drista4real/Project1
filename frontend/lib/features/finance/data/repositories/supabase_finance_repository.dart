@@ -32,6 +32,17 @@ class SupabaseFinanceRepository implements FinanceRepository {
       remoteDataSource.updateTransaction(id, changes);
 
   @override
+  Future<void> switchBankTransactionType(
+    int id, {
+    required String targetType,
+    int? categoryId,
+  }) => remoteDataSource.switchBankTransactionType(
+    id,
+    targetType: targetType,
+    categoryId: categoryId,
+  );
+
+  @override
   Future<void> deleteTransaction(int id) =>
       remoteDataSource.deleteTransaction(id);
 

@@ -16,6 +16,7 @@ class Transaction {
   final int? fixedExpensePlanId;
   final bool isVerified;
   final String? externalRef;
+  final String? counterpartRef;
 
   const Transaction({
     required this.id,
@@ -35,6 +36,7 @@ class Transaction {
     this.fixedExpensePlanId,
     this.isVerified = true,
     this.externalRef,
+    this.counterpartRef,
   });
 
   bool get isIncome => transactionType == 'income';

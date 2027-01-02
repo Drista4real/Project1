@@ -10,6 +10,11 @@ abstract interface class FinanceRepository {
   Future<List<Account>> getAccounts();
   Future<Transaction> getTransaction(int id);
   Future<void> updateTransaction(int id, Map<String, dynamic> changes);
+  Future<void> switchBankTransactionType(
+    int id, {
+    required String targetType,
+    int? categoryId,
+  });
   Future<void> deleteTransaction(int id);
   Future<void> addTransaction({
     required double amount,

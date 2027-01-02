@@ -59,6 +59,15 @@ class FakeFinanceRepository implements FinanceRepository {
   }
 
   @override
+  Future<void> switchBankTransactionType(
+    int id, {
+    required String targetType,
+    int? categoryId,
+  }) async {
+    updated = {'target_type': targetType, 'category_id': categoryId};
+  }
+
+  @override
   Future<void> deleteTransaction(int id) async {
     deleted = true;
   }

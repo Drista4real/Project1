@@ -41,6 +41,9 @@ class FakeQuery:
     def order(self, *_args, **_kwargs):
         return self
 
+    def range(self, *_args, **_kwargs):
+        return self
+
     def limit(self, *_args, **_kwargs):
         return self
 
@@ -244,5 +247,181 @@ def test_another_users_link_cannot_be_seen_changed_or_deleted():
         assert client.patch(f"{url}/7", json={"is_active": False}).status_code == 404
         assert client.delete(f"{url}/7").status_code == 404
         assert fake.tables["linked_bank_accounts"] == [foreign]
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_discrepancies_reconcile_and_switch_type():
+    from datetime import UTC, datetime, timedelta
+
+    client, fake = _client_with_fake_db()
+    fake.tables["transactions"] = []
+    rpc_calls: list[tuple[str, dict]] = []
+    fake.rpc_result = []
+
+    def fake_rpc(name, params):
+        rpc_calls.append((name, params))
+        return SimpleNamespace(execute=lambda: SimpleNamespace(data=fake.rpc_result))
+
+    fake.rpc = fake_rpc
+    link = {
+        "id": 1,
+        "user_id": "user-1",
+        "account_id": 101,
+        "bank_code": "VietinBank",
+        "account_number": "102870123456",
+        "is_active": True,
+        "verification_code": "KKB1234567890",
+        "verified_at": datetime.now(UTC).isoformat(),
+        "discrepancy_amount": "-50000",
+        "discrepancy_detected_at": (datetime.now(UTC) - timedelta(hours=2)).isoformat(),
+    }
+    fake.tables["linked_bank_accounts"].append(link)
+    try:
+        diffs = client.get("/api/v1/linked-bank-accounts/discrepancies")
+        assert diffs.status_code == 200
+        assert len(diffs.json()) == 1
+
+        # Missing, null, empty, or whitespace-only request_id must be rejected
+        # with 422 before calling the RPC.
+        for bad_body in (
+            {
+                "entries": [
+                    {
+                        "amount": 50000,
+                        "transaction_type": "expense",
+                        "description": "Missing id",
+                    }
+                ]
+            },
+            {
+                "request_id": None,
+                "entries": [
+                    {
+                        "amount": 50000,
+                        "transaction_type": "expense",
+                        "description": "Null id",
+                    }
+                ],
+            },
+            {
+                "request_id": "",
+                "entries": [
+                    {
+                        "amount": 50000,
+                        "transaction_type": "expense",
+                        "description": "Empty id",
+                    }
+                ],
+            },
+            {
+                "request_id": "   ",
+                "entries": [
+                    {
+                        "amount": 50000,
+                        "transaction_type": "expense",
+                        "description": "Blank id",
+                    }
+                ],
+            },
+        ):
+            bad_res = client.post(
+                "/api/v1/linked-bank-accounts/1/reconcile", json=bad_body
+            )
+            assert bad_res.status_code == 422, bad_body
+        assert rpc_calls == []
+
+        # Empty RPC result maps to 404.
+        assert (
+            client.post(
+                "/api/v1/linked-bank-accounts/999/reconcile",
+                json={
+                    "request_id": "req-404",
+                    "entries": [
+                        {
+                            "amount": 50000,
+                            "transaction_type": "expense",
+                            "description": "Missing",
+                        }
+                    ],
+                },
+            ).status_code
+            == 404
+        )
+
+        fake.rpc_result = {
+            **link,
+            "discrepancy_amount": "0",
+            "discrepancy_detected_at": None,
+        }
+        reconciled = client.post(
+            "/api/v1/linked-bank-accounts/1/reconcile",
+            json={
+                "request_id": "  req-abc-123  ",
+                "entries": [
+                    {
+                        "amount": 50000,
+                        "transaction_type": "expense",
+                        "description": "Phí SMS bị thiếu",
+                    }
+                ],
+            },
+        )
+        assert reconciled.status_code == 200
+        assert float(reconciled.json()["discrepancy_amount"]) == 0
+        rpc_name, rpc_params = rpc_calls[-1]
+        assert rpc_name == "reconcile_bank_discrepancy"
+        assert rpc_params["p_link_id"] == 1
+        assert rpc_params["p_request_id"] == "req-abc-123"
+        assert rpc_params["p_entries"][0]["amount"] == "50000"
+        assert rpc_params["p_entries"][0]["description"] == "Phí SMS bị thiếu"
+
+        now = datetime.now(UTC).isoformat()
+        fake.rpc_result = [
+            {
+                "id": 55,
+                "user_id": "00000000-0000-0000-0000-000000000001",
+                "account_id": 101,
+                "to_account_id": 200,
+                "category_id": None,
+                "amount": "500000.00",
+                "transaction_type": "transfer",
+                "transaction_date": now,
+                "created_at": now,
+                "updated_at": now,
+                "is_verified": True,
+                "external_ref": "sepay:55",
+            }
+        ]
+        switched = client.post(
+            "/api/v1/transactions/55/switch-type",
+            json={"target_type": "transfer"},
+        )
+        assert switched.status_code == 200
+        assert switched.json()["transaction_type"] == "transfer"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_profile_bank_only_mode_update():
+    client, fake = _client_with_fake_db()
+    fake.tables["accounts"][0].update(
+        {"balance": "100000.00", "is_included_in_total": True}
+    )
+    fake.tables["profiles"] = [{"id": "user-1", "bank_only_mode": False}]
+    try:
+        res_on = client.patch(
+            "/api/v1/manage/profile/me",
+            json={"bank_only_mode": True},
+        )
+        assert res_on.status_code == 200
+        assert res_on.json()["bank_only_mode"] is True
+
+        res_off = client.patch(
+            "/api/v1/manage/profile/me",
+            json={"bank_only_mode": False},
+        )
+        assert res_off.status_code == 200
+        assert res_off.json()["bank_only_mode"] is False
     finally:
         app.dependency_overrides.clear()

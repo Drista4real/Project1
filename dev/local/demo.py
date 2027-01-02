@@ -65,25 +65,28 @@ def configure():
             base64.urlsafe_b64encode(json.dumps(value).encode()).rstrip(b"=").decode()
         )
 
-    now = int(time.time())
-    message = (
-        encode({"alg": "HS256", "typ": "JWT"})
-        + "."
-        + encode(
-            {
-                "role": "anon",
-                "iss": "supabase",
-                "iat": now,
-                "exp": now + 365 * 86400,
-            }
+    def sign_jwt(role):
+        now = int(time.time())
+        message = (
+            encode({"alg": "HS256", "typ": "JWT"})
+            + "."
+            + encode(
+                {
+                    "role": role,
+                    "iss": "supabase",
+                    "iat": now,
+                    "exp": now + 365 * 86400,
+                }
+            )
         )
-    )
-    signature = hmac.new(
-        values["TEST_JWT_SECRET"].encode(), message.encode(), hashlib.sha256
-    ).digest()
-    values["TEST_ANON_KEY"] = (
-        message + "." + base64.urlsafe_b64encode(signature).rstrip(b"=").decode()
-    )
+        signature = hmac.new(
+            values["TEST_JWT_SECRET"].encode(), message.encode(), hashlib.sha256
+        ).digest()
+        return message + "." + base64.urlsafe_b64encode(signature).rstrip(b"=").decode()
+
+    values["TEST_ANON_KEY"] = sign_jwt("anon")
+    values["TEST_SERVICE_ROLE_KEY"] = sign_jwt("service_role")
+    values.setdefault("TEST_SEPAY_WEBHOOK_API_KEY", secrets.token_hex(24))
     ENV.write_text(
         "".join(f"{key}={value}\n" for key, value in values.items()), encoding="utf-8"
     )

@@ -1,6 +1,6 @@
 """Supabase repository adapter for SePay webhook ingestion."""
 
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -11,7 +11,7 @@ from app.domain.sepay import BankEntry, CategoryCandidate, LinkedBankAccount
 
 LINK_COLUMNS = (
     "id, user_id, account_id, bank_code, account_number, verification_code, "
-    "verified_at, accounts!inner(is_archived)"
+    "verified_at, verification_ref, accounts!inner(is_archived)"
 )
 
 
@@ -24,6 +24,7 @@ def _link(row: dict) -> LinkedBankAccount:
         account_number=str(row["account_number"]),
         verification_code=str(row["verification_code"]),
         verified=row["verified_at"] is not None,
+        verification_ref=row.get("verification_ref"),
     )
 
 
@@ -46,19 +47,29 @@ class SupabaseSepayRepository:
         result = self._active_links().eq("account_number", account_number).execute()
         return [_link(row) for row in result.data]
 
-    def mark_verified(self, link_id: int) -> bool:
-        try:
-            result = (
-                self.client.table("linked_bank_accounts")
-                .update({"verified_at": datetime.now(UTC).isoformat()})
-                .eq("id", link_id)
-                .execute()
-            )
-        except APIError as error:
-            if error.code == "23505":
-                return False
-            raise
-        return bool(result.data)
+    def verify_link(
+        self,
+        link_id: int,
+        *,
+        external_ref: str,
+        sepay_id: int,
+        transaction_date: datetime,
+        accumulated: Decimal | None,
+    ) -> Literal["verified", "duplicate", "conflict", "ignored"]:
+        result = self.client.rpc(
+            "verify_sepay_link",
+            {
+                "p_link_id": link_id,
+                "p_external_ref": external_ref,
+                "p_sepay_id": sepay_id,
+                "p_transaction_date": transaction_date.isoformat(),
+                "p_accumulated": str(accumulated) if accumulated is not None else None,
+            },
+        ).execute()
+        status = result.data if isinstance(result.data, str) else "ignored"
+        if status in ("verified", "duplicate", "conflict", "ignored"):
+            return status
+        return "ignored"
 
     def list_user_links(self, user_id: str) -> list[LinkedBankAccount]:
         result = self._active_links().eq("user_id", user_id).execute()
@@ -147,3 +158,57 @@ class SupabaseSepayRepository:
             },
         ).execute()
         return result.data is True
+
+    def find_cash_account_id(self, user_id: str) -> int | None:
+        result = (
+            self.client.table("accounts")
+            .select("id")
+            .eq("user_id", user_id)
+            .eq("account_type", "cash")
+            .eq("is_archived", False)
+            .order("id")
+            .limit(1)
+            .execute()
+        )
+        return int(result.data[0]["id"]) if result.data else None
+
+    def is_bank_only_mode(self, user_id: str) -> bool:
+        result = (
+            self.client.table("profiles")
+            .select("bank_only_mode")
+            .eq("id", user_id)
+            .limit(1)
+            .execute()
+        )
+        if not result.data:
+            return False
+        return bool(result.data[0].get("bank_only_mode", False))
+
+    def record_sepay_transaction(self, data: dict) -> tuple[int | None, str]:
+        result = self.client.rpc(
+            "record_sepay_transaction",
+            {
+                "p_link_id": data["link_id"],
+                "p_bank_account_id": data["bank_account_id"],
+                "p_user_id": data["user_id"],
+                "p_account_id": data["account_id"],
+                "p_to_account_id": data["to_account_id"],
+                "p_category_id": data["category_id"],
+                "p_amount": data["amount"],
+                "p_transaction_type": data["transaction_type"],
+                "p_raw_description": data["raw_description"],
+                "p_clean_description": data["clean_description"],
+                "p_category_predicted": data["category_predicted"],
+                "p_confidence_score": data["confidence_score"],
+                "p_is_verified": data["is_verified"],
+                "p_transaction_date": data["transaction_date"],
+                "p_external_ref": data["external_ref"],
+                "p_sepay_id": data["sepay_id"],
+                "p_accumulated": data["accumulated"],
+            },
+        ).execute()
+        if not result.data:
+            return None, "ignored"
+        row = result.data[0]
+        tx_id = int(row["transaction_id"]) if row.get("transaction_id") else None
+        return tx_id, str(row.get("status", "created"))

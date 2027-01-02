@@ -84,6 +84,10 @@ extension LedgerContent on _LedgerScreenState {
             ],
           ),
           const SizedBox(height: 16),
+          if (_discrepancies.isNotEmpty) ...[
+            _buildDiscrepanciesSection(_discrepancies),
+            const SizedBox(height: 16),
+          ],
           if (needsReview.isNotEmpty) ...[
             _buildNeedsReviewSection(needsReview),
             const SizedBox(height: 18),
@@ -583,6 +587,98 @@ extension LedgerContent on _LedgerScreenState {
     );
   }
 
+  Widget _buildDiscrepanciesSection(List<LinkedBankAccountItem> items) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF2EE),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.expenseCoral.withAlpha(110)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            children: [
+              Icon(
+                Icons.balance_outlined,
+                size: 19,
+                color: AppTheme.expenseCoral,
+              ),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Chênh lệch chưa rõ',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.expenseCoral,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ...items.map((item) {
+            final diff = item.discrepancyAmount;
+            final prefix = diff > 0 ? '+' : '-';
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: scheme.surface,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${item.bankCode} (${item.maskedAccountNumber})',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Lệch $prefix${_formatVND(diff.abs())} so với số dư ngân hàng',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonal(
+                    onPressed: () => _openReconcileSheet(item),
+                    child: const Text('Bổ sung giao dịch'),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openReconcileSheet(LinkedBankAccountItem item) async {
+    final repo = _bankLinksRepository;
+    if (repo == null) return;
+    final done = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _ReconcileDiscrepancySheet(item: item, repository: repo),
+    );
+    if (done == true && mounted) await _loadAllData();
+  }
+
   Widget _buildNeedsReviewSection(List<Transaction> items) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
@@ -789,6 +885,139 @@ extension LedgerContent on _LedgerScreenState {
           ),
         );
       }).toList(),
+    );
+  }
+}
+
+class _ReconcileDiscrepancySheet extends StatefulWidget {
+  const _ReconcileDiscrepancySheet({
+    required this.item,
+    required this.repository,
+  });
+
+  final LinkedBankAccountItem item;
+  final LinkedBankAccountsRepository repository;
+
+  @override
+  State<_ReconcileDiscrepancySheet> createState() =>
+      _ReconcileDiscrepancySheetState();
+}
+
+class _ReconcileDiscrepancySheetState extends State<_ReconcileDiscrepancySheet> {
+  final _formKey = GlobalKey<FormState>();
+  final _descController = TextEditingController();
+  late final _amountController = TextEditingController(
+    text: widget.item.discrepancyAmount.abs().toStringAsFixed(0),
+  );
+  late String _type = widget.item.discrepancyAmount < 0 ? 'expense' : 'income';
+  final String _requestId = newFinanceRequestId();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _descController.dispose();
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    final amount = double.tryParse(_amountController.text.trim()) ?? 0;
+    if (amount <= 0) return;
+    setState(() => _saving = true);
+    try {
+      await widget.repository.reconcile(
+        widget.item.id,
+        [
+          {
+            'amount': amount.toStringAsFixed(2),
+            'transaction_type': _type,
+            'description': _descController.text.trim(),
+            'transaction_date': DateTime.now().toUtc().toIso8601String(),
+          },
+        ],
+        requestId: _requestId,
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Bổ sung giao dịch còn thiếu',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Giao dịch bổ sung sẽ giải thích phần chênh lệch mà không làm thay đổi số dư ví ngân hàng.',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 14),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'expense', label: Text('Khoản chi')),
+                ButtonSegment(value: 'income', label: Text('Khoản thu')),
+              ],
+              selected: {_type},
+              onSelectionChanged: (val) => setState(() => _type = val.first),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _amountController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Số tiền (₫)',
+                border: OutlineInputBorder(),
+              ),
+              validator: (v) =>
+                  (double.tryParse((v ?? '').trim()) ?? 0) <= 0
+                  ? 'Nhập số tiền hợp lệ'
+                  : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _descController,
+              decoration: const InputDecoration(
+                labelText: 'Mô tả giao dịch',
+                hintText: 'VD: Giao dịch thiếu do SePay gửi trễ',
+                border: OutlineInputBorder(),
+              ),
+              validator: (v) =>
+                  (v ?? '').trim().isEmpty ? 'Nhập mô tả' : null,
+            ),
+            const SizedBox(height: 18),
+            FilledButton(
+              onPressed: _saving ? null : _submit,
+              child: const Text('Lưu bổ sung'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

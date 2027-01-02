@@ -55,6 +55,7 @@ class Transaction(TransactionData):
     confidence_score: float = 1.0
     is_verified: bool = True
     external_ref: str | None = None
+    counterpart_ref: str | None = None
 
 
 class TransactionError(Exception):
