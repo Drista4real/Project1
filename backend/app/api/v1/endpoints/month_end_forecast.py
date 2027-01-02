@@ -27,7 +27,7 @@ ForecastService = Annotated[
 ]
 
 
-@router.get("/month-end-forecast", response_model=MonthEndForecast)
+@router.get("/month-end-forecast")
 def month_end_forecast(service: ForecastService) -> MonthEndForecast:
     """Forecast the current Vietnam month with a formula, never a model."""
     return service.load(local_today())
