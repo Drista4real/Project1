@@ -79,7 +79,10 @@ class FinanceRemoteDataSource {
           'Chưa có số dư để ghi giao dịch. Hãy thiết lập kế hoạch tháng.',
         );
       }
-      accountId = accounts.first.id;
+      accountId = accounts.manualEntryWallet?.id;
+      if (accountId == null) {
+        throw const FinanceApiException(noManualEntryWalletMessage);
+      }
     }
     await api.request(
       'POST',

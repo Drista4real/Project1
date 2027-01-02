@@ -260,8 +260,8 @@ class _QuickAddTransactionScreenState extends State<QuickAddTransactionScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // A single balance: income and expenses go to the
-                          // primary wallet; only a legacy transfer names one.
+                          // Income and expenses go to the cash wallet; only a
+                          // legacy transfer names one.
                           if (_type == 'transfer')
                             DropdownButtonFormField<int>(
                               key: ValueKey('account:$_accountId:$_loading'),

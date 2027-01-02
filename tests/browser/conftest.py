@@ -33,7 +33,10 @@ def browser(request):
     if name in {"chrome", "edge"}:
         options.add_argument("--window-size=1440,1000")
         options.add_argument("--disable-search-engine-choice-screen")
-        options.set_capability("goog:loggingPrefs", {"browser": "ALL"})
+        logs = {"browser": "ALL"}
+        if name == "chrome" and os.environ.get("D8_NETWORK_LOG") == "true":
+            logs["performance"] = "ALL"
+        options.set_capability("goog:loggingPrefs", logs)
     else:
         options.set_preference("gfx.webrender.software", True)
 

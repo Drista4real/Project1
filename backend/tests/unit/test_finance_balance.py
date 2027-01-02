@@ -151,7 +151,9 @@ def _account_row(wallet_id, account_type, links):
         "account_type": account_type,
         "balance": "1000.00",
         "currency": "VND",
-        "linked_bank_accounts": [{"is_active": active} for active in links],
+        "linked_bank_accounts": [
+            {"is_active": active, "verified_at": verified} for active, verified in links
+        ],
     }
 
 
@@ -163,7 +165,7 @@ class TestAccountQueries:
         assert ("user_id", USER) in query.filters
         assert ("is_archived", False) in query.filters
         assert "account_type" in query.selected
-        assert "linked_bank_accounts(is_active)" in query.selected
+        assert "linked_bank_accounts(is_active, verified_at)" in query.selected
         assert rows == [
             {
                 "id": 1,
@@ -177,9 +179,15 @@ class TestAccountQueries:
 
     @pytest.mark.parametrize(
         ("links", "linked"),
-        [([], False), ([True], True), ([False], False), ([False, True], True)],
+        [
+            ([], False),
+            ([(True, "2027-01-02T00:00:00+00:00")], True),
+            ([(False, "2027-01-02T00:00:00+00:00")], False),
+            ([(True, None)], False),
+            ([(True, None), (True, "2027-01-02T00:00:00+00:00")], True),
+        ],
     )
-    def test_only_an_active_link_makes_a_wallet_linked(self, links, linked):
+    def test_only_an_active_verified_link_makes_a_wallet_linked(self, links, linked):
         client = _Client([_account_row(2, "bank", links)])
         rows = SupabaseFinanceQueries(client, USER).accounts()
         assert rows[0]["is_linked"] is linked

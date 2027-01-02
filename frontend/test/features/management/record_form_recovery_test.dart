@@ -13,9 +13,15 @@ class _Store extends MemoryManagementRepository {
     if (failLoad) throw StateError('reference offline');
     return switch (resource) {
       'accounts' => [
-        {'id': 1, 'name': 'Closed', 'is_archived': true},
-        {'id': 7, 'name': 'New wallet'},
-        {'id': 3, 'name': 'Old wallet'},
+        {
+          'id': 1,
+          'name': 'Closed',
+          'account_type': 'cash',
+          'is_archived': true,
+        },
+        {'id': 7, 'name': 'New cash', 'account_type': 'cash'},
+        {'id': 2, 'name': 'Bank', 'account_type': 'bank'},
+        {'id': 3, 'name': 'Old cash', 'account_type': 'cash'},
       ],
       'categories' => [
         {'id': 1, 'name': 'Salary', 'is_income': true},
@@ -91,7 +97,7 @@ Future<void> tap(WidgetTester tester, String label) async {
 
 void main() {
   testWidgets(
-    'recurring transaction retries loading and saving and chooses oldest active wallet',
+    'recurring transaction retries loading and saving and chooses oldest active cash wallet',
     (tester) async {
       final repo = _Store()
         ..failLoad = true

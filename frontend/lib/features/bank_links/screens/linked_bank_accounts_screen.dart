@@ -101,7 +101,7 @@ class _LinkedBankAccountsScreenState extends State<LinkedBankAccountsScreen> {
       ),
     );
     if (created == true && mounted) {
-      _showNotice('Đã liên kết tài khoản ngân hàng.');
+      _showNotice('Đã lưu. Chuyển khoản kèm mã để xác minh tài khoản.');
       await _load();
     }
   }
@@ -282,12 +282,34 @@ class _LinkedBankAccountsScreenState extends State<LinkedBankAccountsScreen> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      'Ví: ${_walletName(item.accountId)} • ${item.isActive ? 'Đang bật' : 'Tạm tắt'}',
+                                      'Ví: ${_walletName(item.accountId)} • ${!item.isActive
+                                          ? 'Tạm tắt'
+                                          : item.isVerified
+                                          ? 'Đang bật'
+                                          : 'Chờ xác minh'}',
                                       style: TextStyle(
                                         fontSize: 12,
                                         color: scheme.onSurfaceVariant,
                                       ),
                                     ),
+                                    if (!item.isVerified) ...[
+                                      const SizedBox(height: 8),
+                                      SelectableText(
+                                        'Mã xác minh: ${item.verificationCode}',
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Từ tài khoản này, chuyển một khoản nhỏ đến tài khoản khác và ghi mã trên trong nội dung. Xong thì kéo xuống để cập nhật.',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -335,7 +357,11 @@ class _AddBankLinkSheetState extends State<_AddBankLinkSheet> {
   final _numberController = TextEditingController();
   final _nameController = TextEditingController();
   late String _bankCode = _supportedBanks.first;
-  late int _selectedAccountId = widget.accounts.first.id;
+  // Never preselect the cash wallet: a bank feed there mixes the two balances.
+  late int? _selectedAccountId = widget.accounts
+      .where((account) => account.isBank && !account.isLinked)
+      .firstOrNull
+      ?.id;
   bool _saving = false;
 
   @override
@@ -347,10 +373,12 @@ class _AddBankLinkSheetState extends State<_AddBankLinkSheet> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+    final accountId = _selectedAccountId;
+    if (accountId == null) return;
     setState(() => _saving = true);
     try {
       await widget.repository.create(
-        accountId: _selectedAccountId,
+        accountId: accountId,
         bankCode: _bankCode,
         accountNumber: _numberController.text,
         accountName: _nameController.text,
@@ -385,7 +413,7 @@ class _AddBankLinkSheetState extends State<_AddBankLinkSheet> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Khi SePay gửi webhook, giao dịch sẽ tự động ghi vào ví đã chọn.',
+                'Sau khi xác minh, giao dịch sẽ tự động ghi vào ví đã chọn.',
                 style: TextStyle(
                   fontSize: 13,
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -449,11 +477,10 @@ class _AddBankLinkSheetState extends State<_AddBankLinkSheet> {
                       ),
                     )
                     .toList(),
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() => _selectedAccountId = value);
-                  }
-                },
+                onChanged: (value) =>
+                    setState(() => _selectedAccountId = value),
+                validator: (value) =>
+                    value == null ? 'Vui lòng chọn ví nhận giao dịch' : null,
               ),
               const SizedBox(height: 20),
               FilledButton.icon(

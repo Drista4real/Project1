@@ -10,6 +10,7 @@ import yaml
 
 import ci_gate as gate
 
+D8 = ("d8", gate.ACTIONS)
 BACKEND = ("backend-e2e", gate.ACTIONS)
 
 
@@ -43,7 +44,7 @@ class GateTest(unittest.TestCase):
         self.assertEqual(gate.required_checks({"data/taxonomy/x/y"}), expected)
         self.assertEqual(
             gate.required_checks({"frontend/supabase/a.sql"}),
-            {gate.SONAR, BACKEND, ("flutter-checks", gate.ACTIONS),
+            {gate.SONAR, BACKEND, D8, ("flutter-checks", gate.ACTIONS),
              ("Selenium browser gate", gate.ACTIONS)},
         )
 
@@ -58,7 +59,7 @@ class GateTest(unittest.TestCase):
     def test_tc15_is_required_in_addition_to_browser_smoke(self):
         terminal = ("tc15", gate.ACTIONS)
         required = gate.required_checks({"tests/browser/tc15/test_tc15.py"})
-        others = {gate.SONAR, ("Selenium browser gate", gate.ACTIONS)}
+        others = {gate.SONAR, D8, ("Selenium browser gate", gate.ACTIONS)}
         self.assertEqual(required, others | {terminal})
         self.assertEqual(gate.required_checks({".github/workflows/tv4-tc15.yml"}),
                          {gate.SONAR, terminal})
@@ -66,6 +67,17 @@ class GateTest(unittest.TestCase):
         self.assertEqual(gate.verdict(results, required)[0], "wait")
         self.assertEqual(gate.verdict(results + [run(terminal, "failure")], required)[0], "fail")
         self.assertEqual(gate.verdict(results + [run(terminal)], required)[0], "pass")
+
+    def test_d8_required_for_transaction_changes(self):
+        for path in ("frontend/lib/features/ledger/page.dart", "backend/app/api/v1/endpoints/transactions.py",
+                     "tests/browser/d8/test_d8.py", ".github/workflows/tv4-d8.yml"):
+            with self.subTest(path=path):
+                required = gate.required_checks({path})
+                self.assertIn(D8, required)
+                other = [run(c) for c in required - {D8}]
+                self.assertEqual(gate.verdict(other, required)[0], "wait")
+                self.assertEqual(gate.verdict(other + [run(D8, "failure")], required)[0], "fail")
+                self.assertEqual(gate.verdict(other + [run(D8)], required)[0], "pass")
 
     def test_performance_only_if_workflow_is_installed(self):
         expected = {gate.SONAR}

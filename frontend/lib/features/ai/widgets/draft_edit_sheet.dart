@@ -24,10 +24,8 @@ class _DraftEditSheetState extends State<DraftEditSheet> {
   );
   late final _note = TextEditingController(text: widget.item.description);
   late String _type = widget.item.type == 'income' ? 'income' : 'expense';
-  // The single balance lives in the primary wallet.
   late final int? _accountId =
-      widget.item.accountId ??
-      (widget.accounts.isEmpty ? null : widget.accounts.first.id);
+      widget.item.accountId ?? widget.accounts.manualEntryWallet?.id;
   late int? _categoryId = widget.item.categoryId;
   late DateTime _date = widget.item.date;
 

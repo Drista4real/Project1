@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:project_one/features/transactions/cubit/transaction_form_cubit.dart';
+import 'package:project_one/features/finance/domain/entities/account.dart';
 import '../../helpers/fake_finance_repository.dart';
 
 class PendingSaveRepository extends FakeFinanceRepository {
@@ -23,7 +24,37 @@ class PendingSaveRepository extends FakeFinanceRepository {
   }
 }
 
+class BankFirstRepository extends FakeFinanceRepository {
+  @override
+  Future<List<Account>> getAccounts() async => const [
+    Account(id: 1, name: 'VietinBank', accountType: 'bank', isLinked: true),
+    Account(id: 2, name: 'Tiền mặt', accountType: 'cash'),
+  ];
+}
+
 void main() {
+  test('a new entry uses the cash wallet, not the first one', () async {
+    final repository = BankFirstRepository();
+    final cubit = TransactionFormCubit(repository);
+    addTearDown(cubit.close);
+    await cubit.loadReferences();
+    await cubit.save(45000, 'Cà phê');
+    expect(repository.added?['account_id'], 2);
+  });
+
+  test('editing a bank transaction keeps it in the bank wallet', () async {
+    final repository = BankFirstRepository();
+    final cubit = TransactionFormCubit(
+      repository,
+      transaction: repository.transaction,
+    );
+    addTearDown(cubit.close);
+    await cubit.loadReferences();
+    await cubit.save(45000, 'Cà phê');
+    expect(repository.updated?['account_id'], 1);
+    expect(repository.updated?['is_verified'], isTrue);
+  });
+
   test('double submission sends only one transaction request', () async {
     final repository = PendingSaveRepository();
     final cubit = TransactionFormCubit(repository);
