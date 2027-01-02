@@ -7,6 +7,15 @@ Pipeline khởi đầu chạy **ứng dụng Flutter web đã compile thật** t
 Edge và Firefox, không dùng mock UI. Phạm vi hiện tại là smoke UI/validation;
 chưa xác nhận đăng nhập thành công, CRUD hoặc số dư với backend/database thật.
 
+## D8 trên Chrome
+
+[Workflow D8](../../.github/workflows/tv4-d8.yml) chạy 11 ca giao dịch trên mã
+được checkout của PR hoặc bản push lên develop/main khi các đường dẫn liên quan
+thay đổi. Mỗi ca dùng ví riêng trong Docker, đối chiếu API và SQL. Với số tiền
+không hợp lệ, D8 chờ hai giây sau khi bấm Lưu, kiểm tra không có POST tạo giao
+dịch và đối chiếu lại ví. Xem SHA, số POST và trạng thái ví trong record.json
+của từng ca tương ứng trong artifact D8.
+
 ## Các pipeline/job
 
 ```text
