@@ -1,8 +1,12 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:project_one/core/network/backend_client.dart';
 import 'package:project_one/features/finance/data/datasources/finance_remote_data_source.dart';
+import 'package:project_one/features/finance/domain/entities/account.dart';
 
 class StubApi extends BackendClient {
+  List<Map<String, dynamic>> accounts = [
+    {'id': 1, 'name': 'Cash'},
+  ];
   final calls = <Map<String, dynamic>>[];
   @override
   Future<dynamic> request(
@@ -15,9 +19,7 @@ class StubApi extends BackendClient {
     calls.add({'method': method, 'path': path, 'body': body});
     if (method != 'GET') return null;
     if (path == '/accounts') {
-      return [
-        {'id': 1, 'name': 'Cash'},
-      ];
+      return accounts;
     }
     final row = {
       'id': 1,
@@ -46,6 +48,31 @@ class StubApi extends BackendClient {
 }
 
 void main() {
+  test('wallets carry their type and bank link state', () async {
+    final api = StubApi()
+      ..accounts = [
+        {'id': 1, 'name': 'A', 'account_type': 'cash', 'is_linked': false},
+        {'id': 2, 'name': 'B', 'account_type': 'bank', 'is_linked': true},
+        {'id': 3, 'name': 'C', 'account_type': 'bank', 'is_linked': false},
+      ];
+    final wallets = await FinanceRemoteDataSource(api: api).getAccounts();
+    expect(wallets.map((w) => w.isCash), [true, false, false]);
+    expect(wallets.map((w) => w.isBank), [false, true, true]);
+    expect(wallets.map((w) => w.isLinked), [false, true, false]);
+  });
+
+  test(
+    'a wallet without type or link fields is neither cash nor bank',
+    () async {
+      final wallet = (await FinanceRemoteDataSource(
+        api: StubApi(),
+      ).getAccounts()).single;
+      expect(wallet.isCash, isFalse);
+      expect(wallet.isBank, isFalse);
+      expect(wallet.isLinked, isFalse);
+    },
+  );
+
   test('list consumes paginated API and parses exact money strings', () async {
     final api = StubApi();
     final source = FinanceRemoteDataSource(api: api);
@@ -74,6 +101,42 @@ void main() {
     expect(body['account_id'], 1);
     expect(body['transaction_date'], endsWith('Z'));
     expect(body.containsKey('user_id'), isFalse);
+  });
+
+  test('an entry that names no wallet goes to the cash wallet', () async {
+    final api = StubApi()
+      ..accounts = [
+        {'id': 1, 'name': 'B', 'account_type': 'bank', 'is_linked': true},
+        {'id': 2, 'name': 'A', 'account_type': 'cash', 'is_linked': false},
+      ];
+    await FinanceRemoteDataSource(api: api).addTransaction(
+      amount: 50000,
+      transactionType: 'expense',
+      description: 'Phở',
+    );
+    expect((api.calls.last['body'] as Map)['account_id'], 2);
+  });
+
+  test('an entry is refused when only a linked wallet exists', () async {
+    final api = StubApi()
+      ..accounts = [
+        {'id': 1, 'name': 'B', 'account_type': 'bank', 'is_linked': true},
+      ];
+    await expectLater(
+      FinanceRemoteDataSource(api: api).addTransaction(
+        amount: 50000,
+        transactionType: 'expense',
+        description: 'Phở',
+      ),
+      throwsA(
+        isA<FinanceApiException>().having(
+          (error) => '$error',
+          'message',
+          contains(noManualEntryWalletMessage),
+        ),
+      ),
+    );
+    expect(api.calls.map((call) => call['method']), ['GET']);
   });
 
   test('patch forwards explicit null; delete uses backend endpoint', () async {

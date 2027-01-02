@@ -36,9 +36,9 @@ void main() {
     );
     expect(result.description, 'Tóc Tiên 200.000đ, Bobcat toc 20kg');
   });
-  const cash = Account(id: 1, name: 'Tiền mặt');
-  const bank = Account(id: 2, name: 'Vietcombank');
-  test('a named wallet still spends from the single balance', () {
+  const cash = Account(id: 1, name: 'Tiền mặt', accountType: 'cash');
+  const bank = Account(id: 2, name: 'Vietcombank', accountType: 'bank');
+  test('a named wallet still spends from the cash wallet', () {
     final result = ReviewTransaction.fromDraft(1, draft(text: 'cơm 30k momo'), [
       cash,
       const Account(id: 4, name: 'Ví MoMo'),
@@ -80,7 +80,21 @@ void main() {
     );
     expect(result.categoryId, isNull);
   });
-  test('a bank payment uses the single balance too', () {
+  test('a draft uses the cash wallet even when a bank wallet is older', () {
+    final result = ReviewTransaction.fromDraft(1, draft(), const [
+      Account(id: 1, name: 'VietinBank', accountType: 'bank', isLinked: true),
+      Account(id: 2, name: 'Tiền mặt', accountType: 'cash'),
+    ], []);
+    expect(result.accountId, 2);
+  });
+  test('a draft cannot be saved when only a linked wallet exists', () {
+    final result = ReviewTransaction.fromDraft(1, draft(), const [
+      Account(id: 1, name: 'VietinBank', accountType: 'bank', isLinked: true),
+    ], []);
+    expect(result.accountId, isNull);
+    expect(result.canSave, isFalse);
+  });
+  test('a typed bank payment goes to the cash wallet too', () {
     final result = ReviewTransaction.fromDraft(
       1,
       draft(text: 'trà sữa 35k chuyển khoản'),

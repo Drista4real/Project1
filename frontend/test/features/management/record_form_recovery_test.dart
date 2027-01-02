@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:project_one/features/finance/domain/entities/account.dart';
 import 'package:project_one/features/management/screens/record_form_screen.dart';
 
 import '../../helpers/memory_management_repository.dart';
@@ -7,15 +8,23 @@ import '../../helpers/memory_management_repository.dart';
 class _Store extends MemoryManagementRepository {
   bool failLoad = false;
   bool failSave = false;
+  List<Map<String, dynamic>>? wallets;
 
   @override
   Future<List<Map<String, dynamic>>> references(String resource) async {
     if (failLoad) throw StateError('reference offline');
+    if (resource == 'accounts' && wallets != null) return wallets!;
     return switch (resource) {
       'accounts' => [
-        {'id': 1, 'name': 'Closed', 'is_archived': true},
-        {'id': 7, 'name': 'New wallet'},
-        {'id': 3, 'name': 'Old wallet'},
+        {
+          'id': 1,
+          'name': 'Closed',
+          'account_type': 'cash',
+          'is_archived': true,
+        },
+        {'id': 7, 'name': 'New cash', 'account_type': 'cash'},
+        {'id': 2, 'name': 'Bank', 'account_type': 'bank'},
+        {'id': 3, 'name': 'Old cash', 'account_type': 'cash'},
       ],
       'categories' => [
         {'id': 1, 'name': 'Salary', 'is_income': true},
@@ -90,8 +99,46 @@ Future<void> tap(WidgetTester tester, String label) async {
 }
 
 void main() {
+  for (final (wallets, expected) in [
+    (
+      [
+        {'id': 1, 'name': 'Feed', 'account_type': 'bank', 'is_linked': true},
+        {'id': 2, 'name': 'Other', 'account_type': 'bank', 'is_linked': false},
+      ],
+      2,
+    ),
+    (
+      [
+        {'id': 1, 'name': 'Feed', 'account_type': 'bank', 'is_linked': true},
+      ],
+      null,
+    ),
+  ]) {
+    testWidgets(
+      'without cash a record uses wallet $expected, never a linked one',
+      (tester) async {
+        final repo = _Store()..wallets = wallets;
+        await _showForm(tester, repo, 'recurring_transactions', {
+          'description': {'type': 'string'},
+          'account_id': nullableId,
+        });
+        await tester.enterText(
+          find.byKey(const ValueKey('description')),
+          'Monthly rent',
+        );
+        await tap(tester, 'Thêm lịch thu chi');
+        expect(repo.saved?['account_id'], expected);
+        expect(
+          find.text(noManualEntryWalletMessage),
+          expected == null ? findsWidgets : findsNothing,
+        );
+        if (expected == null) expect(repo.saved, isNull);
+      },
+    );
+  }
+
   testWidgets(
-    'recurring transaction retries loading and saving and chooses oldest active wallet',
+    'recurring transaction retries loading and saving and chooses oldest active cash wallet',
     (tester) async {
       final repo = _Store()
         ..failLoad = true

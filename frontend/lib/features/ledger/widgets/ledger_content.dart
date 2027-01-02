@@ -15,6 +15,9 @@ extension LedgerContent on _LedgerScreenState {
           (tx) => DateUtils.isSameMonth(tx.transactionDate, _displayedMonth),
         )
         .toList(growable: false);
+    final needsReview = _transactions
+        .where((tx) => tx.needsReview)
+        .toList(growable: false);
     final income = monthly
         .where((tx) => tx.isIncome)
         .fold<double>(0, (sum, tx) => sum + tx.amount);
@@ -81,6 +84,10 @@ extension LedgerContent on _LedgerScreenState {
             ],
           ),
           const SizedBox(height: 16),
+          if (needsReview.isNotEmpty) ...[
+            _buildNeedsReviewSection(needsReview),
+            const SizedBox(height: 18),
+          ],
           if (_showCalendar) _buildMonthCalendarCard(),
           const SizedBox(height: 18),
           Row(
@@ -571,6 +578,116 @@ extension LedgerContent on _LedgerScreenState {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNeedsReviewSection(List<Transaction> items) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8EB),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFF59E0B).withAlpha(110)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.pending_actions_outlined,
+                size: 19,
+                color: Color(0xFFB45309),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Cần kiểm tra (${items.length})',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+              ),
+              const Text(
+                'Chọn lại danh mục',
+                style: TextStyle(fontSize: 11, color: Color(0xFFB45309)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ...items.map((tx) {
+            final confidencePercent = (tx.confidenceScore * 100).round();
+            return InkWell(
+              onTap: () => _openTransaction(tx),
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: const Color(0xFFF59E0B).withAlpha(70),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            tx.rawDescription ??
+                                tx.cleanDescription ??
+                                'Giao dịch tự động',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${tx.categoryName ?? tx.categoryPredicted ?? 'Chưa phân loại'} • Tin cậy $confidencePercent%',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFFB45309),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${tx.isIncome ? '+' : '-'}${_formatVND(tx.amount)}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: tx.isIncome
+                            ? AppTheme.incomeEmerald
+                            : AppTheme.expenseCoral,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: Color(0xFFB45309),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
         ],
       ),
     );

@@ -99,8 +99,7 @@ class ReviewTransaction {
       amount: draft.amount?.toDouble(),
       type: draft.type,
       date: date,
-      // The app keeps one balance; it lives in the primary (oldest) wallet.
-      accountId: accounts.isEmpty ? null : accounts.first.id,
+      accountId: accounts.manualEntryWallet?.id,
       categoryId: matches.length == 1 ? matches.single.id : null,
     );
   }

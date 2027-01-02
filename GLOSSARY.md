@@ -4,6 +4,21 @@
   `is_included_in_total`. Opening wallet balances contribute to assets; monthly
   income is calculated from income transactions. Archiving a wallet does not
   change its inclusion flag.
+- **Bank wallet**: a wallet of type `bank` with an active, verified SePay link.
+  Its balance is the one SePay last reported; the user cannot edit it. A `bank`
+  wallet without a link is an ordinary wallet (ADR 0021). _Avoid_: primary
+  wallet.
+- **Cash wallet**: the oldest wallet of type `cash` that is not archived. New
+  entries start on it, and it is the one the user's stated cash amount sets
+  (ADR 0021). _Avoid_: primary wallet, default wallet.
+- **Wallet transfer**: money moved between two wallets of one user, such as an
+  ATM withdrawal or a cash deposit. It is neither income nor spending, and it
+  leaves current assets unchanged when both wallets are included in the total
+  (ADR 0021).
+- **Unexplained difference**: "Chênh lệch chưa rõ", the gap between the SePay
+  balance of the bank wallet and the balance its entries give. It is shown
+  after one hour and never counted as spending (ADR 0021). _Avoid_: missing
+  expense.
 - **Envelope capacity**: an explicitly configured pillar allocation or monthly
   budget against which the sum of category limits is checked. Category and parent
   limits describe nested allocations and are not added together as assets.

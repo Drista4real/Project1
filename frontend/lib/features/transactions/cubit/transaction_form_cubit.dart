@@ -122,8 +122,7 @@ class TransactionFormCubit extends Cubit<TransactionFormState> {
   void selectToAccount(int? id) => emit(state.copyWith(toAccountId: id));
   void selectCategory(Category? category) =>
       emit(state.copyWith(selected: category, clearSelected: category == null));
-  void setFixedExpense(bool value) =>
-      emit(state.copyWith(fixedExpense: value));
+  void setFixedExpense(bool value) => emit(state.copyWith(fixedExpense: value));
   void selectDate(DateTime date) => emit(
     state.copyWith(
       date: DateTime(
@@ -161,8 +160,7 @@ class TransactionFormCubit extends Cubit<TransactionFormState> {
           categories: categories,
           accounts: accounts,
           loading: false,
-          accountId:
-              state.accountId ?? (accounts.isEmpty ? null : accounts.first.id),
+          accountId: state.accountId ?? accounts.manualEntryWallet?.id,
           selected: selected,
           clearSelected: selected == null,
         ),
@@ -232,6 +230,8 @@ class TransactionFormCubit extends Cubit<TransactionFormState> {
           'to_account_id': form.type == 'transfer' ? form.toAccountId : null,
           'transaction_date': form.date.toUtc().toIso8601String(),
           'fixed_expense_plan_id': fixedExpensePlanId,
+          // The user has just checked every field.
+          'is_verified': true,
         });
       } else {
         await repository.addTransaction(

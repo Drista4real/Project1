@@ -52,7 +52,12 @@ class FinanceRemoteDataSource {
     final rows = await api.request('GET', '/accounts') as List<dynamic>;
     return rows
         .map(
-          (row) => Account(id: row['id'] as int, name: row['name'] as String),
+          (row) => Account(
+            id: row['id'] as int,
+            name: row['name'] as String,
+            accountType: row['account_type'] as String?,
+            isLinked: row['is_linked'] as bool? ?? false,
+          ),
         )
         .toList();
   }
@@ -74,7 +79,10 @@ class FinanceRemoteDataSource {
           'Chưa có số dư để ghi giao dịch. Hãy thiết lập kế hoạch tháng.',
         );
       }
-      accountId = accounts.first.id;
+      accountId = accounts.manualEntryWallet?.id;
+      if (accountId == null) {
+        throw const FinanceApiException(noManualEntryWalletMessage);
+      }
     }
     await api.request(
       'POST',

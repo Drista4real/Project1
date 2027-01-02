@@ -32,12 +32,13 @@ class UpdateTransaction(BaseModel):
     transaction_date: AwareDatetime | None = None
     # Send null to clear the marker.
     fixed_expense_plan_id: Identifier | None = None
+    is_verified: bool | None = None
 
     @model_validator(mode="after")
     def validate_patch(self):
         if not self.model_fields_set:
             raise ValueError("Provide at least one field")
-        for name in ("amount", "transaction_type", "transaction_date"):
+        for name in ("amount", "transaction_type", "transaction_date", "is_verified"):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
         return self
@@ -56,8 +57,11 @@ def list_transactions(
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
     transaction_type: TransactionType | None = None,
+    needs_review: bool | None = None,
 ):
-    return service.repository.list(limit, offset, transaction_type)
+    return service.repository.list(
+        limit, offset, transaction_type, needs_review=needs_review
+    )
 
 
 @router.post("", response_model=Transaction, status_code=201)

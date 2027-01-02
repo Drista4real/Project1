@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     redis_url: RedisDsn = "redis://localhost:6379/0"
     supabase_url: HttpUrl | None = None
     supabase_publishable_key: SecretStr | None = None
+    supabase_service_role_key: SecretStr | None = None
+    sepay_webhook_api_key: SecretStr | None = None
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     classifier_device: Literal["cpu", "cuda"] = "cpu"
     classifier_warmup: bool = True

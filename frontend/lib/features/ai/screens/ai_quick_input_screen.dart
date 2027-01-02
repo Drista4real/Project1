@@ -139,6 +139,8 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
         if (_accounts.isEmpty) {
           _error =
               'Chưa có số dư. Hãy đặt số dư ở Thiết lập kế hoạch tháng trên Trang chủ.';
+        } else if (_accounts.manualEntryWallet == null) {
+          _error = noManualEntryWalletMessage;
         }
       });
     } catch (error) {
@@ -502,6 +504,10 @@ class _AiQuickInputScreenState extends State<AiQuickInputScreen>
         _analyzing ||
         _drafts.isEmpty ||
         _uncertainSave) {
+      return;
+    }
+    if (_drafts.any((draft) => draft.accountId == null)) {
+      setState(() => _error = noManualEntryWalletMessage);
       return;
     }
     if (_drafts.any((draft) => !draft.canSave)) {
