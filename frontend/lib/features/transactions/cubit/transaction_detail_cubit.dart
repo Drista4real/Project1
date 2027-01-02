@@ -1,16 +1,19 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:project_one/features/finance/domain/entities/account.dart';
 import 'package:project_one/features/finance/domain/entities/transaction.dart';
 import 'package:project_one/features/finance/domain/repositories/finance_repository.dart';
 
 class TransactionDetailState {
   const TransactionDetailState({
     this.transaction,
+    this.accounts = const [],
     this.error,
     this.busy = false,
     this.deleted = false,
     this.deleteError,
   });
   final Transaction? transaction;
+  final List<Account> accounts;
   final String? error;
   final bool busy;
   final bool deleted;
@@ -27,22 +30,42 @@ class TransactionDetailCubit extends Cubit<TransactionDetailState> {
   Future<void> refresh() async {
     if (isClosed) return;
     final generation = ++_generation;
-    emit(TransactionDetailState(transaction: state.transaction, busy: true));
+    emit(
+      TransactionDetailState(
+        transaction: state.transaction,
+        accounts: state.accounts,
+        busy: true,
+      ),
+    );
     try {
-      final transaction = await repository.getTransaction(id);
+      final results = await Future.wait<Object>([
+        repository.getTransaction(id),
+        repository.getAccounts().catchError((_) => const <Account>[]),
+      ]);
       if (!isClosed && generation == _generation) {
-        emit(TransactionDetailState(transaction: transaction));
+        emit(
+          TransactionDetailState(
+            transaction: results[0] as Transaction,
+            accounts: results[1] as List<Account>,
+          ),
+        );
       }
     } catch (error) {
       if (!isClosed && generation == _generation) {
-        emit(TransactionDetailState(error: '$error'));
+        emit(TransactionDetailState(accounts: state.accounts, error: '$error'));
       }
     }
   }
 
   Future<void> delete() async {
     if (isClosed || state.busy) return;
-    emit(TransactionDetailState(transaction: state.transaction, busy: true));
+    emit(
+      TransactionDetailState(
+        transaction: state.transaction,
+        accounts: state.accounts,
+        busy: true,
+      ),
+    );
     try {
       await repository.deleteTransaction(id);
       if (!isClosed) emit(const TransactionDetailState(deleted: true));
@@ -51,6 +74,7 @@ class TransactionDetailCubit extends Cubit<TransactionDetailState> {
         emit(
           TransactionDetailState(
             transaction: state.transaction,
+            accounts: state.accounts,
             deleteError: '$error',
           ),
         );

@@ -910,6 +910,7 @@ class _ReconcileDiscrepancySheetState extends State<_ReconcileDiscrepancySheet> 
     text: widget.item.discrepancyAmount.abs().toStringAsFixed(0),
   );
   late String _type = widget.item.discrepancyAmount < 0 ? 'expense' : 'income';
+  final String _requestId = newFinanceRequestId();
   bool _saving = false;
 
   @override
@@ -925,14 +926,18 @@ class _ReconcileDiscrepancySheetState extends State<_ReconcileDiscrepancySheet> 
     if (amount <= 0) return;
     setState(() => _saving = true);
     try {
-      await widget.repository.reconcile(widget.item.id, [
-        {
-          'amount': amount.toStringAsFixed(2),
-          'transaction_type': _type,
-          'description': _descController.text.trim(),
-          'transaction_date': DateTime.now().toUtc().toIso8601String(),
-        },
-      ]);
+      await widget.repository.reconcile(
+        widget.item.id,
+        [
+          {
+            'amount': amount.toStringAsFixed(2),
+            'transaction_type': _type,
+            'description': _descController.text.trim(),
+            'transaction_date': DateTime.now().toUtc().toIso8601String(),
+          },
+        ],
+        requestId: _requestId,
+      );
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
       if (mounted) {

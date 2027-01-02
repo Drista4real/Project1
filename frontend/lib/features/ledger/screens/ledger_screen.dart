@@ -10,6 +10,7 @@ import 'package:project_one/features/finance/domain/repositories/finance_reposit
 import 'package:project_one/features/finance/domain/repositories/management_repository.dart';
 import 'package:project_one/features/management/open_finance_module.dart';
 import 'package:project_one/app/widgets/app_screen_navigation.dart';
+import 'package:project_one/core/network/finance_request_id.dart';
 import 'package:project_one/features/auth/screens/auth_screen.dart';
 import 'package:project_one/features/bank_links/linked_bank_accounts_repository.dart';
 import 'package:project_one/shared/formatters/currency_formatter.dart';

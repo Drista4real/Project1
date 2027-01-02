@@ -69,6 +69,7 @@ class ReconcileRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     entries: list[ReconcileEntry] = Field(min_length=1, max_length=20)
+    request_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 _DISCREPANCY_GRACE_PERIOD = timedelta(hours=1)
@@ -140,7 +141,11 @@ def reconcile_discrepancy(
     ]
     result = context.client.rpc(
         "reconcile_bank_discrepancy",
-        {"p_link_id": link_id, "p_entries": entries_payload},
+        {
+            "p_link_id": link_id,
+            "p_entries": entries_payload,
+            "p_request_id": payload.request_id,
+        },
     ).execute()
     if not result.data:
         raise HTTPException(404, "Linked bank account not found")

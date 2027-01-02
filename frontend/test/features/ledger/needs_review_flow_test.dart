@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:project_one/core/network/backend_client.dart';
 import 'package:project_one/features/bank_links/linked_bank_accounts_repository.dart';
+import 'package:project_one/features/finance/domain/entities/account.dart';
 import 'package:project_one/features/finance/domain/entities/category.dart';
 import 'package:project_one/features/finance/domain/entities/financial_overview.dart';
 import 'package:project_one/features/finance/domain/entities/transaction.dart';
@@ -25,6 +26,13 @@ class _ReviewRepo extends FakeFinanceRepository {
 
   @override
   Future<Transaction> getTransaction(int id) async => tx;
+
+  @override
+  Future<List<Account>> getAccounts() async => const [
+    Account(id: 1, name: 'VietinBank', accountType: 'bank', isLinked: true),
+    Account(id: 2, name: 'Ví Tiền mặt', accountType: 'cash'),
+    Account(id: 3, name: 'VCB', accountType: 'bank', isLinked: true),
+  ];
 
   @override
   Future<List<Category>> getCategories() async => const [
@@ -82,6 +90,7 @@ class _ReviewRepo extends FakeFinanceRepository {
 
 class _FakeDiscrepancyBackend extends BackendClient {
   bool reconciled = false;
+  String? lastRequestId;
 
   @override
   Future<dynamic> request(
@@ -106,6 +115,7 @@ class _FakeDiscrepancyBackend extends BackendClient {
     }
     if (method == 'POST' && path == '/linked-bank-accounts/1/reconcile') {
       reconciled = true;
+      lastRequestId = body?['request_id'] as String?;
       return {
         'id': 1,
         'account_id': 101,
@@ -233,9 +243,8 @@ void main() {
         externalRef: 'sepay:44',
       ),
     );
-    final bankLinksRepo = LinkedBankAccountsRepository(
-      api: _FakeDiscrepancyBackend(),
-    );
+    final discrepancyBackend = _FakeDiscrepancyBackend();
+    final bankLinksRepo = LinkedBankAccountsRepository(api: discrepancyBackend);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -254,6 +263,8 @@ void main() {
     await tester.tap(find.text('Lưu bổ sung'));
     await tester.pumpAndSettle();
     expect(find.text('Chênh lệch chưa rõ'), findsNothing);
+    expect(discrepancyBackend.lastRequestId, isNotNull);
+    expect(discrepancyBackend.lastRequestId, isNotEmpty);
 
     await tester.tap(find.text('RUT ATM').first);
     await tester.pumpAndSettle();
@@ -268,5 +279,63 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.updated?['target_type'], 'expense');
     expect(repo.updated?['category_id'], 10);
+  });
+
+  testWidgets('hides switch button for bank-to-bank transfers and cash deposits', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final bankToBank = _ReviewRepo(
+      Transaction(
+        id: 50,
+        userId: 'user-1',
+        accountId: 1,
+        toAccountId: 3,
+        amount: 500000,
+        transactionType: 'transfer',
+        rawDescription: 'Chuyen noi bo',
+        transactionDate: now,
+        createdAt: now,
+        isVerified: true,
+        externalRef: 'sepay:50',
+        counterpartRef: 'sepay:99',
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TransactionDetailScreen(transactionId: 50, repository: bankToBank),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Đổi thành chi tiêu'), findsNothing);
+    expect(find.text('Đổi thành chuyển ví'), findsNothing);
+
+    final cashDeposit = _ReviewRepo(
+      Transaction(
+        id: 51,
+        userId: 'user-1',
+        accountId: 2,
+        toAccountId: 1,
+        amount: 300000,
+        transactionType: 'transfer',
+        rawDescription: 'NOP TIEN MAT',
+        transactionDate: now,
+        createdAt: now,
+        isVerified: true,
+        externalRef: 'sepay:51',
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: TransactionDetailScreen(
+          key: UniqueKey(),
+          transactionId: 51,
+          repository: cashDeposit,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Đổi thành chi tiêu'), findsNothing);
+    expect(find.text('Đổi thành chuyển ví'), findsNothing);
   });
 }

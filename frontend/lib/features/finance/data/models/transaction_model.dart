@@ -19,6 +19,7 @@ class TransactionModel extends Transaction {
     super.fixedExpensePlanId,
     super.isVerified,
     super.externalRef,
+    super.counterpartRef,
   });
 
   factory TransactionModel.fromJson(Map<String, dynamic> json) {
@@ -41,6 +42,7 @@ class TransactionModel extends Transaction {
       fixedExpensePlanId: json['fixed_expense_plan_id'] as int?,
       isVerified: json['is_verified'] as bool? ?? true,
       externalRef: json['external_ref'] as String?,
+      counterpartRef: json['counterpart_ref'] as String?,
     );
   }
 }

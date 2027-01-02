@@ -55,6 +55,24 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
     }
   }
 
+  bool _canSwitchBankType(Transaction tx) {
+    if (tx.externalRef?.startsWith('sepay:') != true ||
+        tx.counterpartRef != null) {
+      return false;
+    }
+    final accounts = _cubit.state.accounts;
+    final source = accounts.where((a) => a.id == tx.accountId).firstOrNull;
+    if (source == null || !(source.isBank || source.isLinked)) {
+      return false;
+    }
+    if (tx.transactionType == 'expense') return true;
+    if (tx.transactionType == 'transfer') {
+      final dest = accounts.where((a) => a.id == tx.toAccountId).firstOrNull;
+      return dest != null && dest.isCash;
+    }
+    return false;
+  }
+
   Future<void> _switchType(Transaction tx) async {
     try {
       if (tx.transactionType == 'expense') {
@@ -345,9 +363,7 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
                     ),
                     const SizedBox(height: 12),
                   ],
-                  if (tx.externalRef?.startsWith('sepay:') == true &&
-                      (tx.transactionType == 'expense' ||
-                          tx.transactionType == 'transfer')) ...[
+                  if (_canSwitchBankType(tx)) ...[
                     OutlinedButton.icon(
                       onPressed: () => _switchType(tx),
                       icon: const Icon(Icons.swap_horiz),

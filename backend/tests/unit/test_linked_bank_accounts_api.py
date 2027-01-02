@@ -304,13 +304,14 @@ def test_discrepancies_reconcile_and_switch_type():
         reconciled = client.post(
             "/api/v1/linked-bank-accounts/1/reconcile",
             json={
+                "request_id": "req-abc-123",
                 "entries": [
                     {
                         "amount": 50000,
                         "transaction_type": "expense",
                         "description": "Phí SMS bị thiếu",
                     }
-                ]
+                ],
             },
         )
         assert reconciled.status_code == 200
@@ -318,6 +319,7 @@ def test_discrepancies_reconcile_and_switch_type():
         rpc_name, rpc_params = rpc_calls[-1]
         assert rpc_name == "reconcile_bank_discrepancy"
         assert rpc_params["p_link_id"] == 1
+        assert rpc_params["p_request_id"] == "req-abc-123"
         assert rpc_params["p_entries"][0]["amount"] == "50000"
         assert rpc_params["p_entries"][0]["description"] == "Phí SMS bị thiếu"
 

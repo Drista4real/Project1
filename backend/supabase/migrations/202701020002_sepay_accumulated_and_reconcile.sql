@@ -1,5 +1,5 @@
 -- Atomic accumulated balance sync (KZ-19), cash/bank type switching (KZ-24),
--- and discrepancy reconciliation without double-counting balance (KZ-26).
+-- and idempotent discrepancy reconciliation without double-counting (KZ-26).
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -15,6 +15,18 @@ ALTER TABLE public.linked_bank_accounts
 -- altering the bank wallet balance already set by accumulated).
 ALTER TABLE public.transactions
   ADD COLUMN IF NOT EXISTS skip_balance_sync BOOLEAN NOT NULL DEFAULT false;
+
+-- Tracks processed reconciliation requests so retries never duplicate entries.
+CREATE TABLE IF NOT EXISTS public.bank_reconciliation_requests (
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  link_id BIGINT NOT NULL REFERENCES public.linked_bank_accounts(id) ON DELETE CASCADE,
+  request_id TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (user_id, link_id, request_id)
+);
+
+ALTER TABLE public.bank_reconciliation_requests ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.bank_reconciliation_requests FROM PUBLIC, anon, authenticated;
 
 -- Shared delta helper to keep the balance trigger concise and free of duplicate branches.
 CREATE OR REPLACE FUNCTION public._apply_transaction_balance_delta(
@@ -89,7 +101,7 @@ REVOKE EXECUTE ON FUNCTION public.update_account_and_profile_balance()
   FROM PUBLIC, anon;
 
 -- 3. Atomic RPC for KZ-19 (C4): insert transaction and apply accumulated balance
---    only when this webhook is newer than the last recorded one.
+--    only when this webhook establishes a newer snapshot.
 CREATE OR REPLACE FUNCTION public.record_sepay_transaction(
   p_link_id BIGINT,
   p_bank_account_id BIGINT,
@@ -122,7 +134,8 @@ DECLARE
   v_diff DECIMAL(15, 2);
   v_late_delta DECIMAL(15, 2);
   v_new_diff DECIMAL(15, 2);
-  v_is_newer BOOLEAN;
+  v_covered_by_snapshot BOOLEAN;
+  v_has_newer_tx BOOLEAN;
 BEGIN
   SELECT * INTO v_link
   FROM public.linked_bank_accounts
@@ -148,12 +161,16 @@ BEGIN
   WHERE id = p_bank_account_id
   FOR UPDATE;
 
-  v_is_newer := (
-    v_link.last_accumulated_at IS NULL
-    OR p_transaction_date > v_link.last_accumulated_at
-    OR (
-      p_transaction_date = v_link.last_accumulated_at
-      AND p_sepay_id > COALESCE(v_link.last_sepay_id, 0)
+  -- Snapshot timestamp/id advance only when a positive accumulated balance is recorded.
+  v_covered_by_snapshot := (
+    v_link.last_accumulated IS NOT NULL
+    AND v_link.last_accumulated_at IS NOT NULL
+    AND (
+      p_transaction_date < v_link.last_accumulated_at
+      OR (
+        p_transaction_date = v_link.last_accumulated_at
+        AND p_sepay_id <= COALESCE(v_link.last_sepay_id, 0)
+      )
     )
   );
 
@@ -171,61 +188,65 @@ BEGIN
   )
   RETURNING id INTO v_tx_id;
 
-  IF NOT v_is_newer THEN
-    -- Keep the newer bank balance untouched when an older webhook arrives late.
-    IF v_link.last_accumulated IS NOT NULL THEN
-      UPDATE public.accounts
-      SET balance = v_prev_balance
-      WHERE id = p_bank_account_id;
+  IF v_covered_by_snapshot THEN
+    -- Keep the newer snapshot balance untouched when an older webhook arrives late.
+    UPDATE public.accounts
+    SET balance = v_prev_balance
+    WHERE id = p_bank_account_id;
 
-      v_late_delta := CASE
-        WHEN p_transaction_type = 'income' OR p_to_account_id = p_bank_account_id THEN p_amount
-        WHEN p_transaction_type = 'expense' OR p_account_id = p_bank_account_id THEN -p_amount
-        ELSE 0
-      END;
+    v_late_delta := CASE
+      WHEN p_transaction_type = 'income' OR p_to_account_id = p_bank_account_id THEN p_amount
+      WHEN p_transaction_type = 'expense' OR p_account_id = p_bank_account_id THEN -p_amount
+      ELSE 0
+    END;
 
-      IF COALESCE(v_link.discrepancy_amount, 0) <> 0 AND v_late_delta <> 0 THEN
-        v_new_diff := COALESCE(v_link.discrepancy_amount, 0) - v_late_delta;
-        UPDATE public.linked_bank_accounts
-        SET
-          discrepancy_amount = v_new_diff,
-          discrepancy_detected_at = CASE
-            WHEN v_new_diff = 0 THEN NULL
-            ELSE v_link.discrepancy_detected_at
-          END
-        WHERE id = p_link_id;
-      END IF;
+    IF COALESCE(v_link.discrepancy_amount, 0) <> 0 AND v_late_delta <> 0 THEN
+      v_new_diff := COALESCE(v_link.discrepancy_amount, 0) - v_late_delta;
+      UPDATE public.linked_bank_accounts
+      SET
+        discrepancy_amount = v_new_diff,
+        discrepancy_detected_at = CASE
+          WHEN v_new_diff = 0 THEN NULL
+          ELSE v_link.discrepancy_detected_at
+        END
+      WHERE id = p_link_id;
     END IF;
   ELSIF p_accumulated IS NOT NULL AND p_accumulated > 0 THEN
-    SELECT balance INTO v_expected_balance
-    FROM public.accounts
-    WHERE id = p_bank_account_id;
+    -- Do not overwrite newer delta-only transactions with an older snapshot.
+    v_has_newer_tx := EXISTS (
+      SELECT 1 FROM public.transactions t
+      WHERE t.user_id = p_user_id
+        AND t.id <> v_tx_id
+        AND (t.account_id = p_bank_account_id OR t.to_account_id = p_bank_account_id)
+        AND t.external_ref LIKE 'sepay:%'
+        AND t.transaction_date > p_transaction_date
+    );
 
-    v_diff := p_accumulated - COALESCE(v_expected_balance, 0);
-    -- Preserve any unresolved prior discrepancy even when this webhook matches.
-    v_new_diff := COALESCE(v_link.discrepancy_amount, 0) + v_diff;
+    IF NOT v_has_newer_tx THEN
+      SELECT balance INTO v_expected_balance
+      FROM public.accounts
+      WHERE id = p_bank_account_id;
 
-    UPDATE public.accounts
-    SET balance = p_accumulated
-    WHERE id = p_bank_account_id;
+      v_diff := p_accumulated - COALESCE(v_expected_balance, 0);
+      -- Preserve any unresolved prior discrepancy even when this webhook matches.
+      v_new_diff := COALESCE(v_link.discrepancy_amount, 0) + v_diff;
 
-    UPDATE public.linked_bank_accounts
-    SET
-      last_accumulated = p_accumulated,
-      last_accumulated_at = p_transaction_date,
-      last_sepay_id = p_sepay_id,
-      discrepancy_amount = v_new_diff,
-      discrepancy_detected_at = CASE
-        WHEN v_new_diff = 0 THEN NULL
-        ELSE COALESCE(v_link.discrepancy_detected_at, pg_catalog.now())
-      END
-    WHERE id = p_link_id;
-  ELSE
-    UPDATE public.linked_bank_accounts
-    SET
-      last_accumulated_at = p_transaction_date,
-      last_sepay_id = p_sepay_id
-    WHERE id = p_link_id;
+      UPDATE public.accounts
+      SET balance = p_accumulated
+      WHERE id = p_bank_account_id;
+
+      UPDATE public.linked_bank_accounts
+      SET
+        last_accumulated = p_accumulated,
+        last_accumulated_at = p_transaction_date,
+        last_sepay_id = p_sepay_id,
+        discrepancy_amount = v_new_diff,
+        discrepancy_detected_at = CASE
+          WHEN v_new_diff = 0 THEN NULL
+          ELSE COALESCE(v_link.discrepancy_detected_at, pg_catalog.now())
+        END
+      WHERE id = p_link_id;
+    END IF;
   END IF;
 
   RETURN QUERY SELECT v_tx_id, 'created'::TEXT;
@@ -241,12 +262,14 @@ GRANT EXECUTE ON FUNCTION public.record_sepay_transaction(
   TEXT, NUMERIC, BOOLEAN, TIMESTAMPTZ, TEXT, BIGINT, DECIMAL
 ) TO service_role;
 
--- 4. Atomic RPC for KZ-26 (D4): insert missing reconciliation entries and update
---    discrepancy_amount in one transaction (authenticated lacks UPDATE grant on
---    discrepancy columns).
+-- 4. Atomic idempotent RPC for KZ-26 (D4): insert missing reconciliation entries
+--    and update discrepancy_amount in one transaction.
+DROP FUNCTION IF EXISTS public.reconcile_bank_discrepancy(BIGINT, JSONB);
+
 CREATE OR REPLACE FUNCTION public.reconcile_bank_discrepancy(
   p_link_id BIGINT,
-  p_entries JSONB
+  p_entries JSONB,
+  p_request_id TEXT DEFAULT NULL
 )
 RETURNS public.linked_bank_accounts
 LANGUAGE plpgsql
@@ -256,6 +279,8 @@ AS $$
 DECLARE
   v_user_id UUID := auth.uid();
   v_link public.linked_bank_accounts%ROWTYPE;
+  v_req_id TEXT;
+  v_current_diff DECIMAL(15, 2);
   v_entry JSONB;
   v_amount DECIMAL(15, 2);
   v_type TEXT;
@@ -283,6 +308,21 @@ BEGIN
     RAISE EXCEPTION 'Linked bank account has no wallet' USING ERRCODE = '23514';
   END IF;
 
+  v_req_id := NULLIF(pg_catalog.btrim(COALESCE(p_request_id, '')), '');
+  IF v_req_id IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.bank_reconciliation_requests r
+    WHERE r.user_id = v_user_id
+      AND r.link_id = p_link_id
+      AND r.request_id = v_req_id
+  ) THEN
+    RETURN v_link;
+  END IF;
+
+  v_current_diff := COALESCE(v_link.discrepancy_amount, 0);
+  IF v_current_diff = 0 THEN
+    RAISE EXCEPTION 'No unresolved discrepancy to reconcile' USING ERRCODE = '23514';
+  END IF;
+
   IF p_entries IS NULL OR pg_catalog.jsonb_typeof(p_entries) <> 'array'
     OR pg_catalog.jsonb_array_length(p_entries) = 0 THEN
     RAISE EXCEPTION 'Provide at least one entry' USING ERRCODE = '23514';
@@ -294,7 +334,10 @@ BEGIN
     v_type := v_entry->>'transaction_type';
     v_desc := pg_catalog.btrim(COALESCE(v_entry->>'description', ''));
     v_cat_id := NULLIF(v_entry->>'category_id', '')::BIGINT;
-    v_tx_date := COALESCE(NULLIF(v_entry->>'transaction_date', '')::TIMESTAMPTZ, pg_catalog.now());
+    v_tx_date := COALESCE(
+      NULLIF(v_entry->>'transaction_date', '')::TIMESTAMPTZ,
+      pg_catalog.now()
+    );
 
     IF v_amount IS NULL OR v_amount <= 0
       OR v_type NOT IN ('income', 'expense')
@@ -320,7 +363,19 @@ BEGIN
     END IF;
   END LOOP;
 
-  v_remaining := COALESCE(v_link.discrepancy_amount, 0) - v_explained_delta;
+  IF v_explained_delta = 0
+    OR (v_current_diff > 0 AND (v_explained_delta <= 0 OR v_explained_delta > v_current_diff))
+    OR (v_current_diff < 0 AND (v_explained_delta >= 0 OR v_explained_delta < v_current_diff)) THEN
+    RAISE EXCEPTION 'Reconciliation entries exceed or oppose discrepancy'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_req_id IS NOT NULL THEN
+    INSERT INTO public.bank_reconciliation_requests (user_id, link_id, request_id)
+    VALUES (v_user_id, p_link_id, v_req_id);
+  END IF;
+
+  v_remaining := v_current_diff - v_explained_delta;
 
   UPDATE public.linked_bank_accounts
   SET
@@ -336,13 +391,13 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.reconcile_bank_discrepancy(BIGINT, JSONB)
+REVOKE ALL ON FUNCTION public.reconcile_bank_discrepancy(BIGINT, JSONB, TEXT)
   FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.reconcile_bank_discrepancy(BIGINT, JSONB)
+GRANT EXECUTE ON FUNCTION public.reconcile_bank_discrepancy(BIGINT, JSONB, TEXT)
   TO authenticated;
 
--- 5. RPC for KZ-24 (D2): switch a bank transaction between expense and transfer
---    while keeping the bank wallet balance unchanged. Rejects cash deposits.
+-- 5. RPC for KZ-24 (D2): switch ONLY between bank expense and bank-to-cash ATM
+--    transfer while keeping the bank wallet balance unchanged.
 CREATE OR REPLACE FUNCTION public.switch_bank_transaction_type(
   p_transaction_id BIGINT,
   p_target_type TEXT,
@@ -378,8 +433,16 @@ BEGIN
     RAISE EXCEPTION 'Only bank transactions can switch type' USING ERRCODE = '23514';
   END IF;
 
+  IF v_tx.counterpart_ref IS NOT NULL THEN
+    RAISE EXCEPTION 'Merged bank transfers cannot switch type' USING ERRCODE = '23514';
+  END IF;
+
   IF v_tx.transaction_type NOT IN ('expense', 'transfer') THEN
     RAISE EXCEPTION 'Only expense or ATM transfer can switch type' USING ERRCODE = '23514';
+  END IF;
+
+  IF p_target_type NOT IN ('expense', 'transfer') OR p_target_type = v_tx.transaction_type THEN
+    RAISE EXCEPTION 'Invalid target type' USING ERRCODE = '23514';
   END IF;
 
   IF NOT (
@@ -398,8 +461,15 @@ BEGIN
     RAISE EXCEPTION 'Cash deposits cannot switch to expense' USING ERRCODE = '23514';
   END IF;
 
-  IF p_target_type NOT IN ('expense', 'transfer') THEN
-    RAISE EXCEPTION 'Invalid target type' USING ERRCODE = '23514';
+  IF v_tx.transaction_type = 'transfer'
+    AND NOT EXISTS (
+      SELECT 1 FROM public.accounts a
+      WHERE a.id = v_tx.to_account_id
+        AND a.user_id = v_user_id
+        AND a.account_type = 'cash'
+    ) THEN
+    RAISE EXCEPTION 'Only bank-to-cash ATM transfers can switch to expense'
+      USING ERRCODE = '23514';
   END IF;
 
   IF p_target_type = 'transfer' THEN
