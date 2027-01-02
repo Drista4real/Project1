@@ -2,6 +2,8 @@
 
 ## Chưa phát hành
 
+- Thêm `GET /api/v1/month-end-forecast`: dự báo số dư cuối tháng và số tiền
+  nên tiêu mỗi ngày bằng công thức cố định, không dùng AI (ADR 0022).
 - Đồng bộ màn Ngân sách với giao diện quản lý phong bao: tổng quan tháng,
   định mức mỗi ngày, 4 trụ cột và hạn mức danh mục có thể mở rộng.
 - Dùng chung form phân bổ/chỉnh hạn mức và làm rõ lối vào quản lý danh mục,

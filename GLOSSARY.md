@@ -172,6 +172,16 @@
   is the target amount less the goal's current amount. _Avoid_: savings
   target, goal budget.
 
+- **Month-end forecast**: the balance expected at the end of the current
+  Vietnam month and the money a day may cost, computed by a fixed formula from
+  recorded data (ADR 0022). _Avoid_: cashflow forecast, which names the saved
+  rows of the retired model.
+- **Flexible spending**: expenses that are not fixed expenses. A transfer is
+  not an expense. Entries under "Cần kiểm tra" are included (ADR 0022).
+- **Unpaid fixed expense**: an active recurring expense due this month that no
+  ledger expense settles. It is derived on each read and never stored
+  (ADR 0022).
+
 - **Conversational canvas**: the home screen of the app. It hosts the assistant
   conversation, the quick question suggestions and the composer. It is a view of
   the conversational assistant, not the ledger.

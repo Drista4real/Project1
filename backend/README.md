@@ -506,6 +506,7 @@ RLS applies. A new SDK client is created per request.
 | GET | `/api/v1/accounts` | Active wallets owned by the caller |
 | GET | `/api/v1/categories` | System and caller categories |
 | GET | `/api/v1/overview` | Current balance and current UTC month income/expense |
+| GET | `/api/v1/month-end-forecast` | Month-end balance, daily spendable, estimate/negative flags and every input, by formula (ADR 0022) |
 
 Example create body:
 

@@ -1,7 +1,7 @@
 # TÀI LIỆU ĐẶC TẢ YÊU CẦU HỆ THỐNG & THIẾT KẾ KIẾN TRÚC
 **Dự án:** Multimodal Personal Finance Management (Hybrid AI PFM)
 
-**Phạm vi hiện tại** theo [ADR 0019](adr/0019-retire-cashflow-inference.md) giữ ba mô hình nhập liệu và quyền đọc lịch sử dự báo đã lưu.
+**Phạm vi hiện tại** theo [ADR 0019](adr/0019-retire-cashflow-inference.md) giữ ba mô hình nhập liệu và quyền đọc lịch sử dự báo đã lưu; [ADR 0022](adr/0022-month-end-forecast-by-formula.md) thêm dự báo cuối tháng bằng công thức.
 
 **Cập nhật kiến trúc:** 2026-10-18 — [đặc tả #52](https://github.com/Drista4real/Project1/issues/52), [ADR 0004](adr/0004-three-tier-ai-and-modality-fallback.md). Đây là kiến trúc đích; đối chiếu phần 5.6 để biết giới hạn triển khai hiện tại. Các chỉ tiêu hiệu năng/chất lượng bên dưới là mục tiêu nghiệm thu, chưa phải kết quả đo.
 
@@ -30,7 +30,8 @@
   - Tự động gán nhãn danh mục MECE bằng Model 1 tại server CPU (Tầng 2), mục tiêu độ trễ < 15ms; không coi toàn bộ PhoBERT pipeline đã đạt mục tiêu khi chưa benchmark.
   - Tự động chuyển các giao dịch có độ không chắc chắn cao (P < 0.8) sang hàng đợi để Foundation LLM (Gemini) xử lý ngầm.
   - Yêu cầu đầu ra theo JSON Schema: XGrammar khi tự phục vụ bằng runtime hỗ trợ, Structured Outputs khi provider hỗ trợ; mọi phản hồi đều phải qua kiểm định backend. Đúng schema không đồng nghĩa đọc đúng số tiền hay phân loại đúng.
-- **FR5 - Lịch sử dự báo và cảnh báo đã lưu**
+- **FR5 - Dự báo cuối tháng, lịch sử dự báo và cảnh báo đã lưu**
+  - Tính số dư cuối tháng và số tiền nên tiêu mỗi ngày bằng công thức cố định, kèm các số đầu vào, nhãn "ước tính" và cảnh báo khi dự báo âm (ADR 0022).
   - Đọc bản ghi hiện có và đánh dấu cảnh báo đã đọc hoặc đã xử lý.
 - **FR6 - Báo cáo & Trực quan hóa số liệu:**
   - Hiển thị biểu đồ tỷ trọng chi tiêu và lịch sử giao dịch thực tế.
@@ -69,8 +70,9 @@
 - **Xử lý âm thanh khẩu ngữ (Edge Voice-to-Text):** Bấm giữ micro để nói (ví dụ: *"vừa đổ năm mươi nghìn tiền xăng"*). Mô hình ASR nhúng trên thiết bị biên dịch trực tiếp sóng âm thành văn bản offline không cần mạng.
 - **Thị giác tài liệu hóa đơn (Document VLM):** Chụp ảnh hóa đơn bán lẻ hoặc ảnh chụp màn hình chuyển khoản. VLM đọc trực tiếp ảnh thô, phân tích bảng biểu và trích xuất cây dữ liệu JSON chứa tên quán, danh sách món, đơn giá và tổng tiền.
 
-### 2.2. Lịch sử dự báo và cảnh báo
-- Đọc dự báo, tư vấn và cảnh báo đã lưu qua API quản lý. Ứng dụng không tạo dự báo mới.
+### 2.2. Dự báo cuối tháng, lịch sử dự báo và cảnh báo
+- Đọc dự báo, tư vấn và cảnh báo đã lưu qua API quản lý. Ứng dụng không tạo thêm các bản ghi này.
+- Dự báo cuối tháng theo [ADR 0022](adr/0022-month-end-forecast-by-formula.md): `GET /api/v1/month-end-forecast` tính số dư cuối tháng và số tiền nên tiêu mỗi ngày bằng công thức cố định từ dữ liệu thật, không dùng mô hình AI và không lưu kết quả.
 
 ### 2.3. Quản lý Nguồn tiền & Cập nhật Trạng thái Tức thì (Optimistic UI)
 - Quản lý tập trung các ví: Tiền mặt, Ngân hàng, Ví điện tử.
