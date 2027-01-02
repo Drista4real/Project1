@@ -1,6 +1,6 @@
 # Month-end forecast by formula
 
-Date: 2027-01-02. Status: proposed, waiting for the team's approval.
+Date: 2027-01-02. Status: accepted.
 Tickets: KZ-29 (this decision), KZ-30 (formula), KZ-31 (API).
 
 The user wants to know what is left at the end of the month and what a day
@@ -114,8 +114,7 @@ divides by zero.
 
 Known limits:
 
-These make the forecast too high, so the team must accept them or ask for a
-fix before approving:
+These make the forecast too high. The team accepted them for this version:
 
 - A late payment hides this month's bill. Rent due on 28 December and paid on
   3 January settles the 28 January date, because a payment is matched inside
