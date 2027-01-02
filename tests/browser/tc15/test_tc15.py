@@ -130,13 +130,34 @@ def report_ui(driver: WebDriver, out: Path) -> None:
             print("Chrome:", codes)
 
 
+def wait_frames(driver: WebDriver) -> None:
+    """Let Flutter render two frames, so its pending input updates are applied."""
+    driver.execute_async_script(
+        "const done=arguments[0]; requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));"
+    )
+
+
 def enter_auth(driver: WebDriver, identifier: str, value: str) -> None:
-    """Focus the real input and wait for the complete value before submitting."""
-    node = element(driver, identifier)
-    field = node if node.tag_name == "input" else node.find_element(By.CSS_SELECTOR, "input")
-    field.click()
-    field.send_keys(value)
-    WebDriverWait(driver, 5).until(lambda _: field.get_property("value") == value)
+    """Type until the complete value survives Flutter's own input updates.
+
+    After focus, Flutter writes its (empty) editing state to the same input. On a
+    slow runner that write lands after the keys and erases them, so waiting longer
+    cannot help: let it finish first and type again if the text was still lost.
+    """
+    def type_and_check(d: WebDriver) -> bool:
+        node = element(d, identifier)
+        field = node if node.tag_name == "input" else node.find_element(By.CSS_SELECTOR, "input")
+        if field.get_property("value") != value:
+            field.click()
+            wait_frames(d)
+            field.send_keys(Keys.CONTROL, "a", Keys.NULL, value)
+        wait_frames(d)
+        return field.get_property("value") == value
+
+    # Name only the field: the value may be a password.
+    WebDriverWait(driver, 10, ignored_exceptions=(StaleElementReferenceException,)).until(
+        type_and_check, message=f"Input not committed: {identifier}"
+    )
 
 
 def enter_expense_field(driver: WebDriver, label: str, expected: str) -> None:
@@ -150,9 +171,7 @@ def enter_expense_field(driver: WebDriver, label: str, expected: str) -> None:
             ActionChains(d).pause(0.3).perform()
             field.send_keys(Keys.CONTROL, "a", Keys.NULL, expected)
         # Read the value again after Flutter has rendered its next frame.
-        d.execute_async_script(
-            "const done=arguments[0]; requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)));"
-        )
+        wait_frames(d)
         return field.get_property("value") == expected
 
     WebDriverWait(driver, 10, ignored_exceptions=(StaleElementReferenceException,)).until(
