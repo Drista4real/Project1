@@ -1,4 +1,4 @@
-"""B8.1 Android UI regression. Runs against a disposable, local A8 build only."""
+"""B8.1 Android UI regression. Runs against a disposable, local build only."""
 
 import argparse
 import csv
@@ -11,7 +11,6 @@ from hashlib import sha256
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-import grpc
 from device import (
     PACKAGE,
     SERIAL,
@@ -32,9 +31,9 @@ from device import (
     tap,
     wait,
 )
-from fixture import APP, TEXT, Wallet, serve
+from fixture import TEXT, Wallet, serve
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path.cwd()  # start.ps1 runs here even with an external target checkout.
 APK = ROOT / "frontend/build/app/outputs/flutter-apk/app-debug.apk"
 HERE = Path(__file__).resolve().parent
 REVIEW = "Kiểm tra giao dịch"
@@ -116,7 +115,8 @@ def login(wallet):
 
 
 class Runner:
-    def __init__(self, out, em, wallet, srv):
+    def __init__(self, out, em, wallet, srv, app_sha):
+        self.app_sha = app_sha
         self.out, self.em, self.wallet, self.srv = out, em, wallet, srv
 
     def snap(self, name, ns=None):
@@ -184,9 +184,14 @@ class Runner:
     def ui02(self):
         ns = self.snap("keyboard", self.fill(quick()))
         click(ns, VIEW)
-        time.sleep(1.35)
-        ns = self.snap("first", dump())
-        first = find(ns, REVIEW) is not None or find(ns, "Chưa lưu") is not None
+        deadline = time.monotonic() + 6
+        while True:
+            ns = dump()
+            first = find(ns, REVIEW) is not None or find(ns, "Chưa lưu") is not None
+            if first or time.monotonic() >= deadline:
+                break
+            time.sleep(0.25)
+        self.snap("first", ns)
         self.rec["first_tap_opened"] = first
         check(ingested(self.srv) == [("text", 200)], "First tap must submit API44 once")
         if not first:
@@ -350,63 +355,61 @@ class Runner:
         self.rec = rec = {
             "case": cid,
             "start": now(),
-            "app": APP,
+            "app": self.app_sha,
             "status": "Passed",
             "issue": ISSUES.get(n, ""),
         }
         print(cid, "started", flush=True)
-        rec["before"] = self.wallet.state()
-        check(
-            rec["before"]["api"]["balance"] == 100000
-            and not rec["before"]["api"]["rows"],
-            "Wallet was not reset",
-        )
+        def problem(stage, exc):
+            if rec["status"] == "Passed" or not isinstance(exc, AssertionError):
+                rec["status"] = "Failed" if isinstance(exc, AssertionError) else "Error"
+            detail = f"{stage}: {type(exc).__name__} {str(exc)[:220]}"
+            rec["message"] = (rec.get("message", "") + " | " + detail).lstrip(" |")
+
+        ready = False
         try:
+            rec["before"] = self.wallet.state()
+            initial = rec["before"]["api"]
+            check(initial["balance"] == 100000 and not initial["rows"], "Wallet was not reset")
+            ready = True
             getattr(self, f"ui{n:02d}")()
-        except (
-            AssertionError,
-            RuntimeError,
-            ValueError,
-            IndexError,
-            StopIteration,
-            OSError,
-            subprocess.SubprocessError,
-            grpc.RpcError,
-            ET.ParseError,
-        ) as exc:
-            rec["status"] = "Failed" if isinstance(exc, AssertionError) else "Error"
-            rec["message"] = str(exc)[:220]
-            screen(self.folder / "unexpected.png")
+        except Exception as exc:
+            problem("case", exc)
+            try:
+                screen(self.folder / "unexpected.png")
+            except Exception as capture_error:
+                problem("screenshot", capture_error)
             try:
                 save(self.folder / "unexpected.json", strings(dump()))
-            except (
-                RuntimeError,
-                OSError,
-                subprocess.SubprocessError,
-                ET.ParseError,
-            ) as read_error:
-                rec["ui_capture_error"] = type(read_error).__name__
-        rec["after"] = self.wallet.state()
+            except Exception as read_error:
+                problem("UI dump", read_error)
+
         rec["network"] = self.srv.events.copy()
-        if n == 4:
+        try:
+            rec["after"] = self.wallet.state()
             state = rec["after"]["api"]
-            if (
-                state["balance"] != 40000
-                or len(state["rows"]) != 1
-                or state["rows"][0][1:] != [60000, "expense"]
-            ):
-                rec["status"] = "Failed"
-                rec.setdefault("message", "Unexpected transaction or wallet balance")
-        elif rec["before"] != rec["after"]:
-            rec.update(status="Failed", message="Unexpected persistent change")
+            if ready and n == 4:
+                check(
+                    state["balance"] == 40000
+                    and len(state["rows"]) == 1
+                    and state["rows"][0][1:] == [60000, "expense"],
+                    "Unexpected transaction or wallet balance",
+                )
+            elif ready:
+                check(rec["before"] == rec["after"], "Unexpected persistent change")
+        except Exception as exc:
+            problem("wallet", exc)
+
+        # Never delete a row inherited from a previous failed case.
+        if ready and n == 4 and rec.get("after", {}).get("api", {}).get("rows"):
+            try:
+                self.wallet.cleanup(rec["after"])
+                check(self.wallet.state() == rec["before"], "Cleanup failed")
+            except Exception as exc:
+                problem("cleanup", exc)
         rec["end"] = now()
         save(self.folder / "record.json", rec)
-        print(
-            cid, rec["status"], rec.get("message", ""), ingested(self.srv), flush=True
-        )
-        if n == 4 and rec["after"]["api"]["rows"]:
-            self.wallet.cleanup(rec["after"])
-            check(self.wallet.state() == rec["before"], "Cleanup failed")
+        print(cid, rec["status"], rec.get("message", ""), ingested(self.srv), flush=True)
         return rec
 
 
@@ -428,15 +431,17 @@ def export(out, records):
             ]
         )
         for r in records:
+            before = r.get("before", {}).get("api", {})
+            after = r.get("after", {}).get("api", {})
             writer.writerow(
                 [
                     r["case"],
                     "Failed" if r["issue"] else "Passed",
                     r["status"],
                     r["issue"],
-                    r["before"]["api"]["balance"],
-                    r["after"]["api"]["balance"],
-                    len(r["after"]["api"]["rows"]),
+                    before.get("balance"),
+                    after.get("balance"),
+                    len(after["rows"]) if "rows" in after else None,
                     r["start"],
                     r["end"],
                     r.get("message", ""),
@@ -477,8 +482,11 @@ def export(out, records):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
+    parser.add_argument("--app-sha", required=True)
     parser.add_argument("--cases", default="1,2,3,4,5,6,7,8,9,10")
     args = parser.parse_args()
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    check(sha == args.app_sha, "Checkout changed during build")
     nums = [int(n) for n in args.cases.split(",")]
     check(
         nums == sorted(set(nums)) and all(1 <= i <= 10 for i in nums),
@@ -507,7 +515,7 @@ def main():
     save(
         out / "run.json",
         {
-            "app": APP,
+            "app": sha,
             "device": "TV1_B81",
             "android": 15,
             "sdk": 35,
@@ -525,20 +533,24 @@ def main():
     shell("wm", "size", "720x1700")
     shell("wm", "density", "280")
     srv = serve()
+    records = []
     try:
         wallet = Wallet(ROOT)
         check(shell("pm", "clear", PACKAGE) == "Success", "Could not reset test app")
         shell("pm", "grant", PACKAGE, "android.permission.RECORD_AUDIO")
         start()
         login(wallet)
-        runner = Runner(out, em, wallet, srv)
-        records = [runner.case(n) for n in nums]
+        runner = Runner(out, em, wallet, srv, sha)
+        for n in nums:
+            records.append(runner.case(n))
         save(out / "final.json", wallet.state())
-        export(out, records)
     finally:
-        srv.shutdown()
-        srv.server_close()
-        em.channel.close()
+        try:
+            export(out, records)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            em.channel.close()
     return int(any(r["status"] != "Passed" for r in records))
 
 

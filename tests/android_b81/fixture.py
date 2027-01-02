@@ -11,7 +11,6 @@ from urllib.request import Request, urlopen
 API = "http://127.0.0.1:18150"
 AUTH = "http://127.0.0.1:18151"
 TEXT = "ăn trưa 65k"
-APP = "ca1352d25d4b78b5e7406381492289f3ba0851e8"
 PACKAGE = "com.example.project_one"
 
 
@@ -115,7 +114,7 @@ class Wallet:
 
 
 class Gateway(BaseHTTPRequestHandler):
-    """Forward to A8 only. Never log headers, media bytes or session credentials."""
+    """Forward to the isolated API only. Never log headers, media bytes or session credentials."""
 
     def log_message(self, *args):
         pass
@@ -123,7 +122,7 @@ class Gateway(BaseHTTPRequestHandler):
     def handle_api(self):
         path = self.path.split("?")[0]
         raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-        trace = {"method": self.command, "path": path, "size": len(raw), "source": "A8"}
+        trace = {"method": self.command, "path": path, "size": len(raw), "source": "local-api"}
         if not path.startswith("/api/v1/"):
             self.send_error(404)
             return

@@ -2,6 +2,7 @@
 
 import csv
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -26,7 +27,7 @@ def verify(folder):
         "Files changed, missing or added",
     )
     meta = json.loads((folder / "run.json").read_text(encoding="utf8"))
-    require(meta["app"] == "ca1352d25d4b78b5e7406381492289f3ba0851e8", "Not A8")
+    require(re.fullmatch(r"[0-9a-f]{40}", meta["app"]), "Invalid commit SHA")
     require(meta["apk_sha256"] == meta["installed_sha256"], "APK mismatch")
     require(meta["cases"] == list(range(1, 11)), "Not a full run")
     names = [f"UI05-{n:02}" for n in meta["cases"]]

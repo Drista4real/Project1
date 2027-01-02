@@ -2,12 +2,12 @@
 param(
     [Parameter(Mandatory)][string]$OutputDir,
     [string]$Python = "python",
+    [string]$AppRoot = "$PSScriptRoot/../..",
     [switch]$Offline
 )
-# Run only from a clean, disposable checkout of the test branch.
+# Run only from a clean, disposable checkout of the target commit.
 $ErrorActionPreference = "Stop"
-$root = (Resolve-Path "$PSScriptRoot/../..").Path
-$A8 = "ca1352d25d4b78b5e7406381492289f3ba0851e8"
+$root = (Resolve-Path -LiteralPath $AppRoot).Path
 $projectName = "b81tv1-95d7"
 $port = 5584
 $serial = "emulator-$port"
@@ -45,7 +45,10 @@ $ownedStack = $false
 $ownedDevice = $false
 $ownedEnv = $false
 try {
-    Invoke-TestCommand git @("diff","--quiet",$A8,"--","frontend","backend","tests/backend-e2e","tests/browser/tc15","weights")
+    $appSha = Invoke-TestCommand git @("rev-parse","--verify","HEAD")
+    $changes = Invoke-TestCommand git @("status","--porcelain","--untracked-files=normal","--",
+        "frontend","backend","tests/backend-e2e","tests/browser/tc15","weights")
+    if ($changes) { throw "Use a clean checkout of the target application" }
     Invoke-TestCommand $Python @("-c","import grpc")
     Invoke-TestCommand docker @("info","--format","{{.ServerVersion}}")
     $filter = "label=com.docker.compose.project=$projectName"
@@ -109,7 +112,7 @@ try {
     Invoke-TestDevice shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/B8.png
     Invoke-TestDevice shell am start -n com.example.project_one/.MainActivity
     Start-Sleep -Seconds 7
-    & $Python -X utf8 -u "$PSScriptRoot/run.py" $dest
+    & $Python -X utf8 -u "$PSScriptRoot/run.py" $dest --app-sha $appSha
     $testExit = $LASTEXITCODE
 } finally {
     if ($ownedDevice -and ((& $adb -s $serial emu avd name 2>$null) -match "^TV1_B81")) {
