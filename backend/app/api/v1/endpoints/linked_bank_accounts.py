@@ -5,7 +5,14 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Path, Response
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from app.api.dependencies import BankLinkDependency, UserDependency
 from app.domain.linked_bank_accounts import BankLinkData, WalletId
@@ -69,7 +76,15 @@ class ReconcileRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     entries: list[ReconcileEntry] = Field(min_length=1, max_length=20)
-    request_id: str | None = Field(default=None, min_length=1, max_length=128)
+    request_id: str = Field(min_length=1, max_length=128)
+
+    @field_validator("request_id")
+    @classmethod
+    def require_non_blank_request_id(cls, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("request_id must not be blank")
+        return trimmed
 
 
 _DISCREPANCY_GRACE_PERIOD = timedelta(hours=1)

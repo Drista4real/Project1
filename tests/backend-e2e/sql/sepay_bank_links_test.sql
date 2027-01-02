@@ -5,6 +5,8 @@ DO $$
 DECLARE
   v_merge regprocedure :=
     'public.merge_sepay_transfer(uuid,bigint,bigint,boolean)'::regprocedure;
+  v_verify regprocedure :=
+    'public.verify_sepay_link(bigint,text,bigint,timestamptz,numeric)'::regprocedure;
   v_owner uuid := gen_random_uuid();
   v_other uuid := gen_random_uuid();
   v_bank_a bigint;
@@ -18,7 +20,8 @@ DECLARE
   v_column text;
 BEGIN
   FOREACH v_column IN ARRAY ARRAY['verified_at', 'verification_code',
-                                  'bank_code', 'account_number'] LOOP
+                                  'verification_ref', 'bank_code',
+                                  'account_number'] LOOP
     IF has_column_privilege('authenticated', 'public.linked_bank_accounts',
                             v_column, 'UPDATE') THEN
       RAISE EXCEPTION 'Clients can update linked_bank_accounts.%', v_column;
@@ -26,6 +29,7 @@ BEGIN
   END LOOP;
   IF has_column_privilege('authenticated', 'public.linked_bank_accounts', 'verified_at', 'INSERT')
      OR has_column_privilege('authenticated', 'public.linked_bank_accounts', 'verification_code', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.linked_bank_accounts', 'verification_ref', 'INSERT')
      OR NOT has_column_privilege('authenticated', 'public.linked_bank_accounts', 'account_number', 'INSERT')
      OR NOT has_column_privilege('authenticated', 'public.linked_bank_accounts', 'is_active', 'UPDATE')
      OR NOT has_table_privilege('authenticated', 'public.linked_bank_accounts', 'SELECT')
@@ -34,8 +38,11 @@ BEGIN
   END IF;
   IF has_function_privilege('authenticated', v_merge, 'EXECUTE')
      OR has_function_privilege('anon', v_merge, 'EXECUTE')
-     OR NOT has_function_privilege('service_role', v_merge, 'EXECUTE') THEN
-    RAISE EXCEPTION 'Unexpected merge_sepay_transfer privileges';
+     OR NOT has_function_privilege('service_role', v_merge, 'EXECUTE')
+     OR has_function_privilege('authenticated', v_verify, 'EXECUTE')
+     OR has_function_privilege('anon', v_verify, 'EXECUTE')
+     OR NOT has_function_privilege('service_role', v_verify, 'EXECUTE') THEN
+    RAISE EXCEPTION 'Unexpected sepay RPC privileges';
   END IF;
 
   INSERT INTO auth.users (id, aud, role, is_anonymous) VALUES
@@ -115,6 +122,15 @@ BEGIN
     v_noacc_link bigint;
     v_mixed_wallet bigint;
     v_mixed_link bigint;
+    v_same_a_wallet bigint;
+    v_same_a_link bigint;
+    v_same_b_wallet bigint;
+    v_same_b_link bigint;
+    v_ver_wallet bigint;
+    v_ver_link bigint;
+    v_ver_status text;
+    v_exp_total numeric;
+    v_bank_only boolean;
   BEGIN
     SELECT id INTO v_cash
     FROM public.accounts
@@ -175,12 +191,36 @@ BEGIN
       RAISE EXCEPTION 'ATM transfer -> expense updated wrong balances';
     END IF;
 
-    -- P1: reconcile_bank_discrepancy is idempotent by request_id and rejects
-    -- replay after full reconciliation or overshooting entries.
+    -- P1: reconcile_bank_discrepancy rejects NULL or blank request_id before any write.
     UPDATE public.linked_bank_accounts
     SET discrepancy_amount = 100000, discrepancy_detected_at = now() - interval '2 hours'
     WHERE id = v_link;
     SELECT balance INTO v_bank_a_before FROM public.accounts WHERE id = v_bank_a;
+
+    BEGIN
+      PERFORM public.reconcile_bank_discrepancy(
+        v_link,
+        '[{"amount": 40000, "transaction_type": "income", "description": "Null req"}]'::jsonb,
+        NULL
+      );
+      RAISE EXCEPTION 'NULL request_id succeeded';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+      PERFORM public.reconcile_bank_discrepancy(
+        v_link,
+        '[{"amount": 40000, "transaction_type": "income", "description": "Blank req"}]'::jsonb,
+        '   '
+      );
+      RAISE EXCEPTION 'Blank request_id succeeded';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    IF EXISTS (
+      SELECT 1 FROM public.transactions
+      WHERE user_id = v_owner AND raw_description IN ('Null req', 'Blank req')
+    ) OR (SELECT discrepancy_amount FROM public.linked_bank_accounts WHERE id = v_link) <> 100000 THEN
+      RAISE EXCEPTION 'Rejected NULL/blank request_id modified state';
+    END IF;
 
     -- Partial reconcile (+40,000 of +100,000), replayed with the same request_id.
     SELECT * INTO v_rec FROM public.reconcile_bank_discrepancy(
@@ -320,6 +360,104 @@ BEGIN
     );
     IF (SELECT balance FROM public.accounts WHERE id = v_mixed_wallet) <> 900000 THEN
       RAISE EXCEPTION 'Mixed missing accumulated sequence produced wrong balance';
+    END IF;
+
+    -- P1: Same-second webhook ordering (ID 102 -20k no acc vs ID 101 -50k acc=950k).
+    -- Both arrival orders must yield final balance 930,000 and discrepancy 0.
+    INSERT INTO public.accounts (user_id, name, account_type, balance)
+      VALUES (v_owner, 'SameSec A', 'bank', 1000000) RETURNING id INTO v_same_a_wallet;
+    INSERT INTO public.linked_bank_accounts (user_id, account_id, bank_code, account_number, verified_at)
+      VALUES (v_owner, v_same_a_wallet, 'VietinBank', '555000777111', now())
+      RETURNING id INTO v_same_a_link;
+    PERFORM public.record_sepay_transaction(
+      v_same_a_link, v_same_a_wallet, v_owner, v_same_a_wallet, NULL, v_cat,
+      20000, 'expense', 'SameSec 102', 'SameSec 102', 'Ăn uống', 0.9, true,
+      '2027-01-02 10:00:00+00', 'sepay:102', 102, NULL
+    );
+    PERFORM public.record_sepay_transaction(
+      v_same_a_link, v_same_a_wallet, v_owner, v_same_a_wallet, NULL, v_cat,
+      50000, 'expense', 'SameSec 101', 'SameSec 101', 'Ăn uống', 0.9, true,
+      '2027-01-02 10:00:00+00', 'sepay:101', 101, 950000
+    );
+    IF (SELECT balance FROM public.accounts WHERE id = v_same_a_wallet) <> 930000
+       OR (SELECT discrepancy_amount FROM public.linked_bank_accounts WHERE id = v_same_a_link) <> 0 THEN
+      RAISE EXCEPTION 'Same-second (102 then 101) produced wrong balance or fake discrepancy';
+    END IF;
+
+    INSERT INTO public.accounts (user_id, name, account_type, balance)
+      VALUES (v_owner, 'SameSec B', 'bank', 1000000) RETURNING id INTO v_same_b_wallet;
+    INSERT INTO public.linked_bank_accounts (user_id, account_id, bank_code, account_number, verified_at)
+      VALUES (v_owner, v_same_b_wallet, 'VietinBank', '555000777222', now())
+      RETURNING id INTO v_same_b_link;
+    SELECT * INTO v_rec_res FROM public.record_sepay_transaction(
+      v_same_b_link, v_same_b_wallet, v_owner, v_same_b_wallet, NULL, v_cat,
+      50000, 'expense', 'SameSec 201b', 'SameSec 201b', 'Ăn uống', 0.9, true,
+      '2027-01-02 10:00:00+00', 'sepay:201', 201, 950000
+    );
+    IF v_rec_res.status <> 'created' THEN
+      RAISE EXCEPTION 'Expected created for sepay:201, got %', v_rec_res.status;
+    END IF;
+    SELECT * INTO v_rec_res FROM public.record_sepay_transaction(
+      v_same_b_link, v_same_b_wallet, v_owner, v_same_b_wallet, NULL, v_cat,
+      20000, 'expense', 'SameSec 202b', 'SameSec 202b', 'Ăn uống', 0.9, true,
+      '2027-01-02 10:00:00+00', 'sepay:202', 202, NULL
+    );
+    IF v_rec_res.status <> 'created' THEN
+      RAISE EXCEPTION 'Expected created for sepay:202, got %', v_rec_res.status;
+    END IF;
+    IF (SELECT balance FROM public.accounts WHERE id = v_same_b_wallet) <> 930000
+       OR (SELECT discrepancy_amount FROM public.linked_bank_accounts WHERE id = v_same_b_link) <> 0 THEN
+      RAISE EXCEPTION 'Same-second (201 then 202) produced wrong balance or fake discrepancy';
+    END IF;
+
+    -- P2: verify_sepay_link sets initial balance without creating an expense, even on replay.
+    INSERT INTO public.accounts (user_id, name, account_type, balance)
+      VALUES (v_owner, 'Verify Bank', 'bank', 0) RETURNING id INTO v_ver_wallet;
+    INSERT INTO public.linked_bank_accounts (user_id, account_id, bank_code, account_number)
+      VALUES (v_owner, v_ver_wallet, 'VietinBank', '555000888999')
+      RETURNING id INTO v_ver_link;
+
+    v_ver_status := public.verify_sepay_link(
+      v_ver_link, 'sepay:500', 500, '2027-01-02 09:00:00+00', 5000000
+    );
+    IF v_ver_status <> 'verified' THEN
+      RAISE EXCEPTION 'Expected verified, got %', v_ver_status;
+    END IF;
+    v_ver_status := public.verify_sepay_link(
+      v_ver_link, 'sepay:500', 500, '2027-01-02 09:00:00+00', 5000000
+    );
+    IF v_ver_status <> 'duplicate' THEN
+      RAISE EXCEPTION 'Expected duplicate on replay verify, got %', v_ver_status;
+    END IF;
+    SELECT * INTO v_rec_res FROM public.record_sepay_transaction(
+      v_ver_link, v_ver_wallet, v_owner, v_ver_wallet, NULL, v_cat,
+      10000, 'expense', 'Verify replay', 'Verify replay', 'Khác', 0.9, true,
+      '2027-01-02 09:00:00+00', 'sepay:500', 500, 5000000
+    );
+    SELECT COALESCE(sum(amount), 0) INTO v_exp_total
+    FROM public.transactions
+    WHERE user_id = v_owner AND account_id = v_ver_wallet AND transaction_type = 'expense';
+    IF v_rec_res.status <> 'duplicate'
+       OR (SELECT balance FROM public.accounts WHERE id = v_ver_wallet) <> 5000000
+       OR (SELECT discrepancy_amount FROM public.linked_bank_accounts WHERE id = v_ver_link) <> 0
+       OR v_exp_total <> 0 THEN
+      RAISE EXCEPTION 'Verification webhook created expense or wrong balance';
+    END IF;
+
+    -- P2: profiles.bank_only_mode exists, defaults false, updates cleanly, hidden from anon.
+    SELECT bank_only_mode INTO v_bank_only FROM public.profiles WHERE id = v_owner;
+    IF v_bank_only IS DISTINCT FROM false THEN
+      RAISE EXCEPTION 'Expected bank_only_mode default false, got %', v_bank_only;
+    END IF;
+    UPDATE public.profiles SET bank_only_mode = true WHERE id = v_owner;
+    SELECT bank_only_mode INTO v_bank_only FROM public.profiles WHERE id = v_owner;
+    IF v_bank_only IS DISTINCT FROM true THEN
+      RAISE EXCEPTION 'Expected bank_only_mode true after update';
+    END IF;
+    UPDATE public.profiles SET bank_only_mode = false WHERE id = v_owner;
+    IF has_table_privilege('anon', 'public.profiles', 'SELECT')
+       OR has_table_privilege('anon', 'public.profiles', 'UPDATE') THEN
+      RAISE EXCEPTION 'anon must not access public.profiles';
     END IF;
   END;
 END;

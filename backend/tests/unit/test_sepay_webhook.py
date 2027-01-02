@@ -45,6 +45,8 @@ class FakeSepayRepository:
         self.next_id = 0
         self.fail_next_merge = False
         self.simulate_race_duplicate = False
+        self.balances: dict[int, Decimal] = {}
+        self.discrepancies: dict[int, Decimal] = {}
         self.categories = [
             CategoryCandidate(id=10, name="Ăn uống & Đi chợ", is_income=False),
             CategoryCandidate(id=11, name="Xăng xe & Giao thông", is_income=False),
@@ -64,12 +66,31 @@ class FakeSepayRepository:
     def find_links(self, account_number: str) -> list[LinkedBankAccount]:
         return [a for a in self.linked_accounts if a.account_number == account_number]
 
-    def mark_verified(self, link_id: int) -> bool:
-        link = next(a for a in self.linked_accounts if a.id == link_id)
+    def verify_link(
+        self,
+        link_id: int,
+        *,
+        external_ref: str,
+        sepay_id: int,
+        transaction_date: datetime,
+        accumulated: Decimal | None,
+    ) -> str:
+        link = next(
+            (a for a in self.linked_accounts if a.id == link_id),
+            None,
+        )
+        if link is None:
+            return "ignored"
+        if link.verified:
+            return "duplicate" if link.verification_ref == external_ref else "ignored"
+        updated = replace(link, verified=True, verification_ref=external_ref)
         self.linked_accounts = [
-            replace(a, verified=True) if a is link else a for a in self.linked_accounts
+            updated if a is link else a for a in self.linked_accounts
         ]
-        return True
+        if accumulated is not None and accumulated > 0:
+            self.balances[link.account_id] = accumulated
+            self.discrepancies[link.id] = Decimal("0")
+        return "verified"
 
     def list_user_links(self, user_id: str) -> list[LinkedBankAccount]:
         return [a for a in self.linked_accounts if a.user_id == user_id and a.verified]
@@ -374,10 +395,52 @@ def test_an_outgoing_transfer_with_the_code_verifies_the_link():
 
     assert service.process(_payload(id=1, content="mua ca phe")).status == "ignored"
     assert repo.created == []
-    verified = service.process(_payload(id=2, content="CT DEN kkb0a1 b2c3d4-GD 99"))
-    assert verified.status == "created"
+
+    # Fresh wallet: verification sets initial balance without logging an expense.
+    verify_payload = _payload(
+        id=2,
+        content="CT DEN kkb0a1 b2c3d4-GD 99",
+        transferAmount=Decimal("10000.00"),
+        accumulated=Decimal("5000000.00"),
+    )
+    first = service.process(verify_payload)
+    second = service.process(verify_payload)
+    assert first.status == "verified"
+    assert second.status == "duplicate"
     assert repo.linked_accounts[0].verified
+    assert repo.linked_accounts[0].verification_ref == "sepay:2"
+    assert repo.balances[101] == Decimal("5000000.00")
+    assert repo.discrepancies[1] == Decimal("0")
+    assert repo.created == []
+    assert (
+        sum(
+            Decimal(r["amount"])
+            for r in repo.created
+            if r["transaction_type"] == "expense"
+        )
+        == 0
+    )
+
     assert service.process(_payload(id=3, content="mua ca phe")).status == "created"
+    assert len(repo.created) == 1
+
+
+def test_verification_with_unreadable_date_skips_initial_balance():
+    repo = FakeSepayRepository([PENDING])
+    service = SepayWebhookService(repo, lambda: None)
+
+    result = service.process(
+        _payload(
+            id=4,
+            content="KKB0A1B2C3D4",
+            transactionDate="31/12/2026 2:30 PM",
+            accumulated=Decimal("2000000.00"),
+        )
+    )
+    assert result.status == "verified"
+    assert repo.linked_accounts[0].verified
+    assert 101 not in repo.balances
+    assert repo.created == []
 
 
 def test_sending_money_to_an_account_does_not_verify_it():
@@ -673,12 +736,37 @@ def test_supabase_links():
     assert ("is_active", True) in client.query.filters
     assert ("accounts.is_archived", False) in client.query.filters
     assert [link.id for link in repo.list_user_links("u1")] == [2]
-    assert repo.mark_verified(1) is True
-    assert SupabaseSepayRepository(_StubClient([])).mark_verified(1) is False
-    taken = SupabaseSepayRepository(_StubClient([], error=DUPLICATE))
-    assert taken.mark_verified(1) is False
+    assert (
+        repo.verify_link(
+            1,
+            external_ref="sepay:1",
+            sepay_id=1,
+            transaction_date=datetime(2027, 1, 2, tzinfo=UTC),
+            accumulated=Decimal("1000.00"),
+        )
+        == "ignored"
+    )
+    for status in ("verified", "duplicate", "conflict", "ignored", "unexpected"):
+        rpc_repo = SupabaseSepayRepository(_StubClient(status))
+        expected = status if status != "unexpected" else "ignored"
+        assert (
+            rpc_repo.verify_link(
+                1,
+                external_ref="sepay:1",
+                sepay_id=1,
+                transaction_date=datetime(2027, 1, 2, tzinfo=UTC),
+                accumulated=None,
+            )
+            == expected
+        )
     with pytest.raises(APIError):
-        SupabaseSepayRepository(_StubClient([], error=BROKEN)).mark_verified(1)
+        SupabaseSepayRepository(_StubClient(None, error=BROKEN)).verify_link(
+            1,
+            external_ref="sepay:1",
+            sepay_id=1,
+            transaction_date=datetime(2027, 1, 2, tzinfo=UTC),
+            accumulated=None,
+        )
 
 
 def test_supabase_transactions():
@@ -805,6 +893,18 @@ def test_atm_withdrawal_and_cash_deposit_record_transfer():
     )
     assert res_bo.transaction_type == "expense"
 
+    # Read error on bank_only_mode propagates instead of misclassifying as transfer
+    class BrokenModeRepo(CashRepo):
+        def is_bank_only_mode(self, user_id: str) -> bool:
+            raise APIError({"code": "50000", "message": "db down"})
+
+    broken_repo = BrokenModeRepo([VIETINBANK])
+    with pytest.raises(APIError):
+        SepayWebhookService(broken_repo, lambda: None).process(
+            _payload(id=804, content="RUT ATM 500K", transferType="out")
+        )
+    assert broken_repo.recorded == []
+
 
 def test_supabase_cash_and_rpc_methods():
     class _CashClient(_StubClient):
@@ -819,9 +919,15 @@ def test_supabase_cash_and_rpc_methods():
 
     bo_client = _StubClient([{"bank_only_mode": True}])
     assert SupabaseSepayRepository(bo_client).is_bank_only_mode("u1") is True
+    bo_off = _StubClient([{"bank_only_mode": False}])
+    assert SupabaseSepayRepository(bo_off).is_bank_only_mode("u1") is False
     assert SupabaseSepayRepository(_StubClient([])).is_bank_only_mode("u1") is False
     missing_col = _StubClient([], error=APIError({"code": "42703", "message": "col"}))
-    assert SupabaseSepayRepository(missing_col).is_bank_only_mode("u1") is False
+    with pytest.raises(APIError):
+        SupabaseSepayRepository(missing_col).is_bank_only_mode("u1")
+    db_err = _StubClient([], error=APIError({"code": "50000", "message": "boom"}))
+    with pytest.raises(APIError):
+        SupabaseSepayRepository(db_err).is_bank_only_mode("u1")
 
     rpc_client = _StubClient([{"transaction_id": 77, "status": "created"}])
     assert SupabaseSepayRepository(rpc_client).record_sepay_transaction(

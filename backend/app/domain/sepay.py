@@ -47,6 +47,7 @@ class LinkedBankAccount:
     account_number: str
     verification_code: str = ""
     verified: bool = False
+    verification_ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -68,7 +69,7 @@ class BankEntry:
 
 @dataclass(frozen=True)
 class SepayWebhookResult:
-    status: Literal["created", "duplicate", "ignored"]
+    status: Literal["created", "duplicate", "ignored", "verified"]
     transaction_id: int | None = None
     transaction_type: Literal["income", "expense", "transfer"] | None = None
     needs_review: bool = False
@@ -84,8 +85,16 @@ class SepayRepository(Protocol):
         """
         ...
 
-    def mark_verified(self, link_id: int) -> bool:
-        """Verify a link; False when another user already verified the account."""
+    def verify_link(
+        self,
+        link_id: int,
+        *,
+        external_ref: str,
+        sepay_id: int,
+        transaction_date: datetime,
+        accumulated: Decimal | None,
+    ) -> Literal["verified", "duplicate", "conflict", "ignored"]:
+        """Verify a link and store its initial balance without an expense row."""
         ...
 
     def list_user_links(self, user_id: str) -> list[LinkedBankAccount]:

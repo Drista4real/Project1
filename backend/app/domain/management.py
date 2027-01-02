@@ -212,6 +212,7 @@ class ProfileInput(Input):
     reminder_time: time | None = time(20, 30)
     biometrics_enabled: bool = True
     dark_mode_enabled: bool = False
+    bank_only_mode: bool = False
 
 
 RESOURCES: dict[str, tuple[str, type[Input]]] = {

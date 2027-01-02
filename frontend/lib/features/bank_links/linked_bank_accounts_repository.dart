@@ -133,13 +133,13 @@ class LinkedBankAccountsRepository {
   Future<LinkedBankAccountItem> reconcile(
     int id,
     List<Map<String, dynamic>> entries, {
-    String? requestId,
+    required String requestId,
   }) async {
     final data =
         await api.request(
               'POST',
               '/linked-bank-accounts/$id/reconcile',
-              body: {'entries': entries, 'request_id': ?requestId},
+              body: {'entries': entries, 'request_id': requestId.trim()},
             )
             as Map<String, dynamic>;
     return LinkedBankAccountItem.fromJson(data);

@@ -3,13 +3,18 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
--- 1. Balance tracking & discrepancy columns on linked_bank_accounts
+-- 1. Balance tracking, verification ref & discrepancy columns on linked_bank_accounts
 ALTER TABLE public.linked_bank_accounts
   ADD COLUMN IF NOT EXISTS last_accumulated DECIMAL(15, 2),
   ADD COLUMN IF NOT EXISTS last_accumulated_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS last_sepay_id BIGINT,
   ADD COLUMN IF NOT EXISTS discrepancy_amount DECIMAL(15, 2) NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS discrepancy_detected_at TIMESTAMPTZ;
+  ADD COLUMN IF NOT EXISTS discrepancy_detected_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS verification_ref TEXT;
+
+-- Explicit bank-only preference (KZ-23 / ADR 0021).
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS bank_only_mode BOOLEAN NOT NULL DEFAULT false;
 
 -- 2. Reconciliation flag on transactions (explains missing transactions without
 -- altering the bank wallet balance already set by accumulated).
@@ -63,6 +68,30 @@ $$;
 
 REVOKE ALL ON FUNCTION public._apply_transaction_balance_delta(public.transactions, INTEGER)
   FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._apply_transaction_balance_delta(public.transactions, INTEGER)
+  TO service_role;
+
+CREATE OR REPLACE FUNCTION public._refresh_profile_balance(p_user_id UUID)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  UPDATE public.profiles
+  SET current_balance = COALESCE((
+    SELECT pg_catalog.sum(balance)
+    FROM public.accounts
+    WHERE user_id = p_user_id AND is_included_in_total = true
+  ), 0.00)
+  WHERE id = p_user_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public._refresh_profile_balance(UUID)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public._refresh_profile_balance(UUID)
+  TO service_role;
 
 CREATE OR REPLACE FUNCTION public.update_account_and_profile_balance()
 RETURNS TRIGGER
@@ -85,13 +114,7 @@ BEGIN
     PERFORM public._apply_transaction_balance_delta(NEW, 1);
   END IF;
 
-  UPDATE public.profiles
-  SET current_balance = COALESCE((
-    SELECT pg_catalog.sum(balance)
-    FROM public.accounts
-    WHERE user_id = v_user_id AND is_included_in_total = true
-  ), 0.00)
-  WHERE id = v_user_id;
+  PERFORM public._refresh_profile_balance(v_user_id);
 
   RETURN NULL;
 END;
@@ -99,6 +122,76 @@ $$;
 
 REVOKE EXECUTE ON FUNCTION public.update_account_and_profile_balance()
   FROM PUBLIC, anon;
+
+-- 2b. Atomic RPC for link verification (ADR 0021): proves ownership and sets
+--     the initial accumulated balance without recording an expense row.
+CREATE OR REPLACE FUNCTION public.verify_sepay_link(
+  p_link_id BIGINT,
+  p_external_ref TEXT,
+  p_sepay_id BIGINT,
+  p_transaction_date TIMESTAMPTZ,
+  p_accumulated DECIMAL(15, 2)
+)
+RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_link public.linked_bank_accounts%ROWTYPE;
+BEGIN
+  SELECT * INTO v_link
+  FROM public.linked_bank_accounts
+  WHERE id = p_link_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN 'ignored';
+  END IF;
+
+  IF v_link.verified_at IS NOT NULL THEN
+    IF v_link.verification_ref = p_external_ref THEN
+      RETURN 'duplicate';
+    END IF;
+    RETURN 'ignored';
+  END IF;
+
+  BEGIN
+    UPDATE public.linked_bank_accounts
+    SET
+      verified_at = pg_catalog.now(),
+      verification_ref = p_external_ref
+    WHERE id = p_link_id;
+  EXCEPTION WHEN unique_violation THEN
+    RETURN 'conflict';
+  END;
+
+  IF p_accumulated IS NOT NULL AND p_accumulated > 0 THEN
+    PERFORM 1 FROM public.accounts WHERE id = v_link.account_id FOR UPDATE;
+    UPDATE public.accounts
+    SET balance = p_accumulated
+    WHERE id = v_link.account_id;
+    PERFORM public._refresh_profile_balance(v_link.user_id);
+    UPDATE public.linked_bank_accounts
+    SET
+      last_accumulated = p_accumulated,
+      last_accumulated_at = p_transaction_date,
+      last_sepay_id = p_sepay_id,
+      discrepancy_amount = 0,
+      discrepancy_detected_at = NULL
+    WHERE id = p_link_id;
+  END IF;
+
+  RETURN 'verified';
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.verify_sepay_link(
+  BIGINT, TEXT, BIGINT, TIMESTAMPTZ, DECIMAL
+) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.verify_sepay_link(
+  BIGINT, TEXT, BIGINT, TIMESTAMPTZ, DECIMAL
+) TO service_role;
 
 -- 3. Atomic RPC for KZ-19 (C4): insert transaction and apply accumulated balance
 --    only when this webhook establishes a newer snapshot.
@@ -147,7 +240,7 @@ BEGIN
     RETURN;
   END IF;
 
-  IF EXISTS (
+  IF v_link.verification_ref = p_external_ref OR EXISTS (
     SELECT 1 FROM public.transactions
     WHERE user_id = p_user_id
       AND (external_ref = p_external_ref OR counterpart_ref = p_external_ref)
@@ -193,6 +286,7 @@ BEGIN
     UPDATE public.accounts
     SET balance = v_prev_balance
     WHERE id = p_bank_account_id;
+    PERFORM public._refresh_profile_balance(p_user_id);
 
     v_late_delta := CASE
       WHEN p_transaction_type = 'income' OR p_to_account_id = p_bank_account_id THEN p_amount
@@ -212,14 +306,23 @@ BEGIN
       WHERE id = p_link_id;
     END IF;
   ELSIF p_accumulated IS NOT NULL AND p_accumulated > 0 THEN
-    -- Do not overwrite newer delta-only transactions with an older snapshot.
+    -- Do not overwrite newer delta-only transactions (including same-second higher IDs).
     v_has_newer_tx := EXISTS (
       SELECT 1 FROM public.transactions t
       WHERE t.user_id = p_user_id
         AND t.id <> v_tx_id
         AND (t.account_id = p_bank_account_id OR t.to_account_id = p_bank_account_id)
         AND t.external_ref LIKE 'sepay:%'
-        AND t.transaction_date > p_transaction_date
+        AND (
+          t.transaction_date > p_transaction_date
+          OR (
+            t.transaction_date = p_transaction_date
+            AND GREATEST(
+              COALESCE(pg_catalog.substring(t.external_ref, '^sepay:([0-9]+)$')::BIGINT, 0),
+              COALESCE(pg_catalog.substring(t.counterpart_ref, '^sepay:([0-9]+)$')::BIGINT, 0)
+            ) > p_sepay_id
+          )
+        )
     );
 
     IF NOT v_has_newer_tx THEN
@@ -234,6 +337,7 @@ BEGIN
       UPDATE public.accounts
       SET balance = p_accumulated
       WHERE id = p_bank_account_id;
+      PERFORM public._refresh_profile_balance(p_user_id);
 
       UPDATE public.linked_bank_accounts
       SET
@@ -265,11 +369,12 @@ GRANT EXECUTE ON FUNCTION public.record_sepay_transaction(
 -- 4. Atomic idempotent RPC for KZ-26 (D4): insert missing reconciliation entries
 --    and update discrepancy_amount in one transaction.
 DROP FUNCTION IF EXISTS public.reconcile_bank_discrepancy(BIGINT, JSONB);
+DROP FUNCTION IF EXISTS public.reconcile_bank_discrepancy(BIGINT, JSONB, TEXT);
 
 CREATE OR REPLACE FUNCTION public.reconcile_bank_discrepancy(
   p_link_id BIGINT,
   p_entries JSONB,
-  p_request_id TEXT DEFAULT NULL
+  p_request_id TEXT
 )
 RETURNS public.linked_bank_accounts
 LANGUAGE plpgsql
@@ -295,6 +400,11 @@ BEGIN
     RAISE EXCEPTION 'Unauthorized' USING ERRCODE = '42501';
   END IF;
 
+  v_req_id := NULLIF(pg_catalog.btrim(COALESCE(p_request_id, '')), '');
+  IF v_req_id IS NULL THEN
+    RAISE EXCEPTION 'request_id is required' USING ERRCODE = '23514';
+  END IF;
+
   SELECT * INTO v_link
   FROM public.linked_bank_accounts
   WHERE id = p_link_id AND user_id = v_user_id
@@ -308,8 +418,7 @@ BEGIN
     RAISE EXCEPTION 'Linked bank account has no wallet' USING ERRCODE = '23514';
   END IF;
 
-  v_req_id := NULLIF(pg_catalog.btrim(COALESCE(p_request_id, '')), '');
-  IF v_req_id IS NOT NULL AND EXISTS (
+  IF EXISTS (
     SELECT 1 FROM public.bank_reconciliation_requests r
     WHERE r.user_id = v_user_id
       AND r.link_id = p_link_id
@@ -370,10 +479,8 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
-  IF v_req_id IS NOT NULL THEN
-    INSERT INTO public.bank_reconciliation_requests (user_id, link_id, request_id)
-    VALUES (v_user_id, p_link_id, v_req_id);
-  END IF;
+  INSERT INTO public.bank_reconciliation_requests (user_id, link_id, request_id)
+  VALUES (v_user_id, p_link_id, v_req_id);
 
   v_remaining := v_current_diff - v_explained_delta;
 
@@ -394,7 +501,7 @@ $$;
 REVOKE ALL ON FUNCTION public.reconcile_bank_discrepancy(BIGINT, JSONB, TEXT)
   FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.reconcile_bank_discrepancy(BIGINT, JSONB, TEXT)
-  TO authenticated;
+  TO authenticated, service_role;
 
 -- 5. RPC for KZ-24 (D2): switch ONLY between bank expense and bank-to-cash ATM
 --    transfer while keeping the bank wallet balance unchanged.

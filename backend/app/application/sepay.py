@@ -151,12 +151,7 @@ class SepayWebhookService:
         """Store the transaction, then merge it if it is an internal transfer."""
         raw_description = (payload.content or payload.description or "").strip()
         match_text = f"{payload.content or ''} {payload.description or ''}"
-        source = self._verified_link(payload, match_text)
-        if source is None:
-            return SepayWebhookResult(status="ignored")
-        kind: Literal["income", "expense"] = (
-            "income" if payload.transferType == "in" else "expense"
-        )
+        external_ref = f"sepay:{payload.id}"
 
         try:
             transaction_date = parse_sepay_datetime(payload.transactionDate)
@@ -165,6 +160,27 @@ class SepayWebhookService:
             logger.warning("SePay %s has an unreadable date", payload.id)
             transaction_date = datetime.now(UTC).replace(microsecond=0)
             date_known = False
+
+        accumulated = (
+            payload.accumulated
+            if payload.accumulated is not None and payload.accumulated > 0
+            else None
+        )
+
+        source, outcome = self._resolve_link(
+            payload,
+            match_text,
+            external_ref=external_ref,
+            transaction_date=transaction_date,
+            accumulated=accumulated if date_known else None,
+        )
+        if outcome is not None:
+            return SepayWebhookResult(status=outcome)
+        assert source is not None
+
+        kind: Literal["income", "expense"] = (
+            "income" if payload.transferType == "in" else "expense"
+        )
 
         def merge(transaction_id: int) -> SepayWebhookResult | None:
             # An arrival time says nothing about when the money moved.
@@ -180,18 +196,12 @@ class SepayWebhookService:
                 source.user_id, entry, kind, payload.transferAmount
             )
 
-        external_ref = f"sepay:{payload.id}"
         stored_id = self.repository.find_delivery(source.user_id, external_ref)
         if stored_id is not None:
             # The first delivery may have failed between storing and merging.
             return merge(stored_id) or SepayWebhookResult(status="duplicate")
 
         clean_description = extract_clean_description(payload) or None
-        accumulated = (
-            payload.accumulated
-            if payload.accumulated is not None and payload.accumulated > 0
-            else None
-        )
 
         # Check ATM withdrawal / cash deposit BEFORE PhoBERT (KZ-23 D1).
         cash_movement = detect_cash_movement(match_text, payload.transferType)
@@ -297,13 +307,23 @@ class SepayWebhookService:
             category_predicted=label,
         )
 
-    def _verified_link(
-        self, payload: SepayWebhookPayload, text: str
-    ) -> LinkedBankAccount | None:
-        """The verified link for this bank account, verifying one if it can.
+    def _resolve_link(
+        self,
+        payload: SepayWebhookPayload,
+        text: str,
+        *,
+        external_ref: str,
+        transaction_date: datetime,
+        accumulated: Decimal | None,
+    ) -> tuple[
+        LinkedBankAccount | None, Literal["ignored", "verified", "duplicate"] | None
+    ]:
+        """Return a verified link for recording, or a terminal verification outcome.
 
         Only money leaving the account proves control of it. Anyone can send a
-        small amount with their own code to somebody else's account.
+        small amount with their own code to somebody else's account. Per ADR 0021,
+        the verification transfer sets the initial balance and is never logged as
+        an expense.
         """
 
         def ignore(reason: str) -> None:
@@ -322,23 +342,29 @@ class SepayWebhookService:
                 if same_number
                 else "no active link to this account"
             )
-            return None
+            return None, "ignored"
         for link in links:
             if link.verified:
-                return link
+                if link.verification_ref == external_ref:
+                    return None, "duplicate"
+                return link, None
         if payload.transferType != "out":
             ignore("the link is not verified")
-            return None
+            return None, "ignored"
         compact = normalize_account_number(text)
         for link in links:
-            if (
-                link.verification_code
-                and link.verification_code in compact
-                and self.repository.mark_verified(link.id)
-            ):
-                return link
+            if link.verification_code and link.verification_code in compact:
+                status = self.repository.verify_link(
+                    link.id,
+                    external_ref=external_ref,
+                    sepay_id=payload.id,
+                    transaction_date=transaction_date,
+                    accumulated=accumulated,
+                )
+                if status in ("verified", "duplicate"):
+                    return None, status
         ignore("the link is not verified and no valid code was sent")
-        return None
+        return None, "ignored"
 
     def _classify(self, payload_id: int, text: str) -> ClassificationResult | None:
         """Classify the payment; a model failure must not lose the transaction."""
