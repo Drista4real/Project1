@@ -14,6 +14,34 @@ or unavailable, check `/health` and report the issue without switching
 databases. A 503 from `/ready/ai` concerns Model 1 only.
 See `deploy/vps/README.md` for deployment and rollback.
 
+## Branches and commits
+
+- `main` holds stable, production-ready code. Only merge `develop` into
+  `main`. Never commit directly to `main`.
+- `develop` is the integration branch. Merge completed work from
+  `feature/*` or `defect/*` into `develop` through a pull request. Run
+  integration tests on `develop` before merging it into `main`.
+- Start new features on `feature/<short-description>` from `develop`,
+  for example `feature/authentication`.
+- Start bug fixes on `defect/<short-description>` from `develop`,
+  for example `defect/login-bug`.
+- Use these prefixes even when a tool defaults to `codex/`.
+
+Write commit messages as `<type>: <short description>`. Choose the type
+according to the change.
+
+| Type | Use for |
+| --- | --- |
+| `feat` | New features |
+| `fix` | Bug fixes |
+| `docs` | Documentation |
+| `refactor` | Code restructuring or optimization |
+| `test` | New or updated tests |
+| `chore` | Configuration, builds and CI |
+
+Examples include `feat: implement JWT authentication` and
+`fix: resolve token validation bug`.
+
 ## Agent skills
 
 ### Issue tracker

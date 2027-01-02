@@ -81,11 +81,15 @@ throughput is a local smoke measurement, not a production capacity estimate.
 
 ## Local setup (PowerShell)
 
-From this directory:
+From this directory, use uv to select Python 3.12 even when the default
+interpreter is older. With the Windows Python Launcher and Python 3.12
+installed, `py -3.12 -m venv .venv` also works. Reuse an existing environment
+only after checking its Python version.
 
 ```powershell
-python -m venv .venv
+uv venv --python 3.12 --seed .venv
 .\.venv\Scripts\Activate.ps1
+python --version
 python -m pip install --upgrade pip
 python -m pip install -r requirements-dev.txt
 if (-not (Test-Path -LiteralPath .env)) { Copy-Item -LiteralPath .env.example -Destination .env }
@@ -439,8 +443,10 @@ emulator: `http://10.0.2.2:8000`), without an `/api/v1` suffix.
 
 ## Checks
 
-Install the development dependencies plus the optional ML stacks before running
-the complete test suite (from `backend/`):
+For a clean run on Windows, follow the [A8 setup](../README.md#kiểm-thử-a8-trên-windows).
+For an activated Python 3.12+ environment in `backend/`, install both the
+development and classifier dependencies before running the complete suite.
+The API setup above installs only the development requirements.
 
 ```powershell
 python -m pip install -r requirements-dev.txt -r requirements-classifier.txt
@@ -459,12 +465,15 @@ To measure coverage across all application modules:
 python -m coverage run --branch --source=app -m pytest
 python -m coverage report
 python -m coverage json -o .coverage.summary.json
+python ../tests/backend-e2e/docker/check_branch_coverage.py .coverage.summary.json
 ```
 
-The report's total combines statement and branch coverage. For branch coverage
-alone, use `totals.percent_branches_covered` in `.coverage.summary.json`; the
-target is greater than 85%. Unit tests use temporary configuration files and
-mocks and do not require provider credentials or downloaded model weights.
+The report total combines statement and branch coverage. The
+[CI check](../tests/backend-e2e/docker/check_branch_coverage.py) requires
+**branch coverage strictly greater than 90%**. It divides `covered_branches`
+by `num_branches` in the JSON totals before rounding. Exactly 90% fails.
+Unit tests use temporary configurations and mocks. They need no provider
+credentials or downloaded model weights.
 
 Runtime packages are constrained in `requirements.in` and pinned in
 `requirements.txt`. Development tools are declared in `requirements-dev.in`
