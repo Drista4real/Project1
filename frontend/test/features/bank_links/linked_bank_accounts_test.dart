@@ -105,8 +105,8 @@ void main() {
       final client = _FakeBackendClient()..failNext = true;
       final repo = LinkedBankAccountsRepository(api: client);
       final financeRepo = _FakeAccountsRepo(const [
-        Account(id: 1, name: 'Ví VietinBank'),
-        Account(id: 2, name: 'Ví Tiền mặt'),
+        Account(id: 1, name: 'Ví Tiền mặt', accountType: 'cash'),
+        Account(id: 2, name: 'Ví VietinBank', accountType: 'bank'),
       ]);
 
       await tester.pumpWidget(
@@ -174,6 +174,33 @@ void main() {
       );
     },
   );
+
+  testWidgets('linking never preselects the cash wallet', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(600, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final repo = LinkedBankAccountsRepository(api: _FakeBackendClient());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: LinkedBankAccountsScreen(
+          repository: repo,
+          financeRepository: _FakeAccountsRepo(const [
+            Account(id: 1, name: 'Ví Tiền mặt', accountType: 'cash'),
+          ]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Liên kết tài khoản'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Số tài khoản'),
+      '102870123456',
+    );
+    await tester.tap(find.text('Lưu liên kết'));
+    await tester.pumpAndSettle();
+    expect(find.text('Vui lòng chọn ví nhận giao dịch'), findsOneWidget);
+    expect(await repo.list(), isEmpty);
+  });
 
   testWidgets('LinkedBankAccountsScreen warns when no wallets exist', (
     tester,
