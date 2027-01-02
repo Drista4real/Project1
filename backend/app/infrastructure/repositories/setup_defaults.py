@@ -7,6 +7,17 @@ from supabase import Client
 from app.infrastructure.repositories.account_totals import included_account_total
 
 
+def active_recurring(client: Client, user_id: str, kind: str, columns: str):
+    """The query of the owner's active recurring items of one kind."""
+    return (
+        client.table("recurring_transactions")
+        .select(columns)
+        .eq("user_id", user_id)
+        .eq("transaction_type", kind)
+        .eq("is_active", True)
+    )
+
+
 class SupabaseSetupDefaultsSource:
     """Read wallets, recurring transactions, the profile and plan presence."""
 
@@ -64,10 +75,6 @@ class SupabaseSetupDefaultsSource:
         return bool(rows)
 
     def _recurring(self, kind: str):
-        return (
-            self.client.table("recurring_transactions")
-            .select("description,amount,next_execution_date")
-            .eq("user_id", self.user_id)
-            .eq("transaction_type", kind)
-            .eq("is_active", True)
+        return active_recurring(
+            self.client, self.user_id, kind, "description,amount,next_execution_date"
         )

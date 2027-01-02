@@ -105,46 +105,63 @@ class SupabasePlanBalanceSource(RemainingBalanceSource):
     def _expenses(self, start: datetime, end: datetime) -> list[dict]:
         """The owner's expenses inside ``[start, end)``, every page of them.
 
-        The bounds are sent as UTC moments, so the result does not depend on
-        the TimeZone of the database session. No ``created_at`` bound: it is
-        stamped by the database clock, which this host's moment cannot bound
-        (ADR 0013); the caller checks the finance revision instead.
+        No ``created_at`` bound: it is stamped by the database clock, which
+        this host's moment cannot bound (ADR 0013); the caller checks the
+        finance revision instead.
         """
-        rows: list[dict] = []
-        cursor: dict | None = None
-        while True:
-            # PostgREST caps a response, so pages continue after the last
-            # (transaction_date, id) read.
-            query = (
-                self.client.table("transactions")
-                .select(
-                    "id, amount, fixed_expense_plan_id, transaction_date",
-                    count="exact",
-                )
-                .eq("user_id", self.user_id)
-                .eq("transaction_type", "expense")
-                .gte("transaction_date", _postgrest_moment(start))
-                .lt("transaction_date", _postgrest_moment(end))
+        return ledger_rows(
+            self.client,
+            self.user_id,
+            "expense",
+            "id, amount, fixed_expense_plan_id, transaction_date",
+            start,
+            end,
+        )
+
+
+def ledger_rows(
+    client: Client,
+    user_id: str,
+    kind: str,
+    columns: str,
+    start: datetime,
+    end: datetime,
+) -> list[dict]:
+    """The owner's ``kind`` transactions in ``[start, end)``, every page of them.
+
+    ``columns`` must name ``id`` and ``transaction_date``, which page the read.
+    The bounds are sent as UTC moments, so the result does not depend on the
+    TimeZone of the database session.
+    """
+    rows: list[dict] = []
+    cursor: dict | None = None
+    while True:
+        # PostgREST caps a response, so pages continue after the last
+        # (transaction_date, id) read.
+        query = (
+            client.table("transactions")
+            .select(columns, count="exact")
+            .eq("user_id", user_id)
+            .eq("transaction_type", kind)
+            .gte("transaction_date", _postgrest_moment(start))
+            .lt("transaction_date", _postgrest_moment(end))
+        )
+        if cursor is not None:
+            moment = _postgrest_moment(
+                datetime.fromisoformat(str(cursor["transaction_date"]))
             )
-            if cursor is not None:
-                moment = _postgrest_moment(
-                    datetime.fromisoformat(str(cursor["transaction_date"]))
-                )
-                query = query.or_(
-                    f'transaction_date.gt."{moment}",'
-                    f'and(transaction_date.eq."{moment}",id.gt.{cursor["id"]})'
-                )
-            result = (
-                query.order("transaction_date").order("id").limit(_PAGE_SIZE).execute()
+            query = query.or_(
+                f'transaction_date.gt."{moment}",'
+                f'and(transaction_date.eq."{moment}",id.gt.{cursor["id"]})'
             )
-            page = result.data or []
-            rows.extend(page)
-            # The count covers the rows after the cursor, so a page holding
-            # all of them is the last; without a count, an empty page is.
-            if not page or (result.count is not None and len(page) >= result.count):
-                break
-            cursor = page[-1]
-        return rows
+        result = query.order("transaction_date").order("id").limit(_PAGE_SIZE).execute()
+        page = result.data or []
+        rows.extend(page)
+        # The count covers the rows after the cursor, so a page holding
+        # all of them is the last; without a count, an empty page is.
+        if not page or (result.count is not None and len(page) >= result.count):
+            return rows
+        cursor = page[-1]
 
 
 def spending_snapshot(
