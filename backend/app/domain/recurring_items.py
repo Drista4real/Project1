@@ -8,10 +8,11 @@ read by the month-end forecast; it never writes a marker on a transaction.
 import re
 import unicodedata
 from calendar import monthrange
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import product
 from typing import Literal
 
 Frequency = Literal["daily", "weekly", "biweekly", "monthly", "quarterly", "yearly"]
@@ -44,6 +45,10 @@ class LedgerEntry:
     category_id: int | None = None
     notes: tuple[str, ...] = ()
     marked_fixed: bool = False
+
+
+#: Whether an entry may settle a due date of an item.
+MatchRule = Callable[[RecurringItem, LedgerEntry], bool]
 
 
 @dataclass(frozen=True)
@@ -120,6 +125,33 @@ def _dates_since_start(item: RecurringItem, month: date) -> list[date]:
     return [day for day in due_dates(item, month) if day >= item.start_date]
 
 
+def _claim(
+    items: list[RecurringItem],
+    entries: list[LedgerEntry],
+    rules: list[MatchRule],
+    room: dict[int, int],
+    taken: set[int],
+    *,
+    since_start: bool,
+) -> dict[int, int]:
+    """Take entries on one side of each item's start, up to the item's room.
+
+    The ids are added to ``taken``; the result counts them by item id.
+    """
+    claimed = dict.fromkeys(room, 0)
+    for matches, item in product(rules, items):
+        found = [
+            entry.id
+            for entry in entries
+            if entry.id not in taken
+            and (entry.day >= item.start_date) is since_start
+            and matches(item, entry)
+        ][: room[item.id] - claimed[item.id]]
+        taken.update(found)
+        claimed[item.id] += len(found)
+    return claimed
+
+
 def settle_month(
     items: Iterable[RecurringItem],
     entries: Iterable[LedgerEntry],
@@ -148,31 +180,12 @@ def settle_month(
     if by_category:
         rules.append(_same_category)
     taken: set[int] = set()
-
-    def claim(since_start: bool, room: dict[int, int]) -> dict[int, int]:
-        """Take entries on one side of each item's start, up to its room."""
-        claimed = dict.fromkeys(room, 0)
-        for matches in rules:
-            for item in ordered:
-                for entry in free:
-                    if claimed[item.id] >= room[item.id]:
-                        break
-                    if (
-                        entry.id not in taken
-                        and (entry.day >= item.start_date) is since_start
-                        and matches(item, entry)
-                    ):
-                        taken.add(entry.id)
-                        claimed[item.id] += 1
-        return claimed
-
-    settled = claim(
-        True, {item.id: len(_dates_since_start(item, month)) for item in ordered}
-    )
-    claim(
-        False,
-        {item.id: len(due_dates(item, month)) - settled[item.id] for item in ordered},
-    )
+    since_start = {item.id: len(_dates_since_start(item, month)) for item in ordered}
+    settled = _claim(ordered, free, rules, since_start, taken, since_start=True)
+    before_start = {
+        item.id: len(due_dates(item, month)) - settled[item.id] for item in ordered
+    }
+    _claim(ordered, free, rules, before_start, taken, since_start=False)
     return MonthSettlement(entry_ids=frozenset(taken), settled=settled)
 
 
