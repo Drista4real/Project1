@@ -1,12 +1,18 @@
 from decimal import Decimal
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+WalletType = Literal["cash", "bank", "e_wallet", "credit_card", "investment", "savings"]
+
 
 class AccountSummary(BaseModel):
+    """A wallet in use. ``is_linked`` means a bank feed is switched on for it."""
+
     id: int
     name: str
+    account_type: WalletType
+    is_linked: bool
     balance: str | float
     currency: str
 

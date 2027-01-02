@@ -57,16 +57,20 @@ def api(monkeypatch):
                 {
                     "id": 1,
                     "name": "Cash",
+                    "account_type": "cash",
                     "balance": "100.00",
                     "currency": "VND",
                     "is_archived": False,
+                    "linked_bank_accounts": [],
                 },
                 {
                     "id": 2,
                     "name": "Bank",
+                    "account_type": "bank",
                     "balance": "200.00",
                     "currency": "VND",
                     "is_archived": False,
+                    "linked_bank_accounts": [{"is_active": True}],
                 },
             ]
             if "id" in request.url.params:
@@ -274,7 +278,7 @@ def test_pagination_limits(api, query):
 
 
 def test_transfer_and_finance_lookups(api):
-    client, _, _ = api
+    client, _, requests = api
     response = client.post(
         "/api/v1/transactions",
         json=payload(
@@ -284,7 +288,14 @@ def test_transfer_and_finance_lookups(api):
         ),
     )
     assert response.status_code == 201, response.text
-    assert client.get("/api/v1/accounts").json()[0]["name"] == "Cash"
+    wallets = client.get("/api/v1/accounts").json()
+    assert requests[-1].url.params["select"] == (
+        "id,name,account_type,balance,currency,linked_bank_accounts(is_active)"
+    )
+    assert [(w["name"], w["account_type"], w["is_linked"]) for w in wallets] == [
+        ("Cash", "cash", False),
+        ("Bank", "bank", True),
+    ]
     assert client.get("/api/v1/categories").json()[0]["name"] == "Food"
     overview = client.get("/api/v1/overview")
     assert overview.status_code == 200, overview.text
@@ -386,9 +397,7 @@ def test_list_pagination_and_filters(api):
 
 def test_fixed_expense_marker_is_created_changed_and_cleared(api):
     client, records, _ = api
-    created = client.post(
-        "/api/v1/transactions", json=payload(fixed_expense_plan_id=5)
-    )
+    created = client.post("/api/v1/transactions", json=payload(fixed_expense_plan_id=5))
     assert created.status_code == 201, created.text
     assert created.json()["fixed_expense_plan_id"] == 5
     assert records[1]["fixed_expense_plan_id"] == 5
@@ -446,9 +455,7 @@ def test_invalid_fixed_expense_marker_on_create(api, changes):
 )
 def test_invalid_fixed_expense_marker_on_update(api, changes):
     client, records, _ = api
-    created = client.post(
-        "/api/v1/transactions", json=payload(fixed_expense_plan_id=5)
-    )
+    created = client.post("/api/v1/transactions", json=payload(fixed_expense_plan_id=5))
     assert created.status_code == 201, created.text
     assert client.patch("/api/v1/transactions/1", json=changes).status_code == 422
     assert records[1]["fixed_expense_plan_id"] == 5

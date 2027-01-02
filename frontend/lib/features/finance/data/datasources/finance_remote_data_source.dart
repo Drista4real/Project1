@@ -52,7 +52,12 @@ class FinanceRemoteDataSource {
     final rows = await api.request('GET', '/accounts') as List<dynamic>;
     return rows
         .map(
-          (row) => Account(id: row['id'] as int, name: row['name'] as String),
+          (row) => Account(
+            id: row['id'] as int,
+            name: row['name'] as String,
+            accountType: row['account_type'] as String?,
+            isLinked: row['is_linked'] as bool? ?? false,
+          ),
         )
         .toList();
   }

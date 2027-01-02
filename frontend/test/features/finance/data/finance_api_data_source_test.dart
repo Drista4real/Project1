@@ -3,6 +3,9 @@ import 'package:project_one/core/network/backend_client.dart';
 import 'package:project_one/features/finance/data/datasources/finance_remote_data_source.dart';
 
 class StubApi extends BackendClient {
+  List<Map<String, dynamic>> accounts = [
+    {'id': 1, 'name': 'Cash'},
+  ];
   final calls = <Map<String, dynamic>>[];
   @override
   Future<dynamic> request(
@@ -15,9 +18,7 @@ class StubApi extends BackendClient {
     calls.add({'method': method, 'path': path, 'body': body});
     if (method != 'GET') return null;
     if (path == '/accounts') {
-      return [
-        {'id': 1, 'name': 'Cash'},
-      ];
+      return accounts;
     }
     final row = {
       'id': 1,
@@ -46,6 +47,31 @@ class StubApi extends BackendClient {
 }
 
 void main() {
+  test('wallets carry their type and bank link state', () async {
+    final api = StubApi()
+      ..accounts = [
+        {'id': 1, 'name': 'A', 'account_type': 'cash', 'is_linked': false},
+        {'id': 2, 'name': 'B', 'account_type': 'bank', 'is_linked': true},
+        {'id': 3, 'name': 'C', 'account_type': 'bank', 'is_linked': false},
+      ];
+    final wallets = await FinanceRemoteDataSource(api: api).getAccounts();
+    expect(wallets.map((w) => w.isCash), [true, false, false]);
+    expect(wallets.map((w) => w.isBank), [false, true, true]);
+    expect(wallets.map((w) => w.isLinked), [false, true, false]);
+  });
+
+  test(
+    'a wallet without type or link fields is neither cash nor bank',
+    () async {
+      final wallet = (await FinanceRemoteDataSource(
+        api: StubApi(),
+      ).getAccounts()).single;
+      expect(wallet.isCash, isFalse);
+      expect(wallet.isBank, isFalse);
+      expect(wallet.isLinked, isFalse);
+    },
+  );
+
   test('list consumes paginated API and parses exact money strings', () async {
     final api = StubApi();
     final source = FinanceRemoteDataSource(api: api);
