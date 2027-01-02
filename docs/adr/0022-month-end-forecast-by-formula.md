@@ -64,20 +64,29 @@ due date, and rule 1 runs first. The schedule repeats from
 `next_execution_date` by the item's frequency. Moving that date past this
 month also closes the item, so the user can always correct a missed match.
 
+Only due dates from `start_date` on can be owed or expected, and only entries
+from that day on settle them. An earlier matching expense is still that bill,
+so it stays out of flexible spending.
+
 The same match keeps rent out of flexible spending for a user without a plan.
 Expenses the user marked as fixed are left out as well.
 
-Income is matched the same way. An overdue expense is still owed, but at most
-one overdue date per item counts, so an unrecorded daily item does not pile
-up. An overdue income is not expected any more: it may already be in the
-balance.
+Income is matched by the same rules, and then by its category alone: a salary
+rarely repeats to the đồng and the bank writes its own note. An overdue
+expense is still owed, but at most one overdue date per item counts, so an
+unrecorded daily item does not pile up. An overdue income is not expected any
+more: it may already be in the balance.
 
-The rules prefer a missed match to a wrong one. A missed match makes the
-forecast too low; a wrong one hides a bill that is still owed.
+The rules lean to the lower forecast, which means opposite things on each
+side. For an expense a missed match only makes the forecast too low, while a
+wrong one hides a bill that is still owed, so the category alone is not
+enough. For income a missed match counts money twice, once in the balance and
+once as expected, while a wrong one only makes the forecast too low, so the
+category is enough.
 
 Rejected: a "paid" button or column, which needs a migration and a habit from
-the user; matching on category alone, where a cinema ticket would pay for a
-streaming subscription; matching on amount alone.
+the user; matching an expense on category alone, where a cinema ticket would
+pay for a streaming subscription; matching on amount alone.
 
 ## Decision 2: expenses under "Cần kiểm tra" count
 
@@ -100,6 +109,20 @@ divides by zero.
   plan's allowance. This ADR does not decide that.
 
 Known limits:
+
+These make the forecast too high, so the team must accept them or ask for a
+fix before approving:
+
+- A late payment hides this month's bill. Rent due on 28 December and paid on
+  3 January settles the 28 January date, because a payment is matched inside
+  its own calendar month.
+- A fixed expense declared only in a budget plan, without a recurring item,
+  is in neither figure: its marker keeps it out of flexible spending, and no
+  due date says it is still owed.
+- An income without a category whose amount and note do not match is counted
+  twice until the user picks its category or its due day ends.
+
+These make it too low or only inexact:
 
 - A bill paid on the last days of the previous month is not seen as this
   month's payment.
