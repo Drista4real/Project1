@@ -228,7 +228,8 @@ DECLARE
   v_late_delta DECIMAL(15, 2);
   v_new_diff DECIMAL(15, 2);
   v_covered_by_snapshot BOOLEAN;
-  v_has_newer_tx BOOLEAN;
+  v_post_snapshot_delta DECIMAL(15, 2);
+  v_target_balance DECIMAL(15, 2);
 BEGIN
   SELECT * INTO v_link
   FROM public.linked_bank_accounts
@@ -306,51 +307,58 @@ BEGIN
       WHERE id = p_link_id;
     END IF;
   ELSIF p_accumulated IS NOT NULL AND p_accumulated > 0 THEN
-    -- Do not overwrite newer delta-only transactions (including same-second higher IDs).
-    v_has_newer_tx := EXISTS (
-      SELECT 1 FROM public.transactions t
-      WHERE t.user_id = p_user_id
-        AND t.id <> v_tx_id
-        AND (t.account_id = p_bank_account_id OR t.to_account_id = p_bank_account_id)
-        AND t.external_ref LIKE 'sepay:%'
-        AND (
-          t.transaction_date > p_transaction_date
-          OR (
-            t.transaction_date = p_transaction_date
-            AND GREATEST(
-              COALESCE(pg_catalog.substring(t.external_ref, '^sepay:([0-9]+)$')::BIGINT, 0),
-              COALESCE(pg_catalog.substring(t.counterpart_ref, '^sepay:([0-9]+)$')::BIGINT, 0)
-            ) > p_sepay_id
-          )
+    -- Establish this webhook as the newest valid snapshot and re-apply deltas
+    -- from any already-stored newer SePay transactions (including same-second higher IDs).
+    SELECT COALESCE(pg_catalog.sum(
+      CASE
+        WHEN t.transaction_type = 'income' OR t.to_account_id = p_bank_account_id THEN t.amount
+        WHEN t.transaction_type = 'expense' OR t.account_id = p_bank_account_id THEN -t.amount
+        ELSE 0
+      END
+    ), 0)
+    INTO v_post_snapshot_delta
+    FROM public.transactions t
+    WHERE t.user_id = p_user_id
+      AND t.id <> v_tx_id
+      AND COALESCE(t.skip_balance_sync, false) = false
+      AND (t.account_id = p_bank_account_id OR t.to_account_id = p_bank_account_id)
+      AND t.external_ref LIKE 'sepay:%'
+      AND (
+        t.transaction_date > p_transaction_date
+        OR (
+          t.transaction_date = p_transaction_date
+          AND GREATEST(
+            COALESCE(pg_catalog.substring(t.external_ref, '^sepay:([0-9]+)$')::BIGINT, 0),
+            COALESCE(pg_catalog.substring(t.counterpart_ref, '^sepay:([0-9]+)$')::BIGINT, 0)
+          ) > p_sepay_id
         )
-    );
+      );
 
-    IF NOT v_has_newer_tx THEN
-      SELECT balance INTO v_expected_balance
-      FROM public.accounts
-      WHERE id = p_bank_account_id;
+    SELECT balance INTO v_expected_balance
+    FROM public.accounts
+    WHERE id = p_bank_account_id;
 
-      v_diff := p_accumulated - COALESCE(v_expected_balance, 0);
-      -- Preserve any unresolved prior discrepancy even when this webhook matches.
-      v_new_diff := COALESCE(v_link.discrepancy_amount, 0) + v_diff;
+    v_target_balance := p_accumulated + v_post_snapshot_delta;
+    v_diff := v_target_balance - COALESCE(v_expected_balance, 0);
+    -- Preserve any unresolved prior discrepancy even when this webhook matches.
+    v_new_diff := COALESCE(v_link.discrepancy_amount, 0) + v_diff;
 
-      UPDATE public.accounts
-      SET balance = p_accumulated
-      WHERE id = p_bank_account_id;
-      PERFORM public._refresh_profile_balance(p_user_id);
+    UPDATE public.accounts
+    SET balance = v_target_balance
+    WHERE id = p_bank_account_id;
+    PERFORM public._refresh_profile_balance(p_user_id);
 
-      UPDATE public.linked_bank_accounts
-      SET
-        last_accumulated = p_accumulated,
-        last_accumulated_at = p_transaction_date,
-        last_sepay_id = p_sepay_id,
-        discrepancy_amount = v_new_diff,
-        discrepancy_detected_at = CASE
-          WHEN v_new_diff = 0 THEN NULL
-          ELSE COALESCE(v_link.discrepancy_detected_at, pg_catalog.now())
-        END
-      WHERE id = p_link_id;
-    END IF;
+    UPDATE public.linked_bank_accounts
+    SET
+      last_accumulated = p_accumulated,
+      last_accumulated_at = p_transaction_date,
+      last_sepay_id = p_sepay_id,
+      discrepancy_amount = v_new_diff,
+      discrepancy_detected_at = CASE
+        WHEN v_new_diff = 0 THEN NULL
+        ELSE COALESCE(v_link.discrepancy_detected_at, pg_catalog.now())
+      END
+    WHERE id = p_link_id;
   END IF;
 
   RETURN QUERY SELECT v_tx_id, 'created'::TEXT;

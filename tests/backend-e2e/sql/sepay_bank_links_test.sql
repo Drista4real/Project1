@@ -131,6 +131,12 @@ BEGIN
     v_ver_status text;
     v_exp_total numeric;
     v_bank_only boolean;
+    v_ord_a_user uuid := gen_random_uuid();
+    v_ord_b_user uuid := gen_random_uuid();
+    v_ord_a_wallet bigint;
+    v_ord_b_wallet bigint;
+    v_ord_a_link bigint;
+    v_ord_b_link bigint;
   BEGIN
     SELECT id INTO v_cash
     FROM public.accounts
@@ -458,6 +464,104 @@ BEGIN
     IF has_table_privilege('anon', 'public.profiles', 'SELECT')
        OR has_table_privilege('anon', 'public.profiles', 'UPDATE') THEN
       RAISE EXCEPTION 'anon must not access public.profiles';
+    END IF;
+
+    -- P1: Older SePay snapshot arriving after a newer delta-only tx (missing accumulated).
+    -- Both arrival orders (102 -> 101 and 101 -> 102) must yield balance 880,000,
+    -- total 880,000, discrepancy -50,000, and detected_at set.
+    INSERT INTO auth.users (id, aud, role, is_anonymous) VALUES
+      (v_ord_a_user, 'authenticated', 'authenticated', true),
+      (v_ord_b_user, 'authenticated', 'authenticated', true);
+    INSERT INTO public.accounts (user_id, name, account_type, balance)
+      VALUES (v_ord_a_user, 'Order A Bank', 'bank', 1000000) RETURNING id INTO v_ord_a_wallet;
+    INSERT INTO public.accounts (user_id, name, account_type, balance)
+      VALUES (v_ord_b_user, 'Order B Bank', 'bank', 1000000) RETURNING id INTO v_ord_b_wallet;
+    INSERT INTO public.linked_bank_accounts (user_id, account_id, bank_code, account_number, verified_at)
+      VALUES (v_ord_a_user, v_ord_a_wallet, 'VietinBank', '555111222333', now())
+      RETURNING id INTO v_ord_a_link;
+    INSERT INTO public.linked_bank_accounts (user_id, account_id, bank_code, account_number, verified_at)
+      VALUES (v_ord_b_user, v_ord_b_wallet, 'VietinBank', '555111222444', now())
+      RETURNING id INTO v_ord_b_link;
+
+    -- Order A: ID 102 (15:01, -20k, acc=NULL) arrives before ID 101 (15:00, -50k, acc=900k).
+    SELECT * INTO v_rec_res FROM public.record_sepay_transaction(
+      v_ord_a_link, v_ord_a_wallet, v_ord_a_user, v_ord_a_wallet, NULL, NULL,
+      20000, 'expense', 'OrdA 102', 'OrdA 102', 'Ăn uống', 0.9, true,
+      '2027-01-02 15:01:00+00', 'sepay:102', 102, NULL
+    );
+    IF v_rec_res.status <> 'created' THEN
+      RAISE EXCEPTION 'Order A 102 failed: %', v_rec_res.status;
+    END IF;
+    SELECT * INTO v_rec_res FROM public.record_sepay_transaction(
+      v_ord_a_link, v_ord_a_wallet, v_ord_a_user, v_ord_a_wallet, NULL, NULL,
+      50000, 'expense', 'OrdA 101', 'OrdA 101', 'Ăn uống', 0.9, true,
+      '2027-01-02 15:00:00+00', 'sepay:101', 101, 900000
+    );
+    IF v_rec_res.status <> 'created' THEN
+      RAISE EXCEPTION 'Order A 101 failed: %', v_rec_res.status;
+    END IF;
+    SELECT * INTO v_rec FROM public.linked_bank_accounts WHERE id = v_ord_a_link;
+    IF (SELECT balance FROM public.accounts WHERE id = v_ord_a_wallet) <> 880000
+       OR (SELECT current_balance FROM public.profiles WHERE id = v_ord_a_user) <> 880000
+       OR v_rec.discrepancy_amount <> -50000
+       OR v_rec.discrepancy_detected_at IS NULL
+       OR v_rec.last_accumulated <> 900000
+       OR v_rec.last_sepay_id <> 101 THEN
+      RAISE EXCEPTION 'Order A (102 -> 101) unexpected state: balance=%, total=%, diff=%, detected=%, last_acc=%, last_id=%',
+        (SELECT balance FROM public.accounts WHERE id = v_ord_a_wallet),
+        (SELECT current_balance FROM public.profiles WHERE id = v_ord_a_user),
+        v_rec.discrepancy_amount,
+        v_rec.discrepancy_detected_at,
+        v_rec.last_accumulated,
+        v_rec.last_sepay_id;
+    END IF;
+
+    -- Late ID 100 (14:59, -50k, acc=950k) resolves Order A discrepancy without changing balance.
+    SELECT * INTO v_rec_res FROM public.record_sepay_transaction(
+      v_ord_a_link, v_ord_a_wallet, v_ord_a_user, v_ord_a_wallet, NULL, NULL,
+      50000, 'expense', 'OrdA 100', 'OrdA 100', 'Ăn uống', 0.9, true,
+      '2027-01-02 14:59:00+00', 'sepay:100', 100, 950000
+    );
+    SELECT * INTO v_rec FROM public.linked_bank_accounts WHERE id = v_ord_a_link;
+    IF v_rec_res.status <> 'created'
+       OR (SELECT balance FROM public.accounts WHERE id = v_ord_a_wallet) <> 880000
+       OR (SELECT current_balance FROM public.profiles WHERE id = v_ord_a_user) <> 880000
+       OR v_rec.discrepancy_amount <> 0
+       OR v_rec.discrepancy_detected_at IS NOT NULL THEN
+      RAISE EXCEPTION 'Order A late 100 failed to clear discrepancy cleanly';
+    END IF;
+
+    -- Order B: ID 101 (15:00, -50k, acc=900k) arrives before ID 102 (15:01, -20k, acc=NULL).
+    SELECT * INTO v_rec_res FROM public.record_sepay_transaction(
+      v_ord_b_link, v_ord_b_wallet, v_ord_b_user, v_ord_b_wallet, NULL, NULL,
+      50000, 'expense', 'OrdB 101', 'OrdB 101', 'Ăn uống', 0.9, true,
+      '2027-01-02 15:00:00+00', 'sepay:101', 101, 900000
+    );
+    IF v_rec_res.status <> 'created' THEN
+      RAISE EXCEPTION 'Order B 101 failed: %', v_rec_res.status;
+    END IF;
+    SELECT * INTO v_rec_res FROM public.record_sepay_transaction(
+      v_ord_b_link, v_ord_b_wallet, v_ord_b_user, v_ord_b_wallet, NULL, NULL,
+      20000, 'expense', 'OrdB 102', 'OrdB 102', 'Ăn uống', 0.9, true,
+      '2027-01-02 15:01:00+00', 'sepay:102', 102, NULL
+    );
+    IF v_rec_res.status <> 'created' THEN
+      RAISE EXCEPTION 'Order B 102 failed: %', v_rec_res.status;
+    END IF;
+    SELECT * INTO v_rec FROM public.linked_bank_accounts WHERE id = v_ord_b_link;
+    IF (SELECT balance FROM public.accounts WHERE id = v_ord_b_wallet) <> 880000
+       OR (SELECT current_balance FROM public.profiles WHERE id = v_ord_b_user) <> 880000
+       OR v_rec.discrepancy_amount <> -50000
+       OR v_rec.discrepancy_detected_at IS NULL
+       OR v_rec.last_accumulated <> 900000
+       OR v_rec.last_sepay_id <> 101 THEN
+      RAISE EXCEPTION 'Order B (101 -> 102) unexpected state: balance=%, total=%, diff=%, detected=%, last_acc=%, last_id=%',
+        (SELECT balance FROM public.accounts WHERE id = v_ord_b_wallet),
+        (SELECT current_balance FROM public.profiles WHERE id = v_ord_b_user),
+        v_rec.discrepancy_amount,
+        v_rec.discrepancy_detected_at,
+        v_rec.last_accumulated,
+        v_rec.last_sepay_id;
     END IF;
   END;
 END;
