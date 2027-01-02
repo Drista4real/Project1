@@ -19,13 +19,38 @@ Trong frontend dùng Flutter 3.47.7, chạy flutter pub get --enforce-lockfile r
 
 ## TC15 với Chrome
 
-Kịch bản đang chờ xác minh đầu cuối trên stack của TV3. Bộ smoke mặc định vẫn chạy riêng. Chỉ dùng checkout tạm, Auth và API riêng trên http://127.0.0.1 với cổng thử, tài khoản @example.test đã hoàn tất thiết lập, đúng một ví TV4 có 100.000 đ và sổ trống. Cài tests/browser/requirements.txt, Chrome và ChromeDriver phù hợp. Chuẩn bị phụ thuộc Flutter như trên.
+Trên [A8 `ca1352d`](https://github.com/Drista4real/Project1/commit/ca1352d25d4b78b5e7406381492289f3ba0851e8),
+TC15 đã đạt **2/2 lượt** trên Chrome với hai tài khoản và hai ví thử riêng.
+Mỗi ví bắt đầu ở 100.000 đ. Sau khi lưu khoản chi 60.000 đ và tải lại,
+số dư còn 40.000 đ. Sau khi xóa và tải lại, số dư trở về 100.000 đ.
+TC15 là một kịch bản chạy hai lượt, tách khỏi 7 ca smoke.
 
-Đặt TV4_API, TV4_AUTH, TV4_ANON (khóa công khai của môi trường thử), TV4_EMAIL và TV4_PASSWORD qua môi trường chạy. Không đưa giá trị vào mã nguồn. Từ gốc dự án, dùng Python backend để chạy lệnh đầu và Python Selenium để chạy lệnh sau.
+Xem [workflow TC15](../../../.github/workflows/tv4-tc15.yml) và
+[hướng dẫn đọc bằng chứng](../../browser/README.md#tc15-trên-chrome-với-tài-khoản-thử).
+Để chạy lại trên máy, dùng bản sao sạch, cấu hình
+[`compose.ci.yaml`](../../browser/tc15/compose.ci.yaml) cùng Compose tích hợp,
+Auth và API riêng trên `http://127.0.0.1`. Chuẩn bị hai tài khoản
+`@example.test` đã hoàn tất thiết lập, mỗi tài khoản có một ví tên `TV4`
+với 100.000 đ và sổ trống. Dùng Flutter 3.47.7, Chrome và ChromeDriver phù hợp.
 
-```sh
-python tests/browser/tc15/check_cors.py
-python tests/browser/tc15/run_tc15.py
+Đặt `TV4_API`, `TV4_AUTH`, `TV4_ANON` (khóa công khai của môi trường thử),
+`TV4_EMAIL`, `TV4_PASSWORD`, `TV4_EMAIL_2` và `TV4_PASSWORD_2` trong phiên chạy.
+Nếu bỏ cặp thứ hai, script trên máy có thể dùng lại tài khoản đầu. Không đưa
+giá trị vào mã nguồn. Sau khi chuẩn bị dịch vụ thử, chạy trong
+[phiên PowerShell A8](../../../README.md#kiểm-thử-a8-trên-windows)
+đã cài hai môi trường Python.
+
+```powershell
+Set-Location "$demo/frontend"
+flutter pub get --enforce-lockfile
+Set-Location $demo
+& $py tests/browser/tc15/check_cors.py
+if ($LASTEXITCODE) { throw 'CORS chưa đạt' }
+& $webPy tests/browser/tc15/run_tc15.py
 ```
 
-Lệnh đầu kiểm tra CORS bằng TestClient. Lệnh sau build vào frontend/build/tc15-web và phục vụ trên cổng 5173. Hai lượt Chrome kiểm tra đăng nhập, ghi chi 60.000 đ, tải lại với số dư 40.000 đ và xóa để khôi phục 100.000 đ. Nếu lượt đầu lỗi, pytest dừng để tránh dùng lại dữ liệu dang dở. Đặt lại ví thử trước khi chạy lại. Bằng chứng nằm trong tests/browser/artifacts/tc15 theo thời gian UTC. Kiểm tra nội dung ảnh và log trước khi chia sẻ.
+`check_cors.py` kiểm tra CORS bằng TestClient. `run_tc15.py` build vào
+`frontend/build/tc15-web` và phục vụ trên cổng 5173. Nếu lượt đầu lỗi, pytest
+dừng. Kiểm tra lại ví thử trước khi chạy lại. Bằng chứng nằm trong
+`tests/browser/artifacts/tc15` theo thời gian UTC. Kiểm tra nội dung ảnh và log
+trước khi chia sẻ.
