@@ -3,6 +3,8 @@ import json
 import os
 import re
 import subprocess
+import time
+from urllib.parse import urlsplit
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -56,6 +58,18 @@ def snapshot(api, headers, wallet):
     return {**record, 'sql': db, 'matches_db': record == db}
 
 
+def transaction_posts(driver, endpoint):
+    # Keep only a count. Chrome network events can include credentials and bodies.
+    count = 0
+    for entry in driver.get_log('performance'):
+        event = json.loads(entry['message'])['message']
+        if event['method'] == 'Network.requestWillBeSent':
+            req = event['params']['request']
+            if req['method'] == 'POST' and urlsplit(req['url']).path.rstrip('/') == urlsplit(endpoint).path:
+                count += 1
+    return count
+
+
 def login(d, email, password):
     d.set_window_size(1440, 2200)
     login_form(d)
@@ -77,7 +91,7 @@ def test_d8(case, request):
     assert base == 'http://127.0.0.1:5173' and env['BROWSER_TEST_NAME'] == 'chrome'
     out = Path(env['BROWSER_TEST_ARTIFACTS']) / case
     out.mkdir(parents=True)
-    data = dict(app=env['A8'], script=env['GITHUB_SHA'])
+    data = dict(app=env['GITHUB_SHA'], script=env['GITHUB_SHA'])
     assert read(base + '/d8.json', {}) == data
     data.update(case=case, step='provision', checks=[])
     email, password, wallet = create_account(env['TV4_ANON'])
@@ -140,8 +154,13 @@ def test_d8(case, request):
                 assert data['amount_input'] == BAD[case]
                 photo('input')
                 data['step'] = 'save invalid amount'
+                d.get_log('performance')  # Discard traffic before the click.
                 tap(d, 'Lưu giao dịch')
+                # The field can already show ERROR before the click. Allow delayed writes.
+                time.sleep(2)
                 check(ERROR)
+                data['transaction_posts'] = transaction_posts(d, tx)
+                assert data['transaction_posts'] == 0, 'Invalid amount triggered a transaction POST'
         else:
             check('Sổ thu chi')
             if case == 'UI03-01':

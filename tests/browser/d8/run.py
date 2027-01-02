@@ -1,4 +1,4 @@
-"""Build the pinned application and run D8 only on its disposable CI stack."""
+"""Build the checked-out application and run D8 only on its disposable CI stack."""
 import json
 import os
 import subprocess
@@ -19,7 +19,7 @@ def main():
     env = os.environ
     assert env['GITHUB_ACTIONS'] == 'true'
     assert env['COMPOSE_PROJECT_NAME'].startswith('d8-')
-    assert subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() == env['A8']
+    assert subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() == env['GITHUB_SHA']
     assert env['TV4_API'] == 'http://127.0.0.1:18150'
     assert env['TV4_AUTH'] == 'http://127.0.0.1:18151'
     anon = next(s.split('=', 1)[1] for s in (ROOT/'tests/backend-e2e/.env.ci').read_text().splitlines()
@@ -32,8 +32,8 @@ def main():
         '--dart-define=SUPABASE_ANON_KEY=' + anon,
     ], cwd=ROOT/'frontend', check=True)
     OUT.mkdir(parents=True)
-    (WEB/'d8.json').write_text(json.dumps({'app': env['A8'], 'script': env['GITHUB_SHA']}))
-    env.update(TV4_ANON=anon, BROWSER_TEST_NAME='chrome', BROWSER_TEST_ARTIFACTS=str(OUT),
+    (WEB/'d8.json').write_text(json.dumps({'app': env['GITHUB_SHA'], 'script': env['GITHUB_SHA']}))
+    env.update(TV4_ANON=anon, D8_NETWORK_LOG='true', BROWSER_TEST_NAME='chrome', BROWSER_TEST_ARTIFACTS=str(OUT),
                BROWSER_TEST_BASE_URL='http://127.0.0.1:5173', SE_AVOID_STATS='true')
     with ThreadingHTTPServer(('127.0.0.1', 5173), partial(SimpleHTTPRequestHandler, directory=str(WEB))) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
