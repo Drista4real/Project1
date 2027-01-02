@@ -80,6 +80,9 @@ class RecordFormCubit extends Cubit<RecordFormState> {
     }
   }
 
+  /// Shows [message] as a save error without sending anything.
+  void reject(String message) => emit(state.copyWith(saveError: message));
+
   Future<void> save(Map<String, dynamic> data) async {
     if (isClosed || state.saving || state.status != DataStatus.success) return;
     emit(state.copyWith(saving: true, clearSaveError: true));

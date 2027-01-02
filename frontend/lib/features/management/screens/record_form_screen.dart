@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:project_one/features/management/cubit/record_form_cubit.dart';
 import 'package:flutter/material.dart';
 
+import 'package:project_one/features/finance/domain/entities/account.dart';
 import 'package:project_one/features/finance/domain/repositories/management_repository.dart';
 import 'package:project_one/core/theme/app_theme.dart';
 import 'package:project_one/shared/widgets/finance_form.dart';
@@ -238,19 +239,26 @@ class _RecordFormScreenState extends State<RecordFormScreen> {
       }
     }
     if (data.containsKey('account_id') && data['account_id'] == null) {
-      data['account_id'] = _primaryAccountId();
+      data['account_id'] = _manualEntryAccountId();
+      if (data['account_id'] == null && widget.record == null) {
+        _cubit.reject(noManualEntryWalletMessage);
+        return;
+      }
     }
     await _cubit.save(data);
   }
 
-  /// The wallet that holds the single balance: the oldest one not archived.
-  int? _primaryAccountId() {
-    final ids = [
-      for (final item in _options['accounts'] ?? <Map<String, dynamic>>[])
-        if (item['is_archived'] != true && item['id'] is int) item['id'] as int,
-    ]..sort();
-    return ids.isEmpty ? null : ids.first;
-  }
+  /// The wallet a manual record uses when it names none.
+  int? _manualEntryAccountId() => [
+    for (final item in _options['accounts'] ?? <Map<String, dynamic>>[])
+      if (item['is_archived'] != true && item['id'] is int)
+        Account(
+          id: item['id'] as int,
+          name: '${item['name']}',
+          accountType: item['account_type'] as String?,
+          isLinked: item['is_linked'] == true,
+        ),
+  ].manualEntryWallet?.id;
 
   void _choose(String field, dynamic value) {
     setState(() {
@@ -779,7 +787,7 @@ class _RecordFormScreenState extends State<RecordFormScreen> {
       if (_isAdvanced(entry.key) || entry.key == 'account_id') continue;
       groups[_groupFor(entry.key, entry.value as Map)]!.add(entry.key);
     }
-    // The app keeps a single balance, so no form asks which wallet to use.
+    // Manual records use the cash wallet, so no form asks which one to use.
     final advanced = _properties.keys
         .where((key) => _isAdvanced(key) && key != 'account_id')
         .toList();

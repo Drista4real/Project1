@@ -21,16 +21,33 @@ class SupabaseFinanceQueries:
             .data
         )
 
-    def accounts(self):
-        return (
+    def accounts(self) -> list[dict]:
+        """The owner's wallets in use, oldest first, with their bank link state.
+
+        An unverified link receives nothing yet, so it does not count.
+        """
+        rows = (
             self.client.table("accounts")
-            .select("id, name, balance, currency")
+            .select(
+                "id, name, account_type, balance, currency, "
+                "linked_bank_accounts(is_active, verified_at)"
+            )
             .eq("user_id", self.user_id)
             .eq("is_archived", False)
             .order("id")
             .execute()
             .data
         )
+        return [
+            {
+                **{k: v for k, v in row.items() if k != "linked_bank_accounts"},
+                "is_linked": any(
+                    link["is_active"] and link["verified_at"] is not None
+                    for link in row["linked_bank_accounts"]
+                ),
+            }
+            for row in rows
+        ]
 
     def included_wallets(self) -> list[dict]:
         """Every wallet counted in the total, archived ones included."""

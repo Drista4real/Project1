@@ -17,6 +17,8 @@ class TransactionModel extends Transaction {
     required super.createdAt,
     super.categoryName,
     super.fixedExpensePlanId,
+    super.isVerified,
+    super.externalRef,
   });
 
   factory TransactionModel.fromJson(Map<String, dynamic> json) {
@@ -37,6 +39,8 @@ class TransactionModel extends Transaction {
       createdAt: DateTime.tryParse('${json['created_at']}') ?? DateTime.now(),
       categoryName: category?['name'] as String?,
       fixedExpensePlanId: json['fixed_expense_plan_id'] as int?,
+      isVerified: json['is_verified'] as bool? ?? true,
+      externalRef: json['external_ref'] as String?,
     );
   }
 }

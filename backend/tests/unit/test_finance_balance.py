@@ -18,10 +18,14 @@ from app.main import app
 
 
 class _FakeQueries:
-    def __init__(self, wallets):
+    def __init__(self, wallets, accounts=()):
         self.wallets = wallets
+        self.account_rows = list(accounts)
         self.updates: list[tuple[int, Decimal]] = []
         self.created: list[Decimal] = []
+
+    def accounts(self) -> list[dict]:
+        return self.account_rows
 
     def included_wallets(self) -> list[dict]:
         return self.wallets
@@ -73,10 +77,12 @@ class _Query:
     def __init__(self, data=None):
         self.data = data if data is not None else []
         self.filters: list[tuple] = []
+        self.selected: str | None = None
         self.updated: dict | None = None
         self.inserted: dict | None = None
 
-    def select(self, *args, **kwargs):
+    def select(self, columns, **kwargs):
+        self.selected = columns
         return self
 
     def eq(self, column, value):
@@ -138,9 +144,65 @@ class TestBalanceQueries:
         assert inserted["balance"] == "2000000"
 
 
+def _account_row(wallet_id, account_type, links):
+    return {
+        "id": wallet_id,
+        "name": f"Wallet {wallet_id}",
+        "account_type": account_type,
+        "balance": "1000.00",
+        "currency": "VND",
+        "linked_bank_accounts": [
+            {"is_active": active, "verified_at": verified} for active, verified in links
+        ],
+    }
+
+
+class TestAccountQueries:
+    def test_wallets_in_use_are_read_for_the_owner_with_type_and_link(self):
+        client = _Client([_account_row(1, "cash", [])])
+        rows = SupabaseFinanceQueries(client, USER).accounts()
+        query = client.queries[0]
+        assert ("user_id", USER) in query.filters
+        assert ("is_archived", False) in query.filters
+        assert "account_type" in query.selected
+        assert "linked_bank_accounts(is_active, verified_at)" in query.selected
+        assert rows == [
+            {
+                "id": 1,
+                "name": "Wallet 1",
+                "account_type": "cash",
+                "balance": "1000.00",
+                "currency": "VND",
+                "is_linked": False,
+            }
+        ]
+
+    @pytest.mark.parametrize(
+        ("links", "linked"),
+        [
+            ([], False),
+            ([(True, "2027-01-02T00:00:00+00:00")], True),
+            ([(False, "2027-01-02T00:00:00+00:00")], False),
+            ([(True, None)], False),
+            ([(True, None), (True, "2027-01-02T00:00:00+00:00")], True),
+        ],
+    )
+    def test_only_an_active_verified_link_makes_a_wallet_linked(self, links, linked):
+        client = _Client([_account_row(2, "bank", links)])
+        rows = SupabaseFinanceQueries(client, USER).accounts()
+        assert rows[0]["is_linked"] is linked
+
+
 @pytest.fixture
 def client_with():
-    queries = _FakeQueries([{"id": 4, "balance": "0.00", "is_archived": False}])
+    wallet = {"name": "Ví", "balance": "0.00", "currency": "VND"}
+    queries = _FakeQueries(
+        [{"id": 4, "balance": "0.00", "is_archived": False}],
+        accounts=[
+            {**wallet, "id": 4, "account_type": "cash", "is_linked": False},
+            {**wallet, "id": 9, "account_type": "bank", "is_linked": True},
+        ],
+    )
 
     async def fake_context():
         yield UserContext(client=None, user_id="user-1")
@@ -150,6 +212,17 @@ def client_with():
     with TestClient(app) as test_client:
         yield test_client, queries
     app.dependency_overrides.clear()
+
+
+class TestAccountsEndpoint:
+    def test_the_response_tells_cash_and_linked_bank_wallets_apart(self, client_with):
+        client, _ = client_with
+        response = client.get("/api/v1/accounts")
+        assert response.status_code == 200
+        assert [
+            (row["id"], row["account_type"], row["is_linked"])
+            for row in response.json()
+        ] == [(4, "cash", False), (9, "bank", True)]
 
 
 class TestBalanceEndpoint:

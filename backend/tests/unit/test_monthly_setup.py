@@ -335,7 +335,8 @@ def client():
         _NoWriteRepository()
     )
     # The endpoint reads the server's own day, so the data follows the clock.
-    soon = (date.today() + timedelta(days=5)).isoformat()
+    # Due tomorrow: always before the next payday, also on the 1st of a month.
+    soon = (date.today() + timedelta(days=1)).isoformat()
     source = _FakeSource(
         expenses=[
             {

@@ -55,6 +55,56 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
     }
   }
 
+  Future<void> _reviewCategory(Transaction tx) async {
+    try {
+      final categories = await _repository.getCategories();
+      final filtered = categories
+          .where((c) => c.isIncome == tx.isIncome)
+          .toList(growable: false);
+      if (!mounted || filtered.isEmpty) return;
+      final selected = await showModalBottomSheet<int>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            children: [
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                child: Text(
+                  'Chọn danh mục để xác nhận',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+              ),
+              ...filtered.map(
+                (category) => ListTile(
+                  title: Text(category.name),
+                  trailing: category.id == tx.categoryId
+                      ? const Icon(Icons.check, color: AppTheme.incomeEmerald)
+                      : null,
+                  onTap: () => Navigator.pop(ctx, category.id),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (selected == null || !mounted) return;
+      await _repository.updateTransaction(tx.id, {
+        'category_id': selected,
+        'is_verified': true,
+      });
+      if (!mounted) return;
+      _changed = true;
+      await _load();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+
   Future<void> _delete() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -128,6 +178,38 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
             : ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
+                  if (tx.needsReview && tx.transactionType != 'transfer') ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 16),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF8EB),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: const Color(0xFFF59E0B).withAlpha(110),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.pending_actions_outlined,
+                            color: Color(0xFFB45309),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Cần kiểm tra danh mục (tin cậy AI ${(tx.confidenceScore * 100).round()}%).',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Color(0xFF92400E),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(20),
@@ -180,6 +262,14 @@ class _TransactionDetailScreenState extends State<TransactionDetailScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
+                  if (tx.needsReview && tx.transactionType != 'transfer') ...[
+                    FilledButton.icon(
+                      onPressed: () => _reviewCategory(tx),
+                      icon: const Icon(Icons.check_circle_outline),
+                      label: const Text('Chọn lại danh mục & Xác nhận'),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   FilledButton.icon(
                     onPressed: _edit,
                     icon: const Icon(Icons.edit_outlined),

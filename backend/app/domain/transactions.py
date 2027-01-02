@@ -23,6 +23,7 @@ class TransactionData(BaseModel):
     transaction_date: AwareDatetime
     # Set only by the user; a matching category or recurring item never sets it.
     fixed_expense_plan_id: Identifier | None = None
+    is_verified: bool = True
 
     @model_validator(mode="after")
     def validate_transfer(self):
@@ -50,6 +51,10 @@ class Transaction(TransactionData):
     updated_at: datetime
     categories: dict | None = None
     pillar: Literal["needs", "wants", "culture", "unexpected", "income"] | None = None
+    category_predicted: str | None = None
+    confidence_score: float = 1.0
+    is_verified: bool = True
+    external_ref: str | None = None
 
 
 class TransactionError(Exception):
@@ -59,7 +64,14 @@ class TransactionError(Exception):
 
 
 class TransactionRepository(Protocol):
-    def list(self, limit: int, offset: int, kind: TransactionType | None) -> dict: ...
+    def list(
+        self,
+        limit: int,
+        offset: int,
+        kind: TransactionType | None,
+        *,
+        needs_review: bool | None = None,
+    ) -> dict: ...
     def get(self, transaction_id: int) -> Transaction: ...
     def create(self, data: dict) -> Transaction: ...
     def update(

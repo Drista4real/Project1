@@ -67,7 +67,11 @@ REQUIRED_COLUMNS = {
         "tool_name tool_args tool_result model_name"
     ).split(),
     "accounts": ["initial_income_request_id", "initial_income_payload"],
-    "transactions": ["fixed_expense_plan_id"],
+    "transactions": ["fixed_expense_plan_id", "external_ref", "counterpart_ref"],
+    "linked_bank_accounts": (
+        "id user_id account_id bank_code account_number account_name provider "
+        "is_active created_at updated_at verification_code verified_at"
+    ).split(),
     "budget_plans": (
         "id user_id title status total_income duration_days savings_target "
         "fixed_expenses start_date spendable_budget daily_allowance survival_floor "
@@ -116,6 +120,7 @@ REQUIRED_RPCS = (
     "current_budget_plan_id(uuid,date)",
     "goal_plan_allocation(date,date,date,numeric,numeric,numeric,numeric,numeric,"
     "numeric,numeric,numeric,numeric,numeric,numeric,numeric)",
+    "merge_sepay_transfer(uuid,bigint,bigint,boolean)",
 )
 
 
